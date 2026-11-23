@@ -1,0 +1,65 @@
+"use server";
+
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+
+import { isValidTenantSlug } from "@/domain/tenancy/tenant";
+import { authContent } from "@/components/auth/auth-content";
+import { getAuth } from "@/server/auth/auth";
+import { getServerEnv } from "@/server/config/env";
+import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+
+const STUDENT_TENANT_COOKIE_NAME = "campushub-selected-tenant";
+
+function selectedTenantCookieOptions() {
+  const authURL = getServerEnv().CAMPUSHUB_AUTH_URL;
+  const secure = authURL ? new URL(authURL).protocol === "https:" : false;
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure,
+    path: "/",
+    maxAge: 60 * 60,
+  };
+}
+
+export async function selectUniversityAction(
+  _previousState: string | null,
+  formData: FormData,
+): Promise<string | null> {
+  const submittedSlug = formData.get("tenantSlug");
+  if (typeof submittedSlug !== "string") {
+    return authContent.universitySelection.errorMessage;
+  }
+
+  const tenantSlug = submittedSlug.trim();
+  if (!isValidTenantSlug(tenantSlug)) {
+    return authContent.universitySelection.errorMessage;
+  }
+
+  const result = await resolveStudentHomeContext({
+    mode: "selection",
+    tenantSlug,
+  });
+  if (result.status !== "READY") {
+    return authContent.universitySelection.errorMessage;
+  }
+
+  (await cookies()).set(
+    STUDENT_TENANT_COOKIE_NAME,
+    result.tenantSlug,
+    selectedTenantCookieOptions(),
+  );
+  redirect("/");
+}
+
+export async function signOutAction(): Promise<void> {
+  const auth = getAuth();
+  if (auth === null) {
+    redirect("/sign-in");
+  }
+
+  await auth.api.signOut({ headers: await headers() });
+  (await cookies()).delete(STUDENT_TENANT_COOKIE_NAME);
+  redirect("/sign-in");
+}

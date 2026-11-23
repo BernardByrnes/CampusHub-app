@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
+import type { ResultRevision } from "@/domain/sports/results";
 import type { ResultListItem } from "@/server/repositories/result-repository";
 
 import { ListResultsService } from "./list-results";
@@ -49,6 +50,58 @@ const item: ResultListItem = {
 };
 
 describe("ListResultsService", () => {
+  it("carries the current published revision date only for a corrected Result", async () => {
+    const correctionDate = new Date("2026-06-01T10:30:00.000Z");
+    const correctedItem: ResultListItem = {
+      ...item,
+      revision: {
+        ...item.revision,
+        revisionNumber: 2,
+        homeScore: 2,
+        awayScore: 1,
+        correctionReason: "The referee confirmed the corrected score.",
+        createdAt: correctionDate,
+      },
+    };
+    const listPublishedResultsForTenant = vi.fn(async () => [item]);
+    listPublishedResultsForTenant
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([correctedItem]);
+    const service = new ListResultsService({
+      results: {
+        listPublishedResultsForTenant,
+        listResultRevisionsForTenant: vi.fn(async () => ({ ok: true as const, items: [item.revision] })),
+      },
+    });
+
+    await expect(
+      service.listResults({ trustedContext: context, requestedTenantId: tenantId }),
+    ).resolves.toMatchObject({
+      outcome: "READY",
+      items: [
+        {
+          startsAt: date,
+          revisionNumber: 1,
+          corrected: false,
+          correctedAt: null,
+        },
+      ],
+    });
+    await expect(
+      service.listResults({ trustedContext: context, requestedTenantId: tenantId }),
+    ).resolves.toMatchObject({
+      outcome: "READY",
+      items: [
+        {
+          startsAt: date,
+          revisionNumber: 2,
+          corrected: true,
+          correctedAt: correctionDate,
+        },
+      ],
+    });
+  });
+
   it("reads published results with normalized bounded filters and redacts actor identity", async () => {
     const listPublishedResultsForTenant = vi.fn(async () => [item]);
     const service = new ListResultsService({
@@ -139,5 +192,171 @@ describe("ListResultsService", () => {
         limit: 50,
       }),
     ).resolves.toEqual({ outcome: "DENIED", code: "NOT_FOUND" });
+  });
+
+  it("pages first, middle, terminal and empty boundaries without shifting after a newer revision is appended", async () => {
+    const revisions: ResultRevision[] = Array.from(
+      { length: 101 },
+      (_, index) => ({
+        ...item.revision,
+        revisionNumber: index + 1,
+        homeScore: index + 1,
+        awayScore: index + 2,
+        correctionReason:
+          index === 0 ? null : `Synthetic correction ${index + 1}`,
+      }),
+    );
+    const boundaries: unknown[] = [];
+    const listResultRevisionPageForTenant = vi.fn(
+      async (
+        _requestedTenantId: string,
+        _resultId: string,
+        before?: unknown,
+        limit?: unknown,
+      ) => {
+        boundaries.push(before);
+        const parsedBefore = typeof before === "number" ? before : Infinity;
+        const pageSize = typeof limit === "number" ? limit : 50;
+        const fetched = revisions
+          .filter((revision) => revision.revisionNumber < parsedBefore)
+          .slice()
+          .sort((left, right) => right.revisionNumber - left.revisionNumber)
+          .slice(0, pageSize + 1);
+        return {
+          ok: true as const,
+          items: fetched.slice(0, pageSize).reverse(),
+          hasEarlier: fetched.length > pageSize,
+        };
+      },
+    );
+    const service = new ListResultsService({
+      results: {
+        listPublishedResultsForTenant: vi.fn(async () => [item]),
+        listResultRevisionsForTenant: vi.fn(async () => ({
+          ok: true as const,
+          items: [item.revision],
+        })),
+        listResultRevisionPageForTenant,
+      },
+    });
+
+    const first = await service.listCorrectionHistoryPage({
+      trustedContext: context,
+      requestedTenantId: tenantId,
+      resultId: item.result.id,
+    });
+    expect(first).toMatchObject({ outcome: "HISTORY_PAGE", hasEarlier: true, hasLatest: false });
+    if (first.outcome !== "HISTORY_PAGE") throw new Error("Expected first history page");
+    expect(first.items.map((revision) => revision.revisionNumber)).toEqual(
+      Array.from({ length: 50 }, (_, index) => index + 52),
+    );
+
+    revisions.push({
+      ...item.revision,
+      revisionNumber: 102,
+      homeScore: 102,
+      awayScore: 103,
+      correctionReason: "Appended after page one",
+    });
+    const middle = await service.listCorrectionHistoryPage({
+      trustedContext: context,
+      requestedTenantId: tenantId,
+      resultId: item.result.id,
+      before: String(first.items[0]?.revisionNumber),
+    });
+    expect(middle).toMatchObject({ outcome: "HISTORY_PAGE", hasEarlier: true, hasLatest: true });
+    if (middle.outcome !== "HISTORY_PAGE") throw new Error("Expected middle history page");
+    expect(middle.items.map((revision) => revision.revisionNumber)).toEqual(
+      Array.from({ length: 50 }, (_, index) => index + 2),
+    );
+    expect(middle.items.some((revision) => revision.revisionNumber === 102)).toBe(false);
+
+    const terminal = await service.listCorrectionHistoryPage({
+      trustedContext: context,
+      requestedTenantId: tenantId,
+      resultId: item.result.id,
+      before: "2",
+    });
+    expect(terminal).toMatchObject({ outcome: "HISTORY_PAGE", hasEarlier: false, hasLatest: true });
+    if (terminal.outcome !== "HISTORY_PAGE") throw new Error("Expected terminal history page");
+    expect(terminal.items.map((revision) => revision.revisionNumber)).toEqual([1]);
+
+    const empty = await service.listCorrectionHistoryPage({
+      trustedContext: context,
+      requestedTenantId: tenantId,
+      resultId: item.result.id,
+      before: "1",
+    });
+    expect(empty).toMatchObject({ outcome: "HISTORY_PAGE", items: [], hasEarlier: false, hasLatest: true });
+    expect(boundaries).toEqual([undefined, 52, 2, 1]);
+
+    const visited = [
+      ...first.items,
+      ...middle.items,
+      ...terminal.items,
+    ].map((revision) => revision.revisionNumber);
+    expect(new Set(visited).size).toBe(101);
+    expect(visited.slice().sort((left, right) => left - right)).toEqual(
+      Array.from({ length: 101 }, (_, index) => index + 1),
+    );
+  });
+
+  it.each(["", "0", "01", "+1", "2147483648", ["2", "1"]])(
+    "rejects malformed or repeated before boundary %p before the repository read",
+    async (before) => {
+      const listResultRevisionPageForTenant = vi.fn();
+      const service = new ListResultsService({
+        results: {
+          listPublishedResultsForTenant: vi.fn(async () => [item]),
+          listResultRevisionsForTenant: vi.fn(async () => ({
+            ok: true as const,
+            items: [item.revision],
+          })),
+          listResultRevisionPageForTenant,
+        },
+      });
+
+      await expect(
+        service.listCorrectionHistoryPage({
+          trustedContext: context,
+          requestedTenantId: tenantId,
+          resultId: item.result.id,
+          before,
+        }),
+      ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+      expect(listResultRevisionPageForTenant).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps tenant and membership checks ahead of paginated history reads", async () => {
+    const listResultRevisionPageForTenant = vi.fn();
+    const service = new ListResultsService({
+      results: {
+        listPublishedResultsForTenant: vi.fn(async () => [item]),
+        listResultRevisionsForTenant: vi.fn(async () => ({
+          ok: true as const,
+          items: [item.revision],
+        })),
+        listResultRevisionPageForTenant,
+      },
+    });
+
+    await expect(
+      service.listCorrectionHistoryPage({
+        trustedContext: context,
+        requestedTenantId: "00000000-0000-4000-8000-000000000099",
+        resultId: item.result.id,
+        before: "1",
+      }),
+    ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    await expect(
+      service.listCorrectionHistoryPage({
+        trustedContext: { ...context, membershipStatus: "suspended" },
+        requestedTenantId: tenantId,
+        resultId: item.result.id,
+        before: "1",
+      }),
+    ).resolves.toEqual({ outcome: "DENIED", code: "MEMBERSHIP_NOT_ELIGIBLE" });
+    expect(listResultRevisionPageForTenant).not.toHaveBeenCalled();
   });
 });

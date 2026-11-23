@@ -5,7 +5,11 @@ import type { TrustedRequestContext } from "@/domain/authorization/trusted-reque
 import { isUuid } from "@/domain/identifiers/uuid";
 import { parseMembershipLifecycle } from "@/domain/membership/membership";
 import { parseTenantLifecycle, tenantHasFullFunctionality } from "@/domain/tenancy/tenant";
-import { parseResultHistoryLimit, type ResultRevision } from "@/domain/sports/results";
+import {
+  parseResultHistoryLimit,
+  parseResultRevisionBoundary,
+  type ResultRevision,
+} from "@/domain/sports/results";
 import type { ResultListItem, DrizzleResultRepository } from "@/server/repositories/result-repository";
 
 export const RESULT_READ_DENIAL_CODES = [
@@ -31,6 +35,7 @@ export type StudentResultItem = Readonly<{
   awayScore: number;
   revisionNumber: number;
   corrected: boolean;
+  correctedAt: Date | null;
 }>;
 
 export type StudentResultHistoryItem = Readonly<{
@@ -46,6 +51,15 @@ export type ResultReadResult =
   | Readonly<{ outcome: "HISTORY"; items: readonly StudentResultHistoryItem[] }>
   | Readonly<{ outcome: "DENIED"; code: ResultReadDenialCode }>;
 
+export type StudentResultHistoryPageReadResult =
+  | Readonly<{
+      outcome: "HISTORY_PAGE";
+      items: readonly StudentResultHistoryItem[];
+      hasEarlier: boolean;
+      hasLatest: boolean;
+    }>
+  | Readonly<{ outcome: "DENIED"; code: ResultReadDenialCode }>;
+
 export type ListResultsInput = Readonly<{
   trustedContext: TrustedRequestContext;
   requestedTenantId: string;
@@ -57,9 +71,20 @@ export type ListResultHistoryInput = Readonly<{
   resultId: string;
   limit?: unknown;
 }>;
+export type ListResultHistoryPageInput = Readonly<{
+  trustedContext: TrustedRequestContext;
+  requestedTenantId: string;
+  resultId: string;
+  before?: unknown;
+  limit?: unknown;
+}>;
 
 export type ResultReadServiceDependencies = Readonly<{
-  results: Pick<DrizzleResultRepository, "listPublishedResultsForTenant" | "listResultRevisionsForTenant">;
+  results: Pick<
+    DrizzleResultRepository,
+    "listPublishedResultsForTenant" | "listResultRevisionsForTenant"
+  > &
+    Partial<Pick<DrizzleResultRepository, "listResultRevisionPageForTenant">>;
 }>;
 
 const MEMBER_READ_LIFECYCLES: readonly string[] = [
@@ -105,7 +130,9 @@ function isTrustedContext(value: unknown): value is TrustedRequestContext {
     parseMembershipLifecycle(value.membershipStatus) !== null;
 }
 
-function denied(code: ResultReadDenialCode): ResultReadResult {
+function denied(
+  code: ResultReadDenialCode,
+): Readonly<{ outcome: "DENIED"; code: ResultReadDenialCode }> {
   return { outcome: "DENIED", code };
 }
 
@@ -124,6 +151,7 @@ function toStudentItem(item: ResultListItem): StudentResultItem {
     awayScore: item.revision.awayScore,
     revisionNumber: item.revision.revisionNumber,
     corrected: item.revision.revisionNumber > 1,
+    correctedAt: item.revision.revisionNumber > 1 ? item.revision.createdAt : null,
   };
 }
 
@@ -171,5 +199,49 @@ export class ListResultsService {
         ? { outcome: "HISTORY", items: history.items.map(toHistoryItem) }
         : denied(history.error);
     } catch { return denied("PERSISTENCE_FAILED"); }
+  }
+
+  public async listCorrectionHistoryPage(
+    input: ListResultHistoryPageInput,
+  ): Promise<StudentResultHistoryPageReadResult> {
+    const error = this.validateContext(input);
+    if (error !== null) return denied(error);
+    if (!isUuid(input.resultId)) return denied("INVALID_INPUT");
+
+    const before =
+      input.before === undefined
+        ? undefined
+        : parseResultRevisionBoundary(input.before);
+    const limit = parseResultHistoryLimit(input.limit);
+    if (
+      (input.before !== undefined && before === null) ||
+      limit === null
+    ) {
+      return denied("INVALID_INPUT");
+    }
+
+    const readPage =
+      this.dependencies.results.listResultRevisionPageForTenant;
+    if (readPage === undefined) return denied("PERSISTENCE_FAILED");
+
+    try {
+      const history = await readPage.call(
+        this.dependencies.results,
+        input.requestedTenantId,
+        input.resultId,
+        before,
+        limit,
+      );
+      return history.ok
+        ? {
+            outcome: "HISTORY_PAGE",
+            items: history.items.map(toHistoryItem),
+            hasEarlier: history.hasEarlier,
+            hasLatest: before !== undefined,
+          }
+        : denied(history.error);
+    } catch {
+      return denied("PERSISTENCE_FAILED");
+    }
   }
 }

@@ -1,5 +1,6 @@
+import type { Metadata } from "next";
 import { connection } from "next/server";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import type {
   CampusHomeDetailResult,
@@ -8,18 +9,16 @@ import type {
 
 import { CampusHomeErrorState } from "@/components/campus-home/home-states";
 import { PublicationDetail } from "@/components/campus-home/publication-detail";
+import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+
+export const metadata: Metadata = {
+  title: "Publication details | CampusHub",
+};
 
 type PublicationDetailPageProps = Readonly<{
   params: Promise<{ publicationId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }>;
-
-/**
- * This uses the same server-only trusted-context seam as Home. The detail
- * service independently reauthorizes the exact Publication before rendering.
- */
-async function resolveTrustedHomeRequest(): Promise<CampusHomeRequest | null> {
-  return null;
-}
 
 async function loadPublicationDetail(
   trustedRequest: CampusHomeRequest,
@@ -41,22 +40,49 @@ async function loadPublicationDetail(
 
 export default async function PublicationDetailPage({
   params,
+  searchParams,
 }: PublicationDetailPageProps) {
   await connection();
 
-  const trustedRequest = await resolveTrustedHomeRequest();
-  if (trustedRequest === null) {
+  const query = await searchParams;
+  const tenantHint = query?.tenant;
+  const access = await resolveStudentHomeContext({
+    mode: "current",
+    expectedTenantSlug:
+      tenantHint === undefined
+        ? undefined
+        : typeof tenantHint === "string"
+          ? tenantHint
+          : "",
+  });
+
+  if (access.status === "AUTH_REQUIRED") {
+    redirect("/sign-in");
+  }
+  if (access.status === "SELECTION_REQUIRED") {
+    redirect("/select-university");
+  }
+  if (access.status === "DENIED") {
     notFound();
+  }
+  if (access.status !== "READY") {
+    return <CampusHomeErrorState surface="publication" />;
   }
 
   const { publicationId } = await params;
-  const result = await loadPublicationDetail(trustedRequest, publicationId);
+  const result = await loadPublicationDetail(access.request, publicationId);
   if (result === null) {
-    return <CampusHomeErrorState />;
+    return <CampusHomeErrorState surface="publication" />;
   }
   if (result.outcome !== "FOUND") {
     notFound();
   }
 
-  return <PublicationDetail publication={result.publication} />;
+  return (
+    <PublicationDetail
+      tenantSlug={access.tenantSlug}
+      tenantDisplayName={access.request.tenantDisplayName}
+      publication={result.publication}
+    />
+  );
 }

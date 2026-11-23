@@ -1,12 +1,13 @@
 import "server-only";
 
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 
 import {
   isResult,
   isResultRevision,
   parseResultExpectedVersion,
+  parseResultRevisionBoundary,
   parseResultHistoryLimit,
   parseResultReason,
   parseResultScore,
@@ -42,6 +43,14 @@ export type ResultMutationResult =
 export type ResultHistoryReadResult =
   | Readonly<{ ok: true; items: readonly ResultRevision[] }>
   | Readonly<{ ok: false; error: "NOT_FOUND" }>;
+
+export type ResultHistoryPageReadResult =
+  | Readonly<{
+      ok: true;
+      items: readonly ResultRevision[];
+      hasEarlier: boolean;
+    }>
+  | Readonly<{ ok: false; error: "NOT_FOUND" | "PERSISTENCE_FAILED" }>;
 
 export type ResultRepositoryTransactionDatabase =
   SportRepositoryTransactionDatabase;
@@ -374,6 +383,72 @@ export class DrizzleResultRepository {
       return revision === null ? [] : [revision];
     }).reverse();
     return { ok: true, items };
+  }
+
+  public async listResultRevisionPageForTenant(
+    tenantId: string,
+    resultId: string,
+    before?: unknown,
+    limit: unknown = 50,
+  ): Promise<ResultHistoryPageReadResult> {
+    const parsedBefore =
+      before === undefined ? undefined : parseResultRevisionBoundary(before);
+    const parsedLimit = parseResultHistoryLimit(limit);
+    if (
+      !isUuid(tenantId) ||
+      !isUuid(resultId) ||
+      parsedBefore === null ||
+      parsedLimit === null
+    ) {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
+
+    const resultRows = await this.database
+      .select({ lifecycle: results.lifecycle })
+      .from(results)
+      .where(and(eq(results.tenantId, tenantId), eq(results.id, resultId)))
+      .limit(1);
+    if (resultRows[0]?.lifecycle !== "published") {
+      return { ok: false, error: "NOT_FOUND" };
+    }
+
+    const rows = await this.database
+      .select()
+      .from(resultRevisions)
+      .where(
+        and(
+          eq(resultRevisions.tenantId, tenantId),
+          eq(resultRevisions.resultId, resultId),
+          parsedBefore === undefined
+            ? undefined
+            : lt(resultRevisions.revisionNumber, parsedBefore),
+        ),
+      )
+      .orderBy(desc(resultRevisions.revisionNumber))
+      .limit(parsedLimit + 1);
+
+    const revisions = rows.map(toRevision);
+    if (
+      revisions.some((revision) => revision === null) ||
+      revisions.some(
+        (revision, index) =>
+          revision !== null &&
+          (index > 0 &&
+            revisions[index - 1] !== null &&
+            revision.revisionNumber >= revisions[index - 1]!.revisionNumber ||
+            parsedBefore !== undefined && revision.revisionNumber >= parsedBefore),
+      )
+    ) {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
+
+    const validRevisions = revisions as ResultRevision[];
+    const hasEarlier = validRevisions.length > parsedLimit;
+    return {
+      ok: true,
+      items: validRevisions.slice(0, parsedLimit).reverse(),
+      hasEarlier,
+    };
   }
 
   public async updateDraftResultInTransaction(

@@ -1,48 +1,112 @@
+import type { Metadata } from "next";
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
 
-import type { CampusHomeRequest } from "@/application/content/campus-home";
-import { ListResultsService, type ResultReadResult } from "@/application/sports/list-results";
 import { CampusHomeUnavailableState } from "@/components/campus-home/home-states";
-import { StudentResultsPage } from "@/components/sports/result-surfaces";
+import {
+  StudentResultsPage,
+  StudentSportsReadRetryState,
+} from "@/components/sports/result-surfaces";
+import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import type { ResultReadResult } from "@/application/sports/list-results";
+
+export const metadata: Metadata = {
+  title: "Results | CampusHub",
+};
+
+type StudentSportsSearchParams = Record<
+  string,
+  string | string[] | undefined
+>;
 
 type ResultPageProps = Readonly<{
-  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  searchParams?: Promise<StudentSportsSearchParams>;
 }>;
 
-async function resolveTrustedStudentSportsContext(): Promise<CampusHomeRequest | null> {
-  return null;
+function tenantHintFromSearchParams(
+  params: StudentSportsSearchParams | undefined,
+): string | undefined {
+  const value = params?.tenant;
+  if (value === undefined) {
+    return undefined;
+  }
+  return typeof value === "string" ? value : "";
 }
 
-function singleValue(
-  params: Record<string, string | string[] | undefined> | undefined,
+function displayFilter(
+  params: StudentSportsSearchParams | undefined,
   key: string,
 ): string | undefined {
   const value = params?.[key];
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim();
   return normalized.length === 0 ? undefined : normalized;
 }
 
 export default async function StudentResultsRoute({ searchParams }: ResultPageProps) {
   await connection();
-  const trustedRequest = await resolveTrustedStudentSportsContext();
-  if (trustedRequest === null) return <CampusHomeUnavailableState />;
   const params = await searchParams;
-  let result: ResultReadResult;
+  const access = await resolveStudentHomeContext({
+    mode: "current",
+    expectedTenantSlug: tenantHintFromSearchParams(params),
+  });
+
+  if (access.status === "AUTH_REQUIRED") {
+    redirect("/sign-in");
+  }
+  if (access.status === "SELECTION_REQUIRED") {
+    redirect("/select-university");
+  }
+  if (access.status !== "READY") {
+    return access.status === "UNAVAILABLE" ? (
+      <StudentSportsReadRetryState surface="Results" />
+    ) : (
+      <CampusHomeUnavailableState />
+    );
+  }
+
+  let result: ResultReadResult | null = null;
+  let loadFailed = false;
   try {
+    const { ListResultsService } = await import(
+      "@/application/sports/list-results"
+    );
     const { DrizzleResultRepository } = await import("@/server/repositories/result-repository");
     const service = new ListResultsService({ results: new DrizzleResultRepository() });
     result = await service.listResults({
-      trustedContext: trustedRequest.context,
-      requestedTenantId: trustedRequest.context.tenantId,
+      trustedContext: access.request.context,
+      requestedTenantId: access.request.context.tenantId,
       filters: {
-        sportName: singleValue(params, "sport"),
-        competitionName: singleValue(params, "competition"),
-        teamName: singleValue(params, "team"),
+        sportName: params?.sport,
+        competitionName: params?.competition,
+        teamName: params?.team,
       },
     });
   } catch {
+    loadFailed = true;
+  }
+
+  if (loadFailed || result === null) {
+    return <StudentSportsReadRetryState surface="Results" />;
+  }
+  if (result.outcome === "DENIED" && result.code === "PERSISTENCE_FAILED") {
+    return <StudentSportsReadRetryState surface="Results" />;
+  }
+  if (result.outcome !== "READY") {
     return <CampusHomeUnavailableState />;
   }
-  return result.outcome === "READY" ? <StudentResultsPage items={result.items} selectedSport={singleValue(params, "sport")} selectedCompetition={singleValue(params, "competition")} selectedTeam={singleValue(params, "team")} /> : <CampusHomeUnavailableState />;
+
+  return (
+    <StudentResultsPage
+      items={result.items}
+      selectedSport={displayFilter(params, "sport")}
+      selectedCompetition={displayFilter(params, "competition")}
+      selectedTeam={displayFilter(params, "team")}
+      tenantSlug={access.tenantSlug}
+      tenantDisplayName={access.request.tenantDisplayName}
+      tenantTimezone={access.request.tenantTimezone}
+    />
+  );
 }

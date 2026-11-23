@@ -26,6 +26,8 @@ import { ListFixturesService } from "@/application/sports/list-fixtures";
 import { ListResultsService } from "@/application/sports/list-results";
 import { ResultManagementService } from "@/application/sports/manage-results";
 import { EventManagementService } from "@/application/events/manage-events";
+import { ReadEventService } from "@/application/events/read-events";
+import type { EventRecord } from "@/server/repositories/event-repository";
 import { OrganiserManagementService } from "@/application/organisers/manage-organisers";
 import { EventRsvpService } from "@/application/events/manage-event-rsvp";
 import { evaluateEventParticipation } from "@/domain/events/event-rsvp";
@@ -37,6 +39,10 @@ import {
 } from "@/application/content/publication-audience-readiness";
 import { validatePublicationAudienceConfirmation } from "@/domain/authorization/publication-audience-confirmation";
 import { RequestContextService } from "@/application/context/resolve-request-context";
+import {
+  resolveStudentHomeContext,
+  type StudentHomeContextDependencies,
+} from "@/server/context/student-home-context";
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
 import type { CampusHubDatabase } from "@/server/db/client";
 import {
@@ -215,6 +221,75 @@ async function membershipContextProbe(): Promise<void> {
       membership: membershipA,
     }),
   ).toEqual({ resolved: false, code: "CONTEXT_MISMATCH" });
+}
+
+async function authStudentContextProbe(): Promise<void> {
+  const service = new RequestContextService({
+    tenants: {
+      findTenantById: async (id) =>
+        id === tenantAId ? tenantA : id === tenantBId ? tenantB : null,
+      findTenantBySlug: async (slug) =>
+        slug === tenantA.slug ? tenantA : slug === tenantB.slug ? tenantB : null,
+    },
+    memberships: {
+      findMembershipByIdForTenant: async () => null,
+      findMembershipForIdentityAndTenant: async (identity, tenantId) => {
+        if (identity !== "same-identity") return null;
+        return tenantId === tenantAId
+          ? membershipA
+          : tenantId === tenantBId
+            ? { ...membershipB, lifecycle: "on_leave" as const }
+            : null;
+      },
+    },
+  });
+
+  const dependencies: StudentHomeContextDependencies = {
+    readIdentity: async () => ({ identitySubjectId: "same-identity" }),
+    readSelectedTenantSlug: async () => tenantA.slug,
+    contextResolver: service,
+    readTenantBySlug: async (slug) =>
+      slug === tenantA.slug ? tenantA : slug === tenantB.slug ? tenantB : null,
+  };
+
+  const active = await resolveStudentHomeContext(
+    { mode: "current", expectedTenantSlug: tenantA.slug },
+    dependencies,
+  );
+  expect(active).toMatchObject({
+    status: "READY",
+    tenantSlug: tenantA.slug,
+    request: {
+      context: {
+        tenantId: tenantAId,
+        membershipId: membershipAId,
+        membershipStatus: "verified",
+      },
+      tenantFacts: {
+        publicSurfacePermitted: false,
+        onLeaveReadEnabled: false,
+        alumniPublicReadEnabled: false,
+      },
+    },
+  });
+
+  const tamperedQuery = await resolveStudentHomeContext(
+    { mode: "current", expectedTenantSlug: tenantB.slug },
+    dependencies,
+  );
+  expect(tamperedQuery).toEqual({ status: "DENIED" });
+
+  const unownedTenant = await resolveStudentHomeContext(
+    { mode: "selection", tenantSlug: "not-owned" },
+    dependencies,
+  );
+  expect(unownedTenant).toEqual({ status: "DENIED" });
+
+  const unverifiedMembership = await resolveStudentHomeContext(
+    { mode: "selection", tenantSlug: tenantB.slug },
+    dependencies,
+  );
+  expect(unverifiedMembership).toEqual({ status: "DENIED" });
 }
 
 async function membershipIdProbe(): Promise<void> {
@@ -1903,6 +1978,173 @@ async function resultsStudentReadProbe(): Promise<void> {
   expect(repositoryCalled).toBe(false);
 }
 
+async function eventsStudentRoutesProbe(): Promise<void> {
+  const eligibleId = "00000000-0000-4000-8000-000000000031";
+  const draftId = "00000000-0000-4000-8000-000000000032";
+  const audienceIneligibleId = "00000000-0000-4000-8000-000000000033";
+  const pastId = "00000000-0000-4000-8000-000000000034";
+  const foreignId = "00000000-0000-4000-8000-000000000035";
+  const missingId = "00000000-0000-4000-8000-000000000036";
+  const campusAId = "00000000-0000-4000-8000-000000000041";
+  const campusBId = "00000000-0000-4000-8000-000000000042";
+  const now = new Date("2026-11-17T10:00:00.000Z");
+  const context = {
+    identitySubjectId: "synthetic-student-a",
+    tenantId: tenantAId,
+    membershipId: membershipAId,
+    tenantStatus: "active" as const,
+    membershipStatus: "verified" as const,
+    assuranceLevel: "L2" as const,
+  };
+  const membershipFacts = {
+    membershipId: membershipAId,
+    tenantId: tenantAId,
+    campus: { value: campusAId, provenance: "institution_verified" as const },
+    residence: {
+      state: "unknown" as const,
+      residenceId: null,
+      provenance: "optional" as const,
+    },
+  };
+  const tenantFacts = {
+    tenantId: tenantAId,
+    tenantStatus: "active" as const,
+    publicSurfacePermitted: false,
+    onLeaveReadEnabled: false,
+    alumniPublicReadEnabled: false,
+  };
+
+  function makeEventRecord(
+    id: string,
+    tenantId: string,
+    overrides: Partial<EventRecord["event"]> = {},
+  ): EventRecord {
+    const audienceMode = overrides.audienceMode ?? "entire_tenant";
+    return {
+      event: {
+        id,
+        tenantId,
+        version: 1,
+        title: "Student event " + id,
+        description: "A published campus event.",
+        venue: "Main Hall",
+        startsAt: new Date("2026-12-01T10:00:00.000Z"),
+        endsAt: null,
+        campusId: campusAId,
+        organiserId: null,
+        visibility: "MEMBERS",
+        audienceMode,
+        rsvpEnabled: false,
+        lifecycle: "published",
+        cancellationRetentionUntil: null,
+        createdAt: now,
+        updatedAt: now,
+        ...overrides,
+      },
+      audience: audienceMode === "targeted"
+        ? {
+            eventId: id,
+            tenantId,
+            mode: "targeted",
+            groups: [{
+              dimension: "campus",
+              provenancePolicy: "authoritative_only",
+              campusIds: [campusBId],
+            }],
+          }
+        : { eventId: id, tenantId, mode: "entire_tenant", groups: [] },
+      organiser: null,
+      history: [],
+    };
+  }
+
+  const records = [
+    makeEventRecord(eligibleId, tenantAId),
+    makeEventRecord(draftId, tenantAId, { lifecycle: "draft" }),
+    makeEventRecord(audienceIneligibleId, tenantAId, {
+      audienceMode: "targeted",
+    }),
+    makeEventRecord(pastId, tenantAId, {
+      startsAt: new Date("2026-11-16T10:00:00.000Z"),
+      endsAt: new Date("2026-11-16T11:00:00.000Z"),
+    }),
+    makeEventRecord(foreignId, tenantBId),
+  ];
+  const listCalls: unknown[] = [];
+  const lookupCalls: unknown[] = [];
+  const membershipCalls: unknown[] = [];
+  const reads = new ReadEventService({
+    events: {
+      findEventByIdForTenant: async (tenantId, eventId) => {
+        lookupCalls.push({ tenantId, eventId });
+        return records.find(
+          (record) =>
+            record.event.tenantId === tenantId &&
+            record.event.id === eventId,
+        ) ?? null;
+      },
+      listEventsForTenant: async (tenantId, options) => {
+        listCalls.push({ tenantId, options });
+        return records.filter((record) => record.event.tenantId === tenantId);
+      },
+    },
+    memberships: {
+      findMembershipAudienceFactsByIdForTenant: async (
+        tenantId,
+        membershipId,
+      ) => {
+        membershipCalls.push({ tenantId, membershipId });
+        return tenantId === tenantAId && membershipId === membershipAId
+          ? membershipFacts
+          : null;
+      },
+    },
+  });
+  const viewer = { kind: "membership" as const, context };
+
+  const collection = await reads.listEvents({
+    tenantId: tenantAId,
+    viewer,
+    tenantFacts,
+    now,
+    surface: "discover",
+    limit: 50,
+  });
+  expect(collection.outcome).toBe("OK");
+  if (collection.outcome !== "OK") {
+    return;
+  }
+  expect(collection.items.map((event) => event.id)).toEqual([eligibleId]);
+  expect(listCalls).toEqual([{
+    tenantId: tenantAId,
+    options: { now, surface: "discover", limit: 50 },
+  }]);
+
+  const deniedIds = [foreignId, draftId, audienceIneligibleId, missingId];
+  for (const eventId of deniedIds) {
+    await expect(
+      reads.getEventForRead({
+        tenantId: tenantAId,
+        eventId,
+        viewer,
+        tenantFacts,
+        now,
+      }),
+    ).resolves.toEqual({ outcome: "NOT_FOUND" });
+  }
+  expect(lookupCalls).toEqual(
+    deniedIds.map((eventId) => ({ tenantId: tenantAId, eventId })),
+  );
+  expect(
+    membershipCalls.every(
+      (call) =>
+        (call as { tenantId: string; membershipId: string }).tenantId ===
+          tenantAId &&
+        (call as { tenantId: string; membershipId: string }).membershipId ===
+          membershipAId,
+    ),
+  ).toBe(true);
+}
 function eventPersistenceProbe(): void {
   expectTenantOwnedTable(events);
   expectTenantCompositeIdentity(events);
@@ -2002,6 +2244,48 @@ async function eventRsvpServiceProbe(): Promise<void> {
     participation: { eventId: "not-a-uuid", requestedState: "going", expectedParticipationVersion: 0, idempotencyKey: "probe" },
   })).resolves.toEqual({ ok: false, error: "INVALID_INPUT" });
   expect(called).toBe(false);
+}
+
+async function studentEventRsvpActionProbe(): Promise<void> {
+  vi.resetModules();
+  let persistenceCalled = false;
+  vi.doMock("@/server/context/student-home-context", () => ({
+    resolveStudentHomeContext: async () => ({ status: "DENIED" }),
+  }));
+  vi.doMock("@/server/events/create-event-rsvp-services", () => ({
+    createEventRsvpServices: () => ({
+      participation: {
+        changeParticipation: async () => {
+          persistenceCalled = true;
+          return { ok: true, value: {} };
+        },
+      },
+    }),
+  }));
+  vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+  vi.doMock("next/navigation", () => ({ redirect: vi.fn() }));
+
+  try {
+    const { changeStudentEventParticipationAction } = await import(
+      "@/server/events/student-rsvp-action"
+    );
+    const formData = new FormData();
+    formData.set("eventId", "00000000-0000-4000-8000-000000000011");
+    formData.set("requestedState", "going");
+    formData.set("expectedParticipationVersion", "0");
+    formData.set("idempotencyKey", "00000000-0000-4000-8000-000000000012");
+
+    await expect(
+      changeStudentEventParticipationAction({ status: "idle" }, formData),
+    ).resolves.toMatchObject({ status: "refresh" });
+    expect(persistenceCalled).toBe(false);
+  } finally {
+    vi.doUnmock("@/server/context/student-home-context");
+    vi.doUnmock("@/server/events/create-event-rsvp-services");
+    vi.doUnmock("next/cache");
+    vi.doUnmock("next/navigation");
+    vi.resetModules();
+  }
 }
 
 function eventRsvpLifecycleProbe(): void {
@@ -2185,6 +2469,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   },
   "membership.persistence": membershipPersistenceProbe,
   "membership.context": membershipContextProbe,
+  "auth.student-context": authStudentContextProbe,
   "membership.identity-tenant": membershipContextProbe,
   "membership.id-tenant": membershipIdProbe,
   "membership.audience-facts": membershipAudienceFactsProbe,
@@ -2368,10 +2653,12 @@ export const tenantIsolationProbeRegistry: Readonly<
   "event-rsvp.direct": eventRsvpPersistenceProbe,
   "event-rsvp.service": eventRsvpServiceProbe,
   "event-rsvp.lifecycle": eventRsvpLifecycleProbe,
+  "events.student-rsvp-action": studentEventRsvpActionProbe,
   "xp-ledger.persistence": xpPersistenceProbe,
   "xp-source-claims.persistence": xpPersistenceProbe,
   "xp-event-rsvp-source.persistence": xpPersistenceProbe,
   "event-audience.persistence": eventAudiencePersistenceProbe,
+  "events.student-routes": eventsStudentRoutesProbe,
   "events.direct": eventPersistenceProbe,
   "events.collection": eventPersistenceProbe,
   "events.home": eventPersistenceProbe,

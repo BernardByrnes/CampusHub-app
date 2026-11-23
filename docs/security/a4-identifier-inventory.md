@@ -17,7 +17,13 @@ key, even if a future account model contains it.
 | --- | --- | --- | --- |
 | `tenant.id` | Tenant root and Tenant-bound foreign keys | PostgreSQL UUID primary key. | `CURRENT` |
 | `tenant.slug` | Tenant lookup/routing hint | Validated lower-case slug; not an authorization grant. | `CURRENT` |
-| `identitySubjectId` | External/global identity seam | Opaque non-empty subject used with an explicit Tenant to locate Membership. | `CURRENT` |
+| identitySubjectId | External/global identity seam | Opaque non-empty Better Auth user ID used only with an explicit Tenant to locate Membership. | CURRENT |
+| authUser.id | Global Auth identity | Better Auth account key; supplied as the identity subject for one explicit Tenant-bound Membership lookup. | CURRENT |
+| authSession.id | Global Auth session | Revocable session record; it does not own Tenant resources or Memberships. | CURRENT |
+| authSession.userId | Global Auth session relation | References one global Auth user; it is not a Tenant membership list. | CURRENT |
+| authAccount.id | Global Auth credential record | Better Auth credential/provider record with no Tenant-specific profile or behavioral fields. | CURRENT |
+| authAccount.userId | Global Auth account relation | References one global Auth user; it carries no Tenant authority. | CURRENT |
+| authVerification.id | Global Auth verification record | Better Auth verification token row; it grants no Tenant authority. | CURRENT |
 | `RequestContext.identitySubjectId` | Trusted active context | Server-produced identity subject fact for one active Tenant. | `CURRENT` |
 | `membership.id` | Membership resource | PostgreSQL UUID primary key; always read with Tenant scope. | `CURRENT` |
 | `membership.tenantId` | Membership ownership | PostgreSQL UUID FK to `tenant.id`; determines Membership Tenant ownership. | `CURRENT` |
@@ -185,14 +191,13 @@ The current ID-bearing Tenant-owned models are `memberships`, `publications`,
 `event_rsvp_idempotency`, `audit_events`, `xp_ledger_entries`,
 `xp_source_claims`, and `xp_event_rsvp_source_claims`, with `tenants` as their
 Tenant root. `publicationAudienceCriteria.academicYear` is an ordinary numeric
-audience attribute, not an entity identifier. There is no current Global User,
-account, session, credential, OAuth, or MFA table.
+audience attribute, not an entity identifier. The four current global Auth tables contain only Better Auth account, credential, session, and verification fields. They have no Tenant, Membership, assurance, lifecycle, campus profile, or behavioral extensions. OAuth and MFA are not enabled.
 
 ## Future identifier classes
 
 | Identifier class | Intended owner/use boundary | Classification |
 | --- | --- | --- |
-| Global User ID | Global account identity and security/account operations only. | `FUTURE_REQUIRED` |
+| Global User ID | Global account identity and security/account operations only; never a cross-Tenant behavioral join. | `CURRENT` |
 | Tenant-local analytics pseudonym | Tenant-local analytics events, reports, and approved exports. | `FUTURE_REQUIRED` |
 | Verification evidence identifiers | Tenant Membership assurance/evidence records. | `FUTURE_REQUIRED` |
 | Poll participation receipt identifiers | Tenant-local poll participation and privacy mechanism. | `FUTURE_REQUIRED` |
@@ -220,7 +225,7 @@ Memberships and activity.
 - `tenant.id` is a root/ownership identifier, not a global behavioral key.
 - `membership.id` is a Tenant-local resource identifier and is never exposed
   as evidence that another Tenant Membership exists.
-- `identitySubjectId` may locate one Membership only when paired with the
+- `authUser.id` is the current opaque `identitySubjectId`; it may locate one Membership only when paired with the
   active Tenant; its global scope does not authorize a Membership list.
 - A cursor contains position only. Its ID/timestamp cannot override the
   requested Tenant scope.

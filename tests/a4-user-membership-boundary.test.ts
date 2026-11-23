@@ -64,6 +64,16 @@ const forbiddenGlobalFieldVocabulary = [
   "tenantBehavior",
   "campusProfile",
   "studentNumber",
+  "tenant",
+  "membership",
+  "identitySubject",
+  "assurance",
+  "lifecycle",
+  "campus",
+  "academicDivision",
+  "academicYear",
+  "programme",
+  "residence",
   "programme",
   "academicYear",
   "residence",
@@ -73,13 +83,24 @@ function normalizeFieldName(value: string): string {
   return value.replace(/[^a-z0-9]/gi, "").toLowerCase();
 }
 
+const legitimateAuthExpirationFieldNames = new Set([
+  "expiresat",
+  "accesstokenexpiresat",
+  "refreshtokenexpiresat",
+]);
+
 function forbiddenGlobalFields(fields: readonly string[]): string[] {
   const normalizedVocabulary = forbiddenGlobalFieldVocabulary.map(
     normalizeFieldName,
   );
   return fields.filter((field) => {
     const normalizedField = normalizeFieldName(field);
-    return normalizedVocabulary.some((term) => normalizedField.includes(term));
+    return normalizedVocabulary.some((term) =>
+      term === "xp"
+        ? normalizedField.includes("xp") &&
+          !legitimateAuthExpirationFieldNames.has(normalizedField)
+        : normalizedField.includes(term),
+    );
   });
 }
 
@@ -226,6 +247,10 @@ describe("A4 User/Membership boundary", () => {
     expect(currentTableNames).toEqual([
       "academic_divisions",
       "audit_events",
+      "auth_accounts",
+      "auth_sessions",
+      "auth_users",
+      "auth_verifications",
       "campuses",
       "competitions",
       "event_audience_criteria",
@@ -255,9 +280,14 @@ describe("A4 User/Membership boundary", () => {
     ]);
 
     const globalIdentityTableConfigs = currentTableConfigs.filter((config) =>
-      /^(?:global_)?(?:users?|accounts?|sessions?)$/i.test(config.name),
+      /^(?:auth_)?(?:global_)?(?:users?|accounts?|sessions?|verifications?)$/i.test(config.name),
     );
-    expect(globalIdentityTableConfigs).toEqual([]);
+    expect(globalIdentityTableConfigs.map((config) => config.name).sort()).toEqual([
+      "auth_accounts",
+      "auth_sessions",
+      "auth_users",
+      "auth_verifications",
+    ]);
 
     const futureGlobalAccountViolations = globalIdentityTableConfigs.flatMap(
       (config) =>
@@ -515,6 +545,19 @@ describe("A4 User/Membership boundary", () => {
       "residence",
       "voiceHistory",
     ]);
+    expect(forbiddenGlobalFields(["xp", "total_xp", "dailyXp", "xp_total"])).toEqual([
+      "xp",
+      "total_xp",
+      "dailyXp",
+      "xp_total",
+    ]);
+    expect(
+      forbiddenGlobalFields([
+        "expires_at",
+        "access_token_expires_at",
+        "refresh_token_expires_at",
+      ]),
+    ).toEqual([]);
   });
 
   it("documents the future global behavioral prohibition and neutral security boundary", () => {

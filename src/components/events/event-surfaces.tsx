@@ -1,0 +1,312 @@
+import Link from "next/link";
+
+import type { EventReadProjection } from "@/application/events/read-events";
+
+import { EventParticipationControls } from "./event-participation-controls";
+import type { EventParticipationState } from "./event-participation-state";
+import { studentEventsContent } from "./student-events-content";
+
+function formatEventDateTime(value: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(value);
+}
+
+function eventStatus(event: EventReadProjection, now: Date): string {
+  if (event.lifecycle === "postponed") {
+    return studentEventsContent.status.postponed;
+  }
+  if (event.lifecycle === "cancelled") {
+    return studentEventsContent.status.cancelled;
+  }
+  if (event.past) {
+    return studentEventsContent.status.past;
+  }
+  return event.startsAt.getTime() <= now.getTime()
+    ? studentEventsContent.status.inProgress
+    : studentEventsContent.status.upcoming;
+}
+
+function TenantHomeLink({ tenantSlug }: Readonly<{ tenantSlug: string }>) {
+  return (
+    <Link
+      href={"/?tenant=" + encodeURIComponent(tenantSlug)}
+      className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+    >
+      {studentEventsContent.campusHome}
+    </Link>
+  );
+}
+
+function EventDateTime({
+  value,
+  timeZone,
+}: Readonly<{ value: Date; timeZone: string }>) {
+  return (
+    <time dateTime={value.toISOString()}>
+      {formatEventDateTime(value, timeZone)}
+    </time>
+  );
+}
+
+export function EventsPage({
+  items,
+  now,
+  tenantSlug,
+  tenantDisplayName,
+  tenantTimezone,
+}: Readonly<{
+  items: readonly EventReadProjection[];
+  now: Date;
+  tenantSlug: string;
+  tenantDisplayName: string;
+  tenantTimezone: string;
+}>) {
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+      <div className="mx-auto w-full max-w-3xl">
+        <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
+              CampusHub
+            </p>
+            <p className="mt-2 text-sm text-slate-600">{tenantDisplayName}</p>
+          </div>
+          <TenantHomeLink tenantSlug={tenantSlug} />
+        </header>
+
+        <h1 className="text-4xl font-semibold tracking-tight">{studentEventsContent.list.heading}</h1>
+        <p className="mt-3 text-base leading-7 text-slate-700">
+          {studentEventsContent.list.introduction}
+        </p>
+        <p className="mt-2 text-sm text-slate-600">
+          {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
+        </p>
+
+        {items.length === 0 ? (
+          <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
+            {studentEventsContent.list.empty}
+          </p>
+        ) : (
+          <ul className="mt-8 space-y-4">
+            {items.map((event) => (
+              <li key={event.id}>
+                <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <p className="text-sm font-semibold text-slate-600">
+                    {eventStatus(event, now)}
+                  </p>
+                  <h2 className="mt-2 text-xl font-semibold">
+                    <Link
+                      href={
+                        "/events/" +
+                        encodeURIComponent(event.id) +
+                        "?tenant=" +
+                        encodeURIComponent(tenantSlug)
+                      }
+                      className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+                    >
+                      {event.title}
+                    </Link>
+                  </h2>
+                  <p className="mt-3 text-sm text-slate-700">
+                    <span className="font-semibold">{studentEventsContent.list.starts}</span>{" "}
+                    <EventDateTime value={event.startsAt} timeZone={tenantTimezone} />
+                    {event.endsAt ? (
+                      <>
+                        {" "}
+                        <span className="font-semibold">{studentEventsContent.list.timeRangeSeparator}</span>{" "}
+                        <EventDateTime value={event.endsAt} timeZone={tenantTimezone} />
+                      </>
+                    ) : null}
+                  </p>
+                  <p className="mt-2 text-sm text-slate-700 wrap-anywhere">
+                    <span className="font-semibold">{studentEventsContent.list.venue}</span> {event.venue}
+                  </p>
+                </article>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </main>
+  );
+}
+export function EventDetailPage({
+  event,
+  now,
+  tenantSlug,
+  tenantDisplayName,
+  tenantTimezone,
+  participation,
+}: Readonly<{
+  event: EventReadProjection;
+  now: Date;
+  tenantSlug: string;
+  tenantDisplayName: string;
+  tenantTimezone: string;
+  participation:
+    | Readonly<{
+        status: "READY";
+        state: EventParticipationState | null;
+        participationVersion: number;
+        idempotencyKey: string;
+      }>
+    | Readonly<{ status: "UNAVAILABLE" }>;
+}>) {
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+      <article className="mx-auto w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <header className="border-b border-slate-200 pb-5">
+          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600">
+            {tenantDisplayName}
+          </p>
+          <p className="mt-3 text-sm font-semibold text-slate-700">
+            {eventStatus(event, now)}
+          </p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight wrap-anywhere">
+            {event.title}
+          </h1>
+        </header>
+
+        <dl className="mt-6 space-y-4 text-sm leading-6 text-slate-700">
+          <div>
+            <dt className="font-semibold text-slate-950">{studentEventsContent.detail.when}</dt>
+            <dd>
+              <EventDateTime
+                value={event.startsAt}
+                timeZone={tenantTimezone}
+              />
+              {event.endsAt ? (
+                <>
+                  {" "}
+                  <span>{studentEventsContent.detail.timeRangeSeparator}</span>{" "}
+                  <EventDateTime
+                    value={event.endsAt}
+                    timeZone={tenantTimezone}
+                  />
+                </>
+              ) : null}
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-slate-950">{studentEventsContent.detail.venue}</dt>
+            <dd className="wrap-anywhere">{event.venue}</dd>
+          </div>
+          {event.organiserName ? (
+            <div>
+              <dt className="font-semibold text-slate-950">{studentEventsContent.detail.organiser}</dt>
+              <dd>{event.organiserName}</dd>
+            </div>
+          ) : null}
+          {event.lifecycle === "postponed" && event.postponedFrom ? (
+            <div>
+              <dt className="font-semibold text-slate-950">
+                {studentEventsContent.detail.originallyScheduled}
+              </dt>
+              <dd>
+                <EventDateTime
+                  value={event.postponedFrom}
+                  timeZone={tenantTimezone}
+                />
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+
+        <p className="mt-2 text-sm text-slate-600">
+          {studentEventsContent.detail.timeZoneLabel(tenantTimezone)}
+        </p>
+        <section className="mt-8 border-t border-slate-200 pt-6">
+          <h2 className="text-lg font-semibold">{studentEventsContent.detail.about}</h2>
+          <p className="mt-3 whitespace-pre-wrap leading-7 text-slate-700 wrap-anywhere">
+            {event.description}
+          </p>
+        </section>
+
+        <EventParticipationControls
+          eventId={event.id}
+          tenantSlug={tenantSlug}
+          participation={participation}
+          canRespond={
+            event.rsvpEnabled &&
+            event.lifecycle === "published" &&
+            now.getTime() < event.startsAt.getTime()
+          }
+        />
+
+        <p className="mt-8">
+          <Link
+            href={"/events?tenant=" + encodeURIComponent(tenantSlug)}
+          className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+          >
+            {studentEventsContent.detail.backToEvents}
+          </Link>
+        </p>
+      </article>
+    </main>
+  );
+}
+
+export function EventsUnavailableState() {
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
+      <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-6">
+        <h1 className="text-2xl font-semibold">{studentEventsContent.eventsUnavailable.heading}</h1>
+        <p className="mt-3 leading-7 text-slate-700">
+          {studentEventsContent.eventsUnavailable.message}
+        </p>
+      </div>
+    </main>
+  );
+}
+
+export function EventsErrorState() {
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
+      <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-6">
+        <h1 className="text-2xl font-semibold">{studentEventsContent.eventsError.heading}</h1>
+        <p className="mt-3 leading-7 text-slate-700">
+          {studentEventsContent.eventsError.message}
+        </p>
+        <p className="mt-5">
+          <a
+            href=""
+            className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+          >
+            {studentEventsContent.eventsError.tryAgain}
+          </a>
+        </p>
+      </div>
+    </main>
+  );
+}
+
+export function EventUnavailableState({
+  tenantSlug,
+}: Readonly<{ tenantSlug: string }>) {
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
+      <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-6">
+        <h1 className="text-2xl font-semibold">{studentEventsContent.eventUnavailable.heading}</h1>
+        <p className="mt-3 leading-7 text-slate-700">
+          {studentEventsContent.eventUnavailable.message}
+        </p>
+        <p className="mt-5">
+          <Link
+            href={"/events?tenant=" + encodeURIComponent(tenantSlug)}
+            className="rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+          >
+            {studentEventsContent.eventUnavailable.backToEvents}
+          </Link>
+        </p>
+      </div>
+    </main>
+  );
+}

@@ -8,6 +8,7 @@ export type ResultLifecycle = (typeof RESULT_LIFECYCLES)[number];
 export const RESULT_SCORE_MAX = 2_147_483_647;
 export const RESULT_CORRECTION_REASON_MAX_LENGTH = 500;
 export const RESULT_HISTORY_MAX_LIMIT = 100;
+export const RESULT_REVISION_NUMBER_MAX = 2_147_483_647;
 
 export type Result = Readonly<{
   id: string;
@@ -96,6 +97,24 @@ export function parseResultHistoryLimit(value: unknown): number | null {
     value >= 1 &&
     value <= RESULT_HISTORY_MAX_LIMIT
     ? value
+    : null;
+}
+
+/** Parses one canonical positive PostgreSQL INTEGER revision boundary. */
+export function parseResultRevisionBoundary(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) &&
+      value >= 1 &&
+      value <= RESULT_REVISION_NUMBER_MAX
+      ? value
+      : null;
+  }
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,9}$/.test(value)) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed <= RESULT_REVISION_NUMBER_MAX
+    ? parsed
     : null;
 }
 
