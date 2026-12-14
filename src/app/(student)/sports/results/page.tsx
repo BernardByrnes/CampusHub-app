@@ -2,16 +2,17 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 
-import { CampusHomeUnavailableState } from "@/components/campus-home/home-states";
 import {
   StudentResultsPage,
   StudentSportsReadRetryState,
+  StudentSportsUnavailableState,
 } from "@/components/sports/result-surfaces";
+import { studentSportsContent } from "@/components/sports/student-sports-content";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import type { ResultReadResult } from "@/application/sports/list-results";
+import type { StudentResultPageReadResult } from "@/application/sports/list-results";
 
 export const metadata: Metadata = {
-  title: "Results | CampusHub",
+  title: `${studentSportsContent.results.heading} | CampusHub`,
 };
 
 type StudentSportsSearchParams = Record<
@@ -63,11 +64,11 @@ export default async function StudentResultsRoute({ searchParams }: ResultPagePr
     return access.status === "UNAVAILABLE" ? (
       <StudentSportsReadRetryState surface="Results" />
     ) : (
-      <CampusHomeUnavailableState />
+      <StudentSportsUnavailableState surface="Results" />
     );
   }
 
-  let result: ResultReadResult | null = null;
+  let result: StudentResultPageReadResult | null = null;
   let loadFailed = false;
   try {
     const { ListResultsService } = await import(
@@ -75,9 +76,10 @@ export default async function StudentResultsRoute({ searchParams }: ResultPagePr
     );
     const { DrizzleResultRepository } = await import("@/server/repositories/result-repository");
     const service = new ListResultsService({ results: new DrizzleResultRepository() });
-    result = await service.listResults({
+    result = await service.listStudentResultPage({
       trustedContext: access.request.context,
       requestedTenantId: access.request.context.tenantId,
+      cursor: params?.cursor,
       filters: {
         sportName: params?.sport,
         competitionName: params?.competition,
@@ -94,8 +96,34 @@ export default async function StudentResultsRoute({ searchParams }: ResultPagePr
   if (result.outcome === "DENIED" && result.code === "PERSISTENCE_FAILED") {
     return <StudentSportsReadRetryState surface="Results" />;
   }
+  if (result.outcome === "INVALID_CURSOR") {
+    return (
+      <StudentResultsPage
+        items={[]}
+        selectedSport={displayFilter(params, "sport")}
+        selectedCompetition={displayFilter(params, "competition")}
+        selectedTeam={displayFilter(params, "team")}
+        tenantSlug={access.tenantSlug}
+        tenantDisplayName={access.request.tenantDisplayName}
+        tenantTimezone={access.request.tenantTimezone}
+        hasLatest={true}
+        invalidPage={true}
+      />
+    );
+  }
+  if (result.outcome === "DENIED" && result.code === "INVALID_INPUT") {
+    return (
+      <StudentResultsPage
+        items={[]}
+        invalidRequest={true}
+        tenantSlug={access.tenantSlug}
+        tenantDisplayName={access.request.tenantDisplayName}
+        tenantTimezone={access.request.tenantTimezone}
+      />
+    );
+  }
   if (result.outcome !== "READY") {
-    return <CampusHomeUnavailableState />;
+    return <StudentSportsUnavailableState surface="Results" />;
   }
 
   return (
@@ -107,6 +135,11 @@ export default async function StudentResultsRoute({ searchParams }: ResultPagePr
       tenantSlug={access.tenantSlug}
       tenantDisplayName={access.request.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
+      nextCursor={result.nextCursor}
+      returnCursor={
+        typeof params?.cursor === "string" ? params.cursor : undefined
+      }
+      hasLatest={params?.cursor !== undefined}
     />
   );
 }

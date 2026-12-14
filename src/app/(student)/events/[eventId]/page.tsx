@@ -2,19 +2,19 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { randomUUID } from "node:crypto";
+import { cache } from "react";
 
+import type { CampusHomeRequest } from "@/application/content/campus-home";
 import type { EventReadResult } from "@/application/events/read-events";
+import { isUuid } from "@/domain/identifiers/uuid";
 import {
   EventDetailPage,
   EventUnavailableState,
   EventsErrorState,
   EventsUnavailableState,
+  type EventDetailParticipation,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-
-export const metadata: Metadata = {
-  title: "Event details | CampusHub",
-};
 
 type StudentEventsSearchParams = Record<
   string,
@@ -36,16 +36,96 @@ function tenantHintFromSearchParams(
   return typeof value === "string" ? value : "";
 }
 
+const eventDetailMetadata: Metadata = {
+  title: "Event details | CampusHub",
+};
+
+const resolveEventDetailContext = cache(
+  (expectedTenantSlug: string | undefined) =>
+    resolveStudentHomeContext({ mode: "current", expectedTenantSlug }),
+);
+
+const loadEventDetail = cache(
+  async (
+    request: CampusHomeRequest,
+    eventId: string,
+  ): Promise<{ now: Date; result: EventReadResult | null }> => {
+    const now = new Date();
+    try {
+      const { createEventServices } = await import(
+        "@/server/events/create-event-services"
+      );
+      const result = await createEventServices().reads.getEventForRead({
+        tenantId: request.context.tenantId,
+        eventId,
+        viewer: { kind: "membership", context: request.context },
+        tenantFacts: request.tenantFacts,
+        now,
+      });
+      return { now, result };
+    } catch {
+      return { now, result: null };
+    }
+  },
+);
+
+async function loadOwnEventParticipation(
+  trustedContext: CampusHomeRequest["context"],
+  eventId: string,
+): Promise<EventDetailParticipation> {
+  try {
+    const { createEventRsvpServices } = await import(
+      "@/server/events/create-event-rsvp-services"
+    );
+    const ownParticipation = await createEventRsvpServices().participation.getOwnParticipation({
+      trustedContext,
+      eventId,
+    });
+    if (ownParticipation.ok) {
+      return {
+        status: "READY",
+        state: ownParticipation.state,
+        participationVersion: ownParticipation.participationVersion,
+        idempotencyKey: randomUUID(),
+      };
+    }
+  } catch {
+    // A failed own-state read stays unknown in the presentation. It must never
+    // be represented as an empty response.
+  }
+
+  return { status: "UNAVAILABLE" };
+}
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: EventDetailPageProps): Promise<Metadata> {
+  await connection();
+  const query = await searchParams;
+  const access = await resolveEventDetailContext(
+    tenantHintFromSearchParams(query),
+  );
+  if (access.status !== "READY") return eventDetailMetadata;
+
+  const { eventId } = await params;
+  if (!isUuid(eventId)) return eventDetailMetadata;
+
+  const { result } = await loadEventDetail(access.request, eventId);
+  return result?.outcome === "FOUND"
+    ? { title: `${result.event.title} | CampusHub` }
+    : eventDetailMetadata;
+}
+
 export default async function StudentEventDetailRoute({
   params,
   searchParams,
 }: EventDetailPageProps) {
   await connection();
   const query = await searchParams;
-  const access = await resolveStudentHomeContext({
-    mode: "current",
-    expectedTenantSlug: tenantHintFromSearchParams(query),
-  });
+  const access = await resolveEventDetailContext(
+    tenantHintFromSearchParams(query),
+  );
 
   if (access.status === "AUTH_REQUIRED") {
     redirect("/sign-in");
@@ -62,59 +142,25 @@ export default async function StudentEventDetailRoute({
   }
 
   const { eventId } = await params;
-  const now = new Date();
-  let result: EventReadResult | null = null;
-  let loadFailed = false;
-  try {
-    const { createEventServices } = await import(
-      "@/server/events/create-event-services"
-    );
-    result = await createEventServices().reads.getEventForRead({
-      tenantId: access.request.context.tenantId,
-      eventId,
-      viewer: { kind: "membership", context: access.request.context },
-      tenantFacts: access.request.tenantFacts,
-      now,
-    });
-  } catch {
-    loadFailed = true;
+  if (!isUuid(eventId)) {
+    return <EventUnavailableState tenantSlug={access.tenantSlug} />;
   }
 
-  if (loadFailed || result === null) {
-    return <EventsErrorState />;
+  const { now, result } = await loadEventDetail(access.request, eventId);
+
+  if (result === null) {
+    return (
+      <EventsErrorState returnToEventsTenantSlug={access.tenantSlug} />
+    );
   }
   if (result.outcome !== "FOUND") {
     return <EventUnavailableState tenantSlug={access.tenantSlug} />;
   }
 
-  let participation:
-    | Readonly<{
-        status: "READY";
-        state: "going" | "interested" | "withdrawn" | null;
-        participationVersion: number;
-        idempotencyKey: string;
-      }>
-    | Readonly<{ status: "UNAVAILABLE" }> = { status: "UNAVAILABLE" };
-  try {
-    const { createEventRsvpServices } = await import(
-      "@/server/events/create-event-rsvp-services"
-    );
-    const ownParticipation = await createEventRsvpServices().participation.getOwnParticipation({
-      trustedContext: access.request.context,
-      eventId: result.event.id,
-    });
-    if (ownParticipation.ok) {
-      participation = {
-        status: "READY",
-        state: ownParticipation.state,
-        participationVersion: ownParticipation.participationVersion,
-        idempotencyKey: randomUUID(),
-      };
-    }
-  } catch {
-    // A failed own-state read stays unknown in the presentation. It must never
-    // be represented as an empty response.
-  }
+  const participation = loadOwnEventParticipation(
+    access.request.context,
+    result.event.id,
+  );
 
   return (
     <EventDetailPage

@@ -75,6 +75,19 @@ export type ResultListItem = Readonly<{
   venue: string;
 }>;
 
+export type StudentResultBoundary = Readonly<{
+  resultId: string;
+  version: number;
+}>;
+
+export type StudentResultPageResult =
+  | Readonly<{
+      ok: true;
+      items: readonly ResultListItem[];
+      nextBoundary?: StudentResultBoundary;
+    }>
+  | Readonly<{ ok: false; error: "INVALID_CURSOR" | "PERSISTENCE_FAILED" }>;
+
 export type ManagedResultListItem = Readonly<
   Omit<ResultListItem, "revision"> & {
     revision: ResultRevision | null;
@@ -126,6 +139,124 @@ function scorePair(
   return home === null || away === null
     ? null
     : { homeScore: home, awayScore: away };
+}
+
+type ResultListQueryRow = Readonly<{
+  result: ResultRow;
+  revision: ResultRevisionRow | null;
+  sportName: string;
+  competitionName: string;
+  homeTeamName: string;
+  awayTeamName: string;
+  campusLabel: string;
+  startsAt: Date;
+  venue: string;
+}>;
+
+type ResultListQueryExecutor = Pick<CampusHubDatabase, "select">;
+
+function resultListQuery(
+  executor: ResultListQueryExecutor,
+  tenantId: string,
+  options: ResultListOptions,
+  includeDrafts: boolean,
+) {
+  const homeTeams = alias(teams, "result_home_team");
+  const awayTeams = alias(teams, "result_away_team");
+  const clauses = [eq(results.tenantId, tenantId)];
+  if (!includeDrafts) clauses.push(eq(results.lifecycle, "published"));
+  if (options.fixtureId !== undefined) {
+    clauses.push(eq(results.fixtureId, options.fixtureId));
+  }
+  if (options.sportName !== undefined) {
+    clauses.push(eq(sports.name, options.sportName));
+  }
+  if (options.competitionName !== undefined) {
+    clauses.push(eq(competitions.name, options.competitionName));
+  }
+  if (options.teamName !== undefined) {
+    clauses.push(
+      or(eq(homeTeams.name, options.teamName), eq(awayTeams.name, options.teamName))!,
+    );
+  }
+
+  const query = executor
+    .select({
+      result: results,
+      revision: resultRevisions,
+      sportName: sports.name,
+      competitionName: competitions.name,
+      homeTeamName: homeTeams.name,
+      awayTeamName: awayTeams.name,
+      campusLabel: campuses.label,
+      startsAt: fixtures.startsAt,
+      venue: fixtures.venue,
+    })
+    .from(results)
+    .innerJoin(
+      fixtures,
+      and(eq(fixtures.tenantId, results.tenantId), eq(fixtures.id, results.fixtureId)),
+    )
+    .innerJoin(
+      competitions,
+      and(eq(competitions.tenantId, fixtures.tenantId), eq(competitions.id, fixtures.competitionId)),
+    )
+    .innerJoin(
+      sports,
+      and(eq(sports.tenantId, competitions.tenantId), eq(sports.id, competitions.sportId)),
+    )
+    .innerJoin(
+      homeTeams,
+      and(eq(homeTeams.tenantId, fixtures.tenantId), eq(homeTeams.id, fixtures.homeTeamId)),
+    )
+    .innerJoin(
+      awayTeams,
+      and(eq(awayTeams.tenantId, fixtures.tenantId), eq(awayTeams.id, fixtures.awayTeamId)),
+    )
+    .innerJoin(
+      campuses,
+      and(eq(campuses.tenantId, fixtures.tenantId), eq(campuses.id, fixtures.campusId)),
+    )
+    .leftJoin(
+      resultRevisions,
+      and(
+        eq(resultRevisions.tenantId, results.tenantId),
+        eq(resultRevisions.resultId, results.id),
+        eq(resultRevisions.revisionNumber, results.currentRevisionNumber!),
+      ),
+    );
+
+  return { query, clauses };
+}
+
+function toManagedResultListItem(
+  row: ResultListQueryRow,
+): ManagedResultListItem | null {
+  const result = toResult(row.result);
+  const revision = row.revision === null ? null : toRevision(row.revision);
+  if (
+    result === null ||
+    (result.lifecycle === "published" &&
+      (revision === null ||
+        revision.tenantId !== result.tenantId ||
+        revision.resultId !== result.id ||
+        revision.revisionNumber !== result.currentRevisionNumber)) ||
+    (result.lifecycle === "draft" && revision !== null)
+  ) {
+    return null;
+  }
+
+  return {
+    result,
+    revision,
+    sportName: row.sportName,
+    competitionName: row.competitionName,
+    homeTeamName: row.homeTeamName,
+    awayTeamName: row.awayTeamName,
+    campusLabel: row.campusLabel,
+    startsAt: row.startsAt,
+    venue: row.venue,
+  };
 }
 
 async function lockFixtureForResult(
@@ -260,98 +391,124 @@ export class DrizzleResultRepository {
       return [];
     }
 
-    const homeTeams = alias(teams, "result_home_team");
-    const awayTeams = alias(teams, "result_away_team");
-    const clauses = [eq(results.tenantId, tenantId)];
-    if (!includeDrafts) clauses.push(eq(results.lifecycle, "published"));
-    if (options.fixtureId !== undefined) {
-      clauses.push(eq(results.fixtureId, options.fixtureId));
-    }
-    if (options.sportName !== undefined) {
-      clauses.push(eq(sports.name, options.sportName));
-    }
-    if (options.competitionName !== undefined) {
-      clauses.push(eq(competitions.name, options.competitionName));
-    }
-    if (options.teamName !== undefined) {
-      clauses.push(
-        or(eq(homeTeams.name, options.teamName), eq(awayTeams.name, options.teamName))!,
-      );
-    }
-
-    const rows = await this.database
-      .select({
-        result: results,
-        revision: resultRevisions,
-        sportName: sports.name,
-        competitionName: competitions.name,
-        homeTeamName: homeTeams.name,
-        awayTeamName: awayTeams.name,
-        campusLabel: campuses.label,
-        startsAt: fixtures.startsAt,
-        venue: fixtures.venue,
-      })
-      .from(results)
-      .innerJoin(
-        fixtures,
-        and(eq(fixtures.tenantId, results.tenantId), eq(fixtures.id, results.fixtureId)),
-      )
-      .innerJoin(
-        competitions,
-        and(eq(competitions.tenantId, fixtures.tenantId), eq(competitions.id, fixtures.competitionId)),
-      )
-      .innerJoin(
-        sports,
-        and(eq(sports.tenantId, competitions.tenantId), eq(sports.id, competitions.sportId)),
-      )
-      .innerJoin(
-        homeTeams,
-        and(eq(homeTeams.tenantId, fixtures.tenantId), eq(homeTeams.id, fixtures.homeTeamId)),
-      )
-      .innerJoin(
-        awayTeams,
-        and(eq(awayTeams.tenantId, fixtures.tenantId), eq(awayTeams.id, fixtures.awayTeamId)),
-      )
-      .innerJoin(
-        campuses,
-        and(eq(campuses.tenantId, fixtures.tenantId), eq(campuses.id, fixtures.campusId)),
-      )
-      .leftJoin(
-        resultRevisions,
-        and(
-          eq(resultRevisions.tenantId, results.tenantId),
-          eq(resultRevisions.resultId, results.id),
-          eq(resultRevisions.revisionNumber, results.currentRevisionNumber!),
-        ),
-      )
+    const { query, clauses } = resultListQuery(
+      this.database,
+      tenantId,
+      options,
+      includeDrafts,
+    );
+    const rows = await query
       .where(and(...clauses))
       .orderBy(desc(results.updatedAt), desc(results.id))
       .limit(normalizedLimit(options.limit));
 
     return rows.flatMap((row) => {
-      const result = toResult(row.result);
-      const revision = row.revision === null ? null : toRevision(row.revision);
-      if (
-        result === null ||
-        (result.lifecycle === "published" && revision === null) ||
-        (result.lifecycle === "draft" && revision !== null)
-      ) {
-        return [];
-      }
-      return [
-        {
-          result,
-          revision,
-          sportName: row.sportName,
-          competitionName: row.competitionName,
-          homeTeamName: row.homeTeamName,
-          awayTeamName: row.awayTeamName,
-          campusLabel: row.campusLabel,
-          startsAt: row.startsAt,
-          venue: row.venue,
-        },
-      ];
+      const item = toManagedResultListItem(row);
+      return item === null ? [] : [item];
     });
+  }
+
+  /**
+   * Each page reads the current published list. A correction can move a result
+   * ahead of the current boundary, where it can be seen again by choosing
+   * Latest results. Correcting the boundary result invalidates its cursor and
+   * requires returning to Latest results.
+   */
+  public async listStudentResultPageForTenant(
+    tenantId: string,
+    options: ResultListOptions,
+    boundary?: StudentResultBoundary,
+  ): Promise<StudentResultPageResult> {
+    if (
+      !isUuid(tenantId) ||
+      (options.fixtureId !== undefined && !isUuid(options.fixtureId)) ||
+      (boundary !== undefined &&
+        (!isUuid(boundary.resultId) ||
+          parseResultRevisionBoundary(boundary.version) === null))
+    ) {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
+
+    try {
+      return await this.database.transaction(
+        async (transaction) => {
+          if (boundary !== undefined) {
+            const boundaryQuery = resultListQuery(
+              transaction,
+              tenantId,
+              options,
+              false,
+            );
+            const boundaryRows = await boundaryQuery.query
+              .where(
+                and(
+                  ...boundaryQuery.clauses,
+                  eq(results.id, boundary.resultId),
+                  eq(results.version, boundary.version),
+                ),
+              )
+              .limit(1);
+            const boundaryItem = boundaryRows[0]
+              ? toManagedResultListItem(boundaryRows[0])
+              : null;
+            if (
+              boundaryItem === null ||
+              boundaryItem.result.lifecycle !== "published" ||
+              boundaryItem.revision === null
+            ) {
+              return { ok: false, error: "INVALID_CURSOR" };
+            }
+          }
+
+          const { query, clauses } = resultListQuery(
+            transaction,
+            tenantId,
+            options,
+            false,
+          );
+          const pageClauses = [...clauses];
+          if (boundary !== undefined) {
+            pageClauses.push(sql`(${results.updatedAt}, ${results.id}) < (
+              select ${results.updatedAt}, ${results.id}
+              from ${results}
+              where ${results.tenantId} = ${tenantId}
+                and ${results.id} = ${boundary.resultId}
+                and ${results.version} = ${boundary.version}
+            )`);
+          }
+          const rows = await query
+            .where(and(...pageClauses))
+            .orderBy(desc(results.updatedAt), desc(results.id))
+            .limit(51);
+          const items = rows.map(toManagedResultListItem);
+          if (
+            items.some(
+              (item) =>
+                item === null ||
+                item.revision === null ||
+                item.result.lifecycle !== "published",
+            )
+          ) {
+            return { ok: false, error: "PERSISTENCE_FAILED" };
+          }
+          const publishedItems = items as ResultListItem[];
+          return {
+            ok: true,
+            items: publishedItems.slice(0, 50),
+            nextBoundary:
+              publishedItems.length === 51
+                ? {
+                    resultId: publishedItems[49]!.result.id,
+                    version: publishedItems[49]!.result.version,
+                  }
+                : undefined,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
+    } catch {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
   }
 
   public async listResultRevisionsForTenant(

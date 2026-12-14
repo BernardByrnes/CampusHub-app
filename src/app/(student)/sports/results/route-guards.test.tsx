@@ -1,12 +1,90 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+function expectCampusHomeRetryLink(markup: string) {
+  const campusHomeLink = markup.match(
+    /<a\b(?=[^>]*href="([^"]*)")(?=[^>]*class="([^"]*)")[^>]*>Back to Campus Home<\/a>/,
+  );
+  expect(campusHomeLink?.[1]).toBe("/");
+  const linkClasses = campusHomeLink?.[2].split(/\s+/) ?? [];
+  expect(linkClasses).toContain("min-h-11");
+  expect(linkClasses).toContain("min-w-11");
+  expect(linkClasses).toContain("focus-visible:outline-2");
+  expect(linkClasses).toContain("focus-visible:outline-offset-4");
+  expect(linkClasses).toContain("focus-visible:outline-slate-950");
+  expect(markup).toMatch(/<a\b(?=[^>]*href="")[^>]*>Try again<\/a>/);
+}
+
+function expectResolvedResultsRetryLink(markup: string) {
+  expect(markup).toMatch(
+    /<a\b(?=[^>]*href="\/sports\/results\?tenant=campus-a")(?=[^>]*>Results<\/a>)[^>]*>/,
+  );
+}
+
+function expectSportsUnavailable(
+  markup: string,
+  surface: "Results" | "Correction history",
+) {
+  expect(markup).toContain(">CampusHub · Sports</p>");
+  expect(markup).toMatch(
+    new RegExp(`<h1\\b[^>]*>${surface} unavailable<\\/h1>`),
+  );
+  expect(markup).toContain(">We can’t show this page for this request.</p>");
+  expect(markup).toMatch(
+    /<a\b(?=[^>]*href="\/")[^>]*>Back to Campus Home<\/a>/,
+  );
+}
+
+function expectResultsPageRecoveryLink(markup: string, expectedHref: string) {
+  const unavailableStatus = (markup.match(/<p\b[^>]*>[\s\S]*?<\/p>/g) ?? []).find(
+    (paragraph) => paragraph.includes('id="results-page-error"'),
+  );
+  expect(unavailableStatus).toContain('role="status"');
+  expect(unavailableStatus).toContain(
+    "This results page is unavailable. Return to the latest results.",
+  );
+
+  const latestResultsLink = markup.match(/<a\b([^>]*)>Latest results<\/a>/);
+  const latestResultsAttributes = latestResultsLink?.[1] ?? "";
+  expect(latestResultsAttributes.match(/\bhref="([^"]*)"/)?.[1]).toBe(
+    expectedHref,
+  );
+  expect(
+    latestResultsAttributes.match(/\baria-describedby="([^"]*)"/)?.[1],
+  ).toBe("results-page-error");
+}
+
+function expectHistoryRecoveryLink(
+  markup: string,
+  expectedHref: string,
+  expectedStatusMessage: string,
+) {
+  const recoveryStatus = (markup.match(/<p\b[^>]*>[\s\S]*?<\/p>/g) ?? []).find(
+    (paragraph) => paragraph.includes('id="result-history-recovery-message"'),
+  );
+  expect(recoveryStatus).toContain('role="status"');
+  expect(recoveryStatus).toContain(expectedStatusMessage);
+
+  const latestRevisionsLink = markup.match(/<a\b([^>]*)>Latest revisions<\/a>/);
+  const latestRevisionsAttributes = latestRevisionsLink?.[1] ?? "";
+  expect(latestRevisionsAttributes.match(/\bhref="([^"]*)"/)?.[1]).toBe(
+    expectedHref,
+  );
+  expect(
+    latestRevisionsAttributes.match(/\baria-describedby="([^"]*)"/)?.[1],
+  ).toBe("result-history-recovery-message");
+}
+
 const state = vi.hoisted(() => ({
   access: null as unknown,
   contextRequests: [] as unknown[],
+  historyServiceModuleEvaluated: false,
   repositoryModuleEvaluated: false,
   repositoryConstructed: false,
   publishedCalls: [] as unknown[],
+  studentPageCalls: [] as unknown[],
+  studentPageResponse: null as unknown,
+  studentNextBoundary: null as unknown,
   historyCalls: [] as unknown[],
   historyPageCalls: [] as unknown[],
   publishedItems: [] as unknown[],
@@ -33,6 +111,11 @@ vi.mock("@/server/context/student-home-context", () => ({
   },
 }));
 
+vi.mock("@/application/sports/list-results", async (importOriginal) => {
+  state.historyServiceModuleEvaluated = true;
+  return importOriginal<typeof import("@/application/sports/list-results")>();
+});
+
 vi.mock("@/server/repositories/result-repository", () => {
   state.repositoryModuleEvaluated = true;
   return {
@@ -51,6 +134,26 @@ vi.mock("@/server/repositories/result-repository", () => {
           throw new Error("PRIVATE_RESULT_FAILURE_CANARY");
         }
         return state.publishedItems;
+      }
+
+      public async listStudentResultPageForTenant(
+        tenantId: string,
+        options: unknown,
+        boundary?: unknown,
+      ) {
+        state.studentPageCalls.push({ tenantId, options, boundary });
+        if (state.publishedFailuresRemaining > 0) {
+          state.publishedFailuresRemaining -= 1;
+          throw new Error("PRIVATE_RESULT_FAILURE_CANARY");
+        }
+        if (state.studentPageResponse !== null) {
+          return state.studentPageResponse;
+        }
+        return {
+          ok: true,
+          items: state.publishedItems,
+          nextBoundary: state.studentNextBoundary ?? undefined,
+        };
       }
 
       public async listResultRevisionsForTenant(
@@ -103,6 +206,10 @@ const membershipAId = "00000000-0000-4000-8000-000000000002";
 const resultAId = "00000000-0000-4000-8000-000000000011";
 const resultBId = "00000000-0000-4000-8000-000000000021";
 const missingResultId = "00000000-0000-4000-8000-000000000031";
+function syntheticResultId(value: number): string {
+  return `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
+}
+
 const tenantContext = {
   identitySubjectId: "synthetic-student",
   tenantId: tenantAId,
@@ -162,12 +269,16 @@ function unavailableMarkup(output: unknown): string {
 function resetState(): void {
   state.access = { status: "DENIED" };
   state.contextRequests.length = 0;
+  state.historyServiceModuleEvaluated = false;
   state.repositoryModuleEvaluated = false;
   state.repositoryConstructed = false;
   state.publishedCalls.length = 0;
+  state.studentPageCalls.length = 0;
   state.historyCalls.length = 0;
   state.historyPageCalls.length = 0;
   state.publishedItems = [];
+  state.studentPageResponse = null;
+  state.studentNextBoundary = null;
   state.publishedFailuresRemaining = 0;
   state.historyFailuresRemaining = 0;
   state.historyByTenantAndResult = {};
@@ -203,6 +314,7 @@ describe("Student Result route trusted-context guards", () => {
     expect(state.repositoryModuleEvaluated).toBe(false);
     expect(state.repositoryConstructed).toBe(false);
     expect(state.publishedCalls).toEqual([]);
+    expect(state.studentPageCalls).toEqual([]);
     expect(state.historyCalls).toEqual([]);
   });
 
@@ -211,20 +323,24 @@ describe("Student Result route trusted-context guards", () => {
     const { default: listRoute } = await import("./page");
     const { default: historyRoute } = await import("./[resultId]/history/page");
 
-    expectState(
-      await listRoute({ searchParams: Promise.resolve({}) }),
-      "CampusHomeUnavailableState",
-    );
-    expectState(
-      await historyRoute({
-        params: Promise.resolve({ resultId: resultAId }),
-        searchParams: Promise.resolve({ before: "1" }),
-      }),
-      "CampusHomeUnavailableState",
+    const deniedResults = await listRoute({
+      searchParams: Promise.resolve({}),
+    });
+    expectState(deniedResults, "StudentSportsUnavailableState");
+    expectSportsUnavailable(unavailableMarkup(deniedResults), "Results");
+    const deniedHistory = await historyRoute({
+      params: Promise.resolve({ resultId: resultAId }),
+      searchParams: Promise.resolve({ before: "1" }),
+    });
+    expectState(deniedHistory, "StudentSportsUnavailableState");
+    expectSportsUnavailable(
+      unavailableMarkup(deniedHistory),
+      "Correction history",
     );
     expect(state.repositoryModuleEvaluated).toBe(false);
     expect(state.repositoryConstructed).toBe(false);
     expect(state.publishedCalls).toEqual([]);
+    expect(state.studentPageCalls).toEqual([]);
     expect(state.historyCalls).toEqual([]);
   });
 
@@ -232,13 +348,12 @@ describe("Student Result route trusted-context guards", () => {
     state.access = { status: "DENIED" };
     const { default: route } = await import("./[resultId]/history/page");
 
-    expectState(
-      await route({
-        params: Promise.resolve({ resultId: resultAId }),
-        searchParams: Promise.resolve({ tenant: "campus-b", before: "1" }),
-      }),
-      "CampusHomeUnavailableState",
-    );
+    const output = await route({
+      params: Promise.resolve({ resultId: resultAId }),
+      searchParams: Promise.resolve({ tenant: "campus-b", before: "1" }),
+    });
+    expectState(output, "StudentSportsUnavailableState");
+    expectSportsUnavailable(unavailableMarkup(output), "Correction history");
     expect(state.contextRequests).toEqual([
       { mode: "current", expectedTenantSlug: "campus-b" },
     ]);
@@ -246,30 +361,72 @@ describe("Student Result route trusted-context guards", () => {
     expect(state.historyPageCalls).toEqual([]);
   });
 
-  it("keeps invalid Correction history IDs generic without adding a retry", async () => {
+  it("keeps invalid Correction history IDs generic across revision boundary shapes", async () => {
     state.access = readyAccess();
+    const invalidResultId = "invalid-result-id";
+    const boundaryCases: readonly {
+      before?: string | string[];
+    }[] = [
+      {},
+      { before: "1" },
+      { before: "01" },
+      { before: ["2", "1"] },
+    ];
     const { default: route } = await import("./[resultId]/history/page");
-    const output = await route({
-      params: Promise.resolve({ resultId: "invalid-result-id" }),
-      searchParams: Promise.resolve({ tenant: "campus-a" }),
-    });
+    let genericMarkup: string | undefined;
 
-    expectState(output, "CampusHomeUnavailableState");
-    const markup = unavailableMarkup(output);
-    expect(markup).toContain("Campus updates are not available for this request.");
-    expect(markup).toContain('href="/"');
-    expect(markup).not.toContain('<a href=""');
-    expect(state.historyCalls).toEqual([]);
+    for (const { before } of boundaryCases) {
+      const output = await route({
+        params: Promise.resolve({ resultId: invalidResultId }),
+        searchParams: Promise.resolve({
+          tenant: "campus-a",
+          ...(before === undefined ? {} : { before }),
+        }),
+      });
+
+      expectState(output, "StudentSportsUnavailableState");
+      const markup = unavailableMarkup(output);
+      expectSportsUnavailable(markup, "Correction history");
+      expect(markup).not.toContain(invalidResultId);
+      expect(markup).not.toContain('href=""');
+      expect(markup).not.toContain("Latest revisions");
+      if (genericMarkup === undefined) {
+        genericMarkup = markup;
+      } else {
+        expect(markup).toBe(genericMarkup);
+      }
+
+      expect(state.historyServiceModuleEvaluated).toBe(false);
+      expect(state.repositoryModuleEvaluated).toBe(false);
+      expect(state.repositoryConstructed).toBe(false);
+      expect(state.historyCalls).toEqual([]);
+      expect(state.historyPageCalls).toEqual([]);
+    }
+
+    expect(state.contextRequests).toEqual(
+      Array.from({ length: boundaryCases.length }, () => ({
+        mode: "current",
+        expectedTenantSlug: "campus-a",
+      })),
+    );
   });
 
   it.each(["01", "2147483648", ["2", "1"]])(
     "rejects malformed or repeated history boundaries without loading Result persistence: %p",
     async (before) => {
       state.access = readyAccess();
+      const returnCursor = `${resultBId}.4`;
       const { default: route } = await import("./[resultId]/history/page");
       const output = await route({
         params: Promise.resolve({ resultId: resultAId }),
-        searchParams: Promise.resolve({ tenant: "campus-a", before }),
+        searchParams: Promise.resolve({
+          tenant: "campus-b",
+          sport: "  Track & Field / 100?  ",
+          competition: " Campus League ",
+          team: " Campus United ",
+          fromCursor: returnCursor,
+          before,
+        }),
       });
 
       expectState(output, "StudentResultHistoryPage");
@@ -277,17 +434,92 @@ describe("Student Result route trusted-context guards", () => {
       expect(markup).toContain(
         "This revision page is unavailable. Return to the latest revisions.",
       );
-      expect(markup).toContain(">Latest revisions</a>");
+      expect(markup).not.toContain('aria-label="Result revisions"');
+      const encodedFilters =
+        "sport=Track+%26+Field+%2F+100%3F&amp;competition=Campus+League&amp;team=Campus+United";
+      expect(markup).toContain(
+        "href=\"/sports/results?tenant=campus-a&amp;" +
+          encodedFilters +
+          "&amp;cursor=" +
+          returnCursor +
+          "\">Results</a>",
+      );
+      expectHistoryRecoveryLink(
+        markup,
+        "/sports/results/" +
+          resultAId +
+          "/history?tenant=campus-a&amp;" +
+          encodedFilters +
+          "&amp;fromCursor=" +
+          returnCursor,
+        "This revision page is unavailable. Return to the latest revisions.",
+      );
+      expect(markup).not.toContain("before=");
       expect(markup).not.toContain("2147483648");
       expect(state.contextRequests).toEqual([
-        { mode: "current", expectedTenantSlug: "campus-a" },
+        { mode: "current", expectedTenantSlug: "campus-b" },
       ]);
+      expect(state.historyServiceModuleEvaluated).toBe(false);
       expect(state.repositoryModuleEvaluated).toBe(false);
       expect(state.repositoryConstructed).toBe(false);
       expect(state.historyCalls).toEqual([]);
       expect(state.historyPageCalls).toEqual([]);
     },
   );
+
+  it("omits repeated, blank, and overlong filters during malformed-boundary recovery", async () => {
+    state.access = readyAccess();
+    const longTeam = "T".repeat(121);
+    const { default: route } = await import("./[resultId]/history/page");
+    const output = await route({
+      params: Promise.resolve({ resultId: resultAId }),
+      searchParams: Promise.resolve({
+        tenant: "campus-b",
+        sport: ["Football", "Netball"],
+        competition: "   ",
+        team: longTeam,
+        before: "01",
+      }),
+    });
+
+    expectState(output, "StudentResultHistoryPage");
+    const props = (output as { props: Record<string, unknown> }).props;
+    expect(props).toMatchObject({
+      resultLabel: "Published Result correction history",
+      tenantSlug: "campus-a",
+      invalidBoundary: true,
+      returnFilters: {
+        sport: undefined,
+        competition: undefined,
+        team: undefined,
+      },
+    });
+    const markup = unavailableMarkup(output);
+    expect(markup).toContain(
+      "This revision page is unavailable. Return to the latest revisions.",
+    );
+    expect(markup).toContain("href=\"/sports/results?tenant=campus-a\"");
+    expect(markup).toContain(">Results</a>");
+    expectHistoryRecoveryLink(
+      markup,
+      "/sports/results/" + resultAId + "/history?tenant=campus-a",
+      "This revision page is unavailable. Return to the latest revisions.",
+    );
+    expect(markup).toContain(">Latest revisions</a>");
+    expect(markup).not.toContain("sport=");
+    expect(markup).not.toContain("competition=");
+    expect(markup).not.toContain("team=");
+    expect(markup).not.toContain("before=");
+    expect(markup).not.toContain(longTeam);
+    expect(state.contextRequests).toEqual([
+      { mode: "current", expectedTenantSlug: "campus-b" },
+    ]);
+    expect(state.historyServiceModuleEvaluated).toBe(false);
+    expect(state.repositoryModuleEvaluated).toBe(false);
+    expect(state.repositoryConstructed).toBe(false);
+    expect(state.historyCalls).toEqual([]);
+    expect(state.historyPageCalls).toEqual([]);
+  });
 
   it("shows Latest revisions for a valid empty boundary after the published-result check", async () => {
     state.access = readyAccess();
@@ -300,7 +532,14 @@ describe("Student Result route trusted-context guards", () => {
 
     const output = await route({
       params: Promise.resolve({ resultId: resultAId }),
-      searchParams: Promise.resolve({ tenant: "campus-a", before: "1" }),
+      searchParams: Promise.resolve({
+        tenant: "campus-b",
+        sport: "  Track & Field / 100?  ",
+        competition: " Campus League ",
+        team: " Campus United ",
+        fromCursor: `${resultBId}.4`,
+        before: "1",
+      }),
     });
 
     expectState(output, "StudentResultHistoryPage");
@@ -310,8 +549,20 @@ describe("Student Result route trusted-context guards", () => {
       history: [],
     });
     const markup = unavailableMarkup(output);
-    expect(markup).toContain("No earlier revisions are available before this revision.");
-    expect(markup).toContain(">Latest revisions</a>");
+    const returnCursor = `${resultBId}.4`;
+    const encodedFilters =
+      "sport=Track+%26+Field+%2F+100%3F&amp;competition=Campus+League&amp;team=Campus+United";
+    expectHistoryRecoveryLink(
+      markup,
+      "/sports/results/" +
+        resultAId +
+        "/history?tenant=campus-a&amp;" +
+        encodedFilters +
+        "&amp;fromCursor=" +
+        returnCursor,
+      "No earlier revisions are available before this revision.",
+    );
+    expect(markup).not.toContain("before=");
     expect(state.historyPageCalls).toEqual([
       { tenantId: tenantAId, resultId: resultAId, before: 1, limit: 50 },
     ]);
@@ -330,8 +581,12 @@ describe("Student Result route trusted-context guards", () => {
       searchParams: Promise.resolve({ tenant: "campus-a", before: "2" }),
     });
 
-    expectState(foreignTenantResult, "CampusHomeUnavailableState");
-    expectState(unpublishedResult, "CampusHomeUnavailableState");
+    expectState(foreignTenantResult, "StudentSportsUnavailableState");
+    expectState(unpublishedResult, "StudentSportsUnavailableState");
+    expectSportsUnavailable(
+      unavailableMarkup(foreignTenantResult),
+      "Correction history",
+    );
     expect(unavailableMarkup(foreignTenantResult)).toBe(
       unavailableMarkup(unpublishedResult),
     );
@@ -356,8 +611,7 @@ describe("Student Result route trusted-context guards", () => {
 
     const markup = unavailableMarkup(output);
     expect(markup).toContain("We couldn’t load Results right now.");
-    expect(markup).toContain('<a href=""');
-    expect(markup).toContain(">Try again</a>");
+    expectCampusHomeRetryLink(markup);
     expect(markup).not.toContain(privateTenantHint);
     expect(markup).not.toContain(privateSportFilter);
     expect(markup).not.toContain("PRIVATE_TEAM_QUERY_CANARY");
@@ -375,8 +629,8 @@ describe("Student Result route trusted-context guards", () => {
     expectState(historyOutput, "StudentSportsReadRetryState");
     const historyMarkup = unavailableMarkup(historyOutput);
     expect(historyMarkup).toContain("We couldn’t load Correction history right now.");
-    expect(historyMarkup).toContain('<a href=""');
-    expect(historyMarkup).toContain(">Try again</a>");
+    expectCampusHomeRetryLink(historyMarkup);
+    expect(historyMarkup).not.toContain(">Results</a>");
     expect(historyMarkup).not.toContain(privateTenantHint);
     expect(historyMarkup).not.toContain(resultAId);
     expect(state.historyCalls).toEqual([]);
@@ -394,7 +648,7 @@ describe("Student Result route trusted-context guards", () => {
     };
     const routeInput = () => ({ searchParams: Promise.resolve(retrySearchParams) });
     const { ListResultsService } = await import("@/application/sports/list-results");
-    const resultsServiceSpy = vi.spyOn(ListResultsService.prototype, "listResults");
+    const resultsServiceSpy = vi.spyOn(ListResultsService.prototype, "listStudentResultPage");
     const { default: route } = await import("./page");
 
     const failedOutput = await route(routeInput());
@@ -408,13 +662,12 @@ describe("Student Result route trusted-context guards", () => {
       code: "PERSISTENCE_FAILED",
     });
     const failedMarkup = unavailableMarkup(failedOutput);
-    expect(failedMarkup).toContain('<a href=""');
-    expect(failedMarkup).toContain(">Try again</a>");
+    expectCampusHomeRetryLink(failedMarkup);
     expect(failedMarkup).not.toContain("PRIVATE_RESULT_FAILURE_CANARY");
     expect(failedMarkup).not.toContain("PRIVATE_SPORT_QUERY_CANARY");
     expect(failedMarkup).not.toContain("PRIVATE_TEAM_QUERY_CANARY");
     expect(state.publishedFailuresRemaining).toBe(0);
-    expect(state.publishedCalls).toEqual([
+    expect(state.studentPageCalls).toEqual([
       {
         tenantId: tenantAId,
         options: {
@@ -424,6 +677,7 @@ describe("Student Result route trusted-context guards", () => {
           fixtureId: undefined,
           limit: 50,
         },
+        boundary: undefined,
       },
     ]);
 
@@ -441,7 +695,7 @@ describe("Student Result route trusted-context guards", () => {
       { mode: "current", expectedTenantSlug: "campus-a" },
       { mode: "current", expectedTenantSlug: "campus-a" },
     ]);
-    expect(state.publishedCalls).toEqual([
+    expect(state.studentPageCalls).toEqual([
       {
         tenantId: tenantAId,
         options: {
@@ -451,6 +705,7 @@ describe("Student Result route trusted-context guards", () => {
           fixtureId: undefined,
           limit: 50,
         },
+        boundary: undefined,
       },
       {
         tenantId: tenantAId,
@@ -461,6 +716,7 @@ describe("Student Result route trusted-context guards", () => {
           fixtureId: undefined,
           limit: 50,
         },
+        boundary: undefined,
       },
     ]);
   });
@@ -484,6 +740,9 @@ describe("Student Result route trusted-context guards", () => {
     const retrySearchParams = {
       tenant: "PRIVATE_HISTORY_TENANT_QUERY_CANARY",
       sport: "PRIVATE_HISTORY_FILTER_CANARY",
+      competition: "PRIVATE_HISTORY_COMPETITION_CANARY",
+      team: "PRIVATE_HISTORY_TEAM_CANARY",
+      before: "2147483647",
     };
     const routeInput = () => ({
       params: Promise.resolve({ resultId: resultAId }),
@@ -495,15 +754,27 @@ describe("Student Result route trusted-context guards", () => {
     expectState(failedOutput, "StudentSportsReadRetryState");
     const failedMarkup = unavailableMarkup(failedOutput);
     expect(failedMarkup).toContain("We couldn’t load Correction history right now.");
-    expect(failedMarkup).toContain('<a href=""');
-    expect(failedMarkup).toContain(">Try again</a>");
+    expectCampusHomeRetryLink(failedMarkup);
+    expectResolvedResultsRetryLink(failedMarkup);
     expect(failedMarkup).not.toContain("PRIVATE_HISTORY_FAILURE_CANARY");
     expect(failedMarkup).not.toContain(retrySearchParams.tenant);
     expect(failedMarkup).not.toContain(retrySearchParams.sport);
+    expect(failedMarkup).not.toContain(retrySearchParams.competition);
+    expect(failedMarkup).not.toContain(retrySearchParams.team);
+    expect(failedMarkup).not.toContain(retrySearchParams.before);
+    expect(failedMarkup).not.toContain("before=");
     expect(failedMarkup).not.toContain(resultAId);
     expect(state.historyFailuresRemaining).toBe(0);
     expect(state.historyCalls).toEqual([
       { tenantId: tenantAId, resultId: resultAId, limit: 50 },
+    ]);
+    expect(state.historyPageCalls).toEqual([
+      {
+        tenantId: tenantAId,
+        resultId: resultAId,
+        before: 2147483647,
+        limit: 50,
+      },
     ]);
 
     const recoveredOutput = await route(routeInput());
@@ -516,6 +787,20 @@ describe("Student Result route trusted-context guards", () => {
       { tenantId: tenantAId, resultId: resultAId, limit: 50 },
       { tenantId: tenantAId, resultId: resultAId, limit: 50 },
     ]);
+    expect(state.historyPageCalls).toEqual([
+      {
+        tenantId: tenantAId,
+        resultId: resultAId,
+        before: 2147483647,
+        limit: 50,
+      },
+      {
+        tenantId: tenantAId,
+        resultId: resultAId,
+        before: 2147483647,
+        limit: 50,
+      },
+    ]);
     expect((recoveredOutput as { props: Record<string, unknown> }).props).toMatchObject({
       tenantSlug: "campus-a",
       history: [
@@ -526,10 +811,59 @@ describe("Student Result route trusted-context guards", () => {
       ],
     });
   });
+
+  it("offers Results after the Correction history service itself rejects", async () => {
+    state.access = readyAccess();
+    const before = 2147483647;
+    const searchParams = {
+      tenant: "PRIVATE_HISTORY_TENANT_QUERY_CANARY",
+      sport: "PRIVATE_HISTORY_SPORT_CANARY",
+      competition: "PRIVATE_HISTORY_COMPETITION_CANARY",
+      team: "PRIVATE_HISTORY_TEAM_CANARY",
+      before: String(before),
+    };
+    const { ListResultsService } = await import("@/application/sports/list-results");
+    const historyServiceSpy = vi
+      .spyOn(ListResultsService.prototype, "listCorrectionHistoryPage")
+      .mockRejectedValueOnce(new Error("PRIVATE_HISTORY_SERVICE_FAILURE_CANARY"));
+    const { default: route } = await import("./[resultId]/history/page");
+    const output = await route({
+      params: Promise.resolve({ resultId: resultAId }),
+      searchParams: Promise.resolve(searchParams),
+    });
+    const historyServiceCalls = [...historyServiceSpy.mock.calls];
+    historyServiceSpy.mockRestore();
+
+    expectState(output, "StudentSportsReadRetryState");
+    const markup = unavailableMarkup(output);
+    expect(markup).toContain("We couldn’t load Correction history right now.");
+    expectCampusHomeRetryLink(markup);
+    expectResolvedResultsRetryLink(markup);
+    expect(markup).not.toContain("PRIVATE_HISTORY_SERVICE_FAILURE_CANARY");
+    expect(markup).not.toContain(searchParams.tenant);
+    expect(markup).not.toContain(searchParams.sport);
+    expect(markup).not.toContain(searchParams.competition);
+    expect(markup).not.toContain(searchParams.team);
+    expect(markup).not.toContain(searchParams.before);
+    expect(markup).not.toContain("before=");
+    expect(markup).not.toContain(resultAId);
+    expect(historyServiceCalls).toHaveLength(1);
+    expect(historyServiceCalls[0]?.[0]).toEqual({
+      trustedContext: tenantContext,
+      requestedTenantId: tenantAId,
+      resultId: resultAId,
+      before,
+    });
+    expect(state.contextRequests).toEqual([
+      { mode: "current", expectedTenantSlug: searchParams.tenant },
+    ]);
+    expect(state.historyCalls).toEqual([]);
+  });
   it("reads only the resolved Tenant's published Results and keeps the query tenant as a consistency hint", async () => {
     state.access = readyAccess();
     state.publishedItems = [publishedResult];
-    const { default: route } = await import("./page");
+    const { default: route, metadata } = await import("./page");
+    expect(metadata.title).toBe("Results | CampusHub");
     const output = await route({
       searchParams: Promise.resolve({ tenant: "campus-b", sport: "Football" }),
     });
@@ -537,7 +871,7 @@ describe("Student Result route trusted-context guards", () => {
     expect(state.contextRequests).toEqual([
       { mode: "current", expectedTenantSlug: "campus-b" },
     ]);
-    expect(state.publishedCalls).toEqual([
+    expect(state.studentPageCalls).toEqual([
       {
         tenantId: tenantAId,
         options: {
@@ -547,6 +881,7 @@ describe("Student Result route trusted-context guards", () => {
           fixtureId: undefined,
           limit: 50,
         },
+        boundary: undefined,
       },
     ]);
     expect(state.historyCalls).toEqual([]);
@@ -569,18 +904,290 @@ describe("Student Result route trusted-context guards", () => {
     });
   });
 
-  it("passes duplicate filters to the existing validator and does not query the repository", async () => {
+  it("passes a versioned continuation under the resolved Tenant and keeps filters for Latest results", async () => {
     state.access = readyAccess();
     state.publishedItems = [publishedResult];
+    const cursor = `${resultAId}.2`;
+    const { default: route } = await import("./page");
+    const output = await route({
+      searchParams: Promise.resolve({
+        tenant: "campus-a",
+        sport: " Football ",
+        competition: " Campus League ",
+        team: " Campus United ",
+        cursor,
+      }),
+    });
+
+    expectState(output, "StudentResultsPage");
+    expect(state.studentPageCalls).toEqual([
+      {
+        tenantId: tenantAId,
+        options: {
+          sportName: "Football",
+          competitionName: "Campus League",
+          teamName: "Campus United",
+          fixtureId: undefined,
+          limit: 50,
+        },
+        boundary: { resultId: resultAId, version: 2 },
+      },
+    ]);
+    expect((output as { props: Record<string, unknown> }).props).toMatchObject({
+      tenantSlug: "campus-a",
+      selectedSport: "Football",
+      selectedCompetition: "Campus League",
+      selectedTeam: "Campus United",
+      hasLatest: true,
+      items: [{ resultId: resultAId }],
+    });
+    const markup = unavailableMarkup(output);
+    expect(markup).toContain(
+      'href="/sports/results?tenant=campus-a&amp;sport=Football&amp;competition=Campus+League&amp;team=Campus+United">Latest results</a>',
+    );
+    expect(markup).toContain(
+      `href="/sports/results/${resultAId}/history?tenant=campus-a&amp;sport=Football&amp;competition=Campus+League&amp;team=Campus+United&amp;fromCursor=${cursor}"`,
+    );
+    expect(markup).not.toContain("cursor=");
+  });
+
+  it("describes Latest results with the status on an empty filtered continuation", async () => {
+    state.access = readyAccess();
+    state.studentPageResponse = { ok: true, items: [] };
+    const cursor = `${resultAId}.2`;
+    const { default: route } = await import("./page");
+    const output = await route({
+      searchParams: Promise.resolve({
+        tenant: "campus-a",
+        sport: " Football ",
+        competition: " Campus League ",
+        team: " Campus United ",
+        cursor,
+      }),
+    });
+
+    expectState(output, "StudentResultsPage");
+    expect(state.studentPageCalls).toEqual([
+      {
+        tenantId: tenantAId,
+        options: {
+          sportName: "Football",
+          competitionName: "Campus League",
+          teamName: "Campus United",
+          fixtureId: undefined,
+          limit: 50,
+        },
+        boundary: { resultId: resultAId, version: 2 },
+      },
+    ]);
+    expect((output as { props: Record<string, unknown> }).props).toMatchObject({
+      tenantSlug: "campus-a",
+      selectedSport: "Football",
+      selectedCompetition: "Campus League",
+      selectedTeam: "Campus United",
+      hasLatest: true,
+      items: [],
+    });
+
+    const markup = unavailableMarkup(output);
+    const emptyContinuationStatus = (
+      markup.match(/<p\b[^>]*>[\s\S]*?<\/p>/g) ?? []
+    ).find((paragraph) =>
+      paragraph.includes('id="results-empty-continuation"'),
+    );
+    expect(emptyContinuationStatus).toMatch(
+      /^<p\b(?=[^>]*\bid="results-empty-continuation")(?=[^>]*\brole="status")[^>]*>No more published Results appear after this page\.<\/p>$/,
+    );
+
+    const latestResultsLink = markup.match(/<a\b([^>]*)>Latest results<\/a>/);
+    const latestResultsAttributes = latestResultsLink?.[1] ?? "";
+    expect(latestResultsAttributes.match(/\bhref="([^"]*)"/)?.[1]).toBe(
+      "/sports/results?tenant=campus-a&amp;sport=Football&amp;competition=Campus+League&amp;team=Campus+United",
+    );
+    expect(
+      latestResultsAttributes.match(/\baria-describedby="([^"]*)"/)?.[1],
+    ).toBe("results-empty-continuation");
+    expect(markup).not.toContain("<article");
+    expect(markup).not.toMatch(/<a\b[^>]*>Next page<\/a>/);
+  });
+
+  it("renders 50 distinct Results and uses item 50 for Next, with no Next on the terminal page", async () => {
+    state.access = readyAccess();
+    const rows = Array.from({ length: 50 }, (_, index) => ({
+      result: {
+        id: syntheticResultId(index + 100),
+        fixtureId: syntheticResultId(index + 1_000),
+        version: index + 1,
+      },
+      revision: {
+        revisionNumber: 2,
+        homeScore: index,
+        awayScore: index + 1,
+        createdAt: correctionDate,
+      },
+      sportName: "Football",
+      competitionName: "Campus League",
+      homeTeamName: `Home ${index + 1}`,
+      awayTeamName: `Away ${index + 1}`,
+      campusLabel: "Main Campus",
+      startsAt: resultDate,
+      venue: "Main pitch",
+    }));
+    const boundaryResult = rows[49]!.result;
+    state.publishedItems = rows;
+    state.studentNextBoundary = {
+      resultId: boundaryResult.id,
+      version: boundaryResult.version,
+    };
+    const searchParams = {
+      tenant: "campus-a",
+      sport: " Football ",
+      competition: " Campus League ",
+      team: " Campus United ",
+    };
     const { default: route } = await import("./page");
 
-    expectState(
-      await route({
-        searchParams: Promise.resolve({ sport: ["Football", "Rugby"] }),
-      }),
-      "CampusHomeUnavailableState",
+    const nextPageOutput = await route({
+      searchParams: Promise.resolve(searchParams),
+    });
+    expectState(nextPageOutput, "StudentResultsPage");
+    const nextPageMarkup = unavailableMarkup(nextPageOutput);
+    expect(nextPageMarkup.match(/<article\b/g)).toHaveLength(50);
+    expect(nextPageMarkup).toContain(
+      `href="/sports/results?tenant=campus-a&amp;sport=Football&amp;competition=Campus+League&amp;team=Campus+United&amp;cursor=${boundaryResult.id}.${boundaryResult.version}">Next page</a>`,
     );
+
+    state.studentPageCalls.length = 0;
+    state.studentNextBoundary = null;
+    const terminalOutput = await route({
+      searchParams: Promise.resolve(searchParams),
+    });
+    expectState(terminalOutput, "StudentResultsPage");
+    const terminalMarkup = unavailableMarkup(terminalOutput);
+    expect(terminalMarkup.match(/<article\b/g)).toHaveLength(50);
+    expect(terminalMarkup).not.toContain(">Next page</a>");
+    expect(state.studentPageCalls).toHaveLength(1);
+  });
+
+  it("shows a generic recovery page for an invalid result cursor with no result cards", async () => {
+    state.access = readyAccess();
+    state.studentPageResponse = { ok: false, error: "INVALID_CURSOR" };
+    const { default: route } = await import("./page");
+    const output = await route({
+      searchParams: Promise.resolve({
+        tenant: "campus-a",
+        sport: "Football",
+        competition: "Campus League",
+        team: "Campus United",
+        cursor: `${resultBId}.4`,
+      }),
+    });
+
+    expectState(output, "StudentResultsPage");
+    expect((output as { props: Record<string, unknown> }).props).toMatchObject({
+      items: [],
+      invalidPage: true,
+      hasLatest: true,
+    });
+    const markup = unavailableMarkup(output);
+    expectResultsPageRecoveryLink(
+      markup,
+      "/sports/results?tenant=campus-a&amp;sport=Football&amp;competition=Campus+League&amp;team=Campus+United",
+    );
+    expect(markup).not.toContain(`View correction history for`);
+    expect(markup).not.toContain(resultAId);
+    expect(state.studentPageCalls).toHaveLength(1);
+  });
+
+  it("treats a repeated cursor as generic recovery before calling the repository", async () => {
+    state.access = readyAccess();
+    const cursor = `${resultAId}.2`;
+    const { default: route } = await import("./page");
+    const output = await route({
+      searchParams: Promise.resolve({
+        tenant: "campus-a",
+        sport: "Football",
+        cursor: [cursor, cursor],
+      }),
+    });
+
+    expectState(output, "StudentResultsPage");
+    const markup = unavailableMarkup(output);
+    expectResultsPageRecoveryLink(
+      markup,
+      "/sports/results?tenant=campus-a&amp;sport=Football",
+    );
+    expect(markup).not.toContain("cursor=");
+    expect(markup).not.toContain('<article');
+    expect(state.studentPageCalls).toEqual([]);
+  });
+
+  it("shows Results recovery for repeated and overlong filters without reading the repository", async () => {
+    state.access = readyAccess();
+    state.publishedItems = [publishedResult];
+    const longTeam = "T".repeat(121);
+    const invalidRequests: readonly {
+      searchParams: Record<string, string | string[] | undefined>;
+      rejectedValues: readonly string[];
+    }[] = [
+      {
+        searchParams: { sport: ["Football", "Rugby"] },
+        rejectedValues: ["Football", "Rugby"],
+      },
+      {
+        searchParams: { team: longTeam },
+        rejectedValues: [longTeam],
+      },
+    ];
+    const { default: route } = await import("./page");
+
+    for (const { searchParams, rejectedValues } of invalidRequests) {
+      const output = await route({ searchParams: Promise.resolve(searchParams) });
+
+      expectState(output, "StudentResultsPage");
+      const props = (output as { props: Record<string, unknown> }).props;
+      expect(props).toMatchObject({
+        items: [],
+        invalidRequest: true,
+        tenantSlug: "campus-a",
+        tenantDisplayName: "Campus A",
+        tenantTimezone: "Pacific/Kiritimati",
+      });
+      for (const omittedProp of [
+        "selectedSport",
+        "selectedCompetition",
+        "selectedTeam",
+        "nextCursor",
+        "hasLatest",
+        "invalidPage",
+      ]) {
+        expect(props).not.toHaveProperty(omittedProp);
+      }
+
+      const markup = unavailableMarkup(output);
+      expect(markup).toContain(
+        "This Results request is invalid. Clear filters or enter new ones and try again.",
+      );
+      expect(markup).toContain('href="/sports/results?tenant=campus-a"');
+      expect(markup).not.toContain('/sports/results?tenant=campus-a&amp;');
+      expect(markup).toContain(">Clear filters</a>");
+      for (const field of ["sport", "competition", "team"]) {
+        expect(markup).toContain('name="' + field + '" value=""');
+      }
+      for (const rejectedValue of rejectedValues) {
+        expect(markup).not.toContain(rejectedValue);
+      }
+      expect(markup).not.toContain("<article");
+      expect(markup).not.toContain(resultAId);
+      expect(markup).not.toContain("Campus United");
+    }
+
+    expect(state.contextRequests).toEqual([
+      { mode: "current", expectedTenantSlug: undefined },
+      { mode: "current", expectedTenantSlug: undefined },
+    ]);
     expect(state.publishedCalls).toEqual([]);
+    expect(state.studentPageCalls).toEqual([]);
   });
 
   it("reads history only under the resolved Tenant and maps a published revision without actor identity", async () => {
@@ -599,7 +1206,8 @@ describe("Student Result route trusted-context guards", () => {
         },
       ],
     };
-    const { default: route } = await import("./[resultId]/history/page");
+    const { default: route, metadata } = await import("./[resultId]/history/page");
+    expect(metadata.title).toBe("Correction history | CampusHub");
     const output = await route({
       params: Promise.resolve({ resultId: resultAId }),
       searchParams: Promise.resolve({ tenant: "campus-a" }),
@@ -610,6 +1218,7 @@ describe("Student Result route trusted-context guards", () => {
     ]);
     const props = (output as { props: Record<string, unknown> }).props;
     expect(props).toMatchObject({
+      resultLabel: "Published Result correction history",
       tenantSlug: "campus-a",
       tenantDisplayName: "Campus A",
       tenantTimezone: "Pacific/Kiritimati",
@@ -620,7 +1229,212 @@ describe("Student Result route trusted-context guards", () => {
         },
       ],
     });
+    const markup = unavailableMarkup(output);
+    expect(markup).toContain('href="/sports/results?tenant=campus-a"');
+    expect(markup).not.toContain("sport=");
+    expect(markup).not.toContain("competition=");
+    expect(markup).not.toContain("team=");
     expect(JSON.stringify(props)).not.toContain(membershipAId);
+  });
+
+  it("keeps resolved Results filters in history navigation and revision links", async () => {
+    state.access = readyAccess();
+    const normalizedTeam = "T".repeat(120);
+    const returnCursor = `${resultBId}.4`;
+    state.historyPageByTenantAndResult[`${tenantAId}:${resultAId}`] = {
+      ok: true,
+      items: [
+        {
+          revisionNumber: 2,
+          homeScore: 2,
+          awayScore: 1,
+          correctionReason: "The referee confirmed the corrected score.",
+          createdAt: correctionDate,
+          actorMembershipId: membershipAId,
+        },
+      ],
+      hasEarlier: true,
+    };
+    const { ListResultsService } = await import("@/application/sports/list-results");
+    const historyServiceSpy = vi.spyOn(
+      ListResultsService.prototype,
+      "listCorrectionHistoryPage",
+    );
+    const { default: route } = await import("./[resultId]/history/page");
+    const output = await route({
+      params: Promise.resolve({ resultId: resultAId }),
+      searchParams: Promise.resolve({
+        tenant: "campus-b",
+        sport: "  Track & Field / 100?  ",
+        competition: " Campus League ",
+        team: `  ${normalizedTeam}  `,
+        fromCursor: returnCursor,
+        before: "3",
+      }),
+    });
+
+    expectState(output, "StudentResultHistoryPage");
+    const props = (output as { props: Record<string, unknown> }).props;
+    expect(props).toMatchObject({
+      tenantSlug: "campus-a",
+      returnCursor,
+      returnFilters: {
+        sport: "Track & Field / 100?",
+        competition: "Campus League",
+        team: normalizedTeam,
+      },
+    });
+    expect(state.historyPageCalls).toEqual([
+      { tenantId: tenantAId, resultId: resultAId, before: 3, limit: 50 },
+    ]);
+    expect(state.historyCalls).toEqual([
+      { tenantId: tenantAId, resultId: resultAId, limit: 50 },
+    ]);
+    expect(historyServiceSpy.mock.calls).toEqual([
+      [
+        {
+          trustedContext: tenantContext,
+          requestedTenantId: tenantAId,
+          resultId: resultAId,
+          before: 3,
+        },
+      ],
+    ]);
+
+    const markup = unavailableMarkup(output);
+    const encodedFilters =
+      `sport=Track+%26+Field+%2F+100%3F&amp;competition=Campus+League&amp;team=${normalizedTeam}`;
+    expect(markup).toContain(
+      `href="/sports/results?tenant=campus-a&amp;${encodedFilters}&amp;cursor=${returnCursor}">Results</a>`,
+    );
+    expect(markup).toContain(
+      `href="/sports/results/${resultAId}/history?tenant=campus-a&amp;${encodedFilters}&amp;fromCursor=${returnCursor}">Latest revisions</a>`,
+    );
+    expect(markup).toContain(
+      `href="/sports/results/${resultAId}/history?tenant=campus-a&amp;${encodedFilters}&amp;fromCursor=${returnCursor}&amp;before=2">Earlier revisions</a>`,
+    );
+    expect(markup).not.toContain("before=3");
+  });
+
+  it("omits repeated, blank, and overlong history return filters", async () => {
+    state.access = readyAccess();
+    const longTeam = "T".repeat(121);
+    state.historyPageByTenantAndResult[`${tenantAId}:${resultAId}`] = {
+      ok: true,
+      items: [
+        {
+          revisionNumber: 2,
+          homeScore: 2,
+          awayScore: 1,
+          correctionReason: null,
+          createdAt: correctionDate,
+          actorMembershipId: membershipAId,
+        },
+      ],
+      hasEarlier: true,
+    };
+    const { default: route } = await import("./[resultId]/history/page");
+    const output = await route({
+      params: Promise.resolve({ resultId: resultAId }),
+      searchParams: Promise.resolve({
+        tenant: "campus-a",
+        sport: ["Football", "Netball"],
+        competition: "   ",
+        team: longTeam,
+        before: "3",
+      }),
+    });
+
+    expectState(output, "StudentResultHistoryPage");
+    expect((output as { props: Record<string, unknown> }).props).toMatchObject({
+      tenantSlug: "campus-a",
+      returnCursor: undefined,
+      returnFilters: {
+        sport: undefined,
+        competition: undefined,
+        team: undefined,
+      },
+    });
+    const markup = unavailableMarkup(output);
+    expect(markup).toContain('href="/sports/results?tenant=campus-a">Results</a>');
+    expect(markup).toContain(
+      `href="/sports/results/${resultAId}/history?tenant=campus-a">Latest revisions</a>`,
+    );
+    expect(markup).toContain(
+      `href="/sports/results/${resultAId}/history?tenant=campus-a&amp;before=2">Earlier revisions</a>`,
+    );
+    expect(markup).not.toContain("fromCursor=");
+    expect(markup).not.toContain("sport=");
+    expect(markup).not.toContain("competition=");
+    expect(markup).not.toContain("team=");
+    expect(markup).not.toContain(longTeam);
+    expect(state.historyPageCalls).toEqual([
+      { tenantId: tenantAId, resultId: resultAId, before: 3, limit: 50 },
+    ]);
+    expect(state.historyCalls).toEqual([
+      { tenantId: tenantAId, resultId: resultAId, limit: 50 },
+    ]);
+  });
+
+  it.each([
+    { label: "absent", fromCursor: undefined },
+    { label: "repeated", fromCursor: [`${resultBId}.4`, `${resultBId}.4`] },
+    { label: "malformed revision", fromCursor: `${resultBId}.04` },
+    { label: "malformed UUID", fromCursor: "invalid.4" },
+    { label: "multiple separators", fromCursor: `${resultBId}.4.5` },
+    { label: "overlong", fromCursor: `${resultBId}.${"9".repeat(11)}` },
+  ])("drops a $label return cursor while preserving valid filters", async ({ fromCursor }) => {
+    state.access = readyAccess();
+    state.historyPageByTenantAndResult[`${tenantAId}:${resultAId}`] = {
+      ok: true,
+      items: [
+        {
+          revisionNumber: 2,
+          homeScore: 2,
+          awayScore: 1,
+          correctionReason: null,
+          createdAt: correctionDate,
+        },
+      ],
+      hasEarlier: true,
+    };
+    const { default: route } = await import("./[resultId]/history/page");
+    const output = await route({
+      params: Promise.resolve({ resultId: resultAId }),
+      searchParams: Promise.resolve({
+        tenant: "campus-b",
+        sport: " Football ",
+        competition: " Campus League ",
+        team: " Campus United ",
+        before: "3",
+        ...(fromCursor === undefined ? {} : { fromCursor }),
+      }),
+    });
+
+    expectState(output, "StudentResultHistoryPage");
+    expect((output as { props: Record<string, unknown> }).props).toMatchObject({
+      tenantSlug: "campus-a",
+      returnCursor: undefined,
+      returnFilters: {
+        sport: "Football",
+        competition: "Campus League",
+        team: "Campus United",
+      },
+    });
+    const markup = unavailableMarkup(output);
+    const encodedFilters =
+      "sport=Football&amp;competition=Campus+League&amp;team=Campus+United";
+    expect(markup).toContain(
+      `href="/sports/results?tenant=campus-a&amp;${encodedFilters}">Results</a>`,
+    );
+    expect(markup).toContain(
+      `href="/sports/results/${resultAId}/history?tenant=campus-a&amp;${encodedFilters}">Latest revisions</a>`,
+    );
+    expect(markup).toContain(
+      `href="/sports/results/${resultAId}/history?tenant=campus-a&amp;${encodedFilters}&amp;before=2">Earlier revisions</a>`,
+    );
+    expect(markup).not.toContain("cursor=");
+    expect(markup).not.toContain("fromCursor=");
   });
 
   it("keeps other-Tenant and missing history indistinguishable", async () => {
@@ -636,11 +1450,24 @@ describe("Student Result route trusted-context guards", () => {
       searchParams: Promise.resolve({ tenant: "campus-a" }),
     });
 
-    expectState(otherTenantResult, "CampusHomeUnavailableState");
-    expectState(missingResult, "CampusHomeUnavailableState");
-    expect(unavailableMarkup(otherTenantResult)).toBe(
-      unavailableMarkup(missingResult),
-    );
+    expectState(otherTenantResult, "StudentSportsUnavailableState");
+    expectState(missingResult, "StudentSportsUnavailableState");
+    const otherTenantMarkup = unavailableMarkup(otherTenantResult);
+    const missingMarkup = unavailableMarkup(missingResult);
+    expectSportsUnavailable(otherTenantMarkup, "Correction history");
+    expectSportsUnavailable(missingMarkup, "Correction history");
+    expect(otherTenantMarkup).toBe(missingMarkup);
+
+    state.access = { status: "DENIED" };
+    const deniedResult = await route({
+      params: Promise.resolve({ resultId: resultBId }),
+      searchParams: Promise.resolve({ tenant: "campus-a" }),
+    });
+    const deniedMarkup = unavailableMarkup(deniedResult);
+    expectState(deniedResult, "StudentSportsUnavailableState");
+    expectSportsUnavailable(deniedMarkup, "Correction history");
+    expect(deniedMarkup).toBe(otherTenantMarkup);
+    expect(deniedMarkup).toBe(missingMarkup);
     expect(state.historyCalls).toEqual([
       { tenantId: tenantAId, resultId: resultBId, limit: 50 },
       { tenantId: tenantAId, resultId: missingResultId, limit: 50 },
@@ -651,12 +1478,11 @@ describe("Student Result route trusted-context guards", () => {
     state.access = { status: "DENIED" };
     const { default: route } = await import("./page");
 
-    expectState(
-      await route({
-        searchParams: Promise.resolve({ tenant: ["campus-a", "campus-b"] }),
-      }),
-      "CampusHomeUnavailableState",
-    );
+    const output = await route({
+      searchParams: Promise.resolve({ tenant: ["campus-a", "campus-b"] }),
+    });
+    expectState(output, "StudentSportsUnavailableState");
+    expectSportsUnavailable(unavailableMarkup(output), "Results");
     expect(state.contextRequests).toEqual([
       { mode: "current", expectedTenantSlug: "" },
     ]);

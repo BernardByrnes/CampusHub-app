@@ -6,11 +6,15 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import { parseMembershipLifecycle } from "@/domain/membership/membership";
 import { parseTenantLifecycle, tenantHasFullFunctionality } from "@/domain/tenancy/tenant";
 import {
-  parseResultHistoryLimit,
   parseResultRevisionBoundary,
+  parseResultHistoryLimit,
   type ResultRevision,
 } from "@/domain/sports/results";
-import type { ResultListItem, DrizzleResultRepository } from "@/server/repositories/result-repository";
+import type {
+  DrizzleResultRepository,
+  ResultListItem,
+  StudentResultBoundary,
+} from "@/server/repositories/result-repository";
 
 export const RESULT_READ_DENIAL_CODES = [
   "INVALID_INPUT",
@@ -60,10 +64,22 @@ export type StudentResultHistoryPageReadResult =
     }>
   | Readonly<{ outcome: "DENIED"; code: ResultReadDenialCode }>;
 
+export type StudentResultPageReadResult =
+  | Readonly<{
+      outcome: "READY";
+      items: readonly StudentResultItem[];
+      nextCursor?: string;
+    }>
+  | Readonly<{ outcome: "INVALID_CURSOR" }>
+  | Readonly<{ outcome: "DENIED"; code: ResultReadDenialCode }>;
+
 export type ListResultsInput = Readonly<{
   trustedContext: TrustedRequestContext;
   requestedTenantId: string;
   filters?: unknown;
+}>;
+export type ListStudentResultPageInput = ListResultsInput & Readonly<{
+  cursor?: unknown;
 }>;
 export type ListResultHistoryInput = Readonly<{
   trustedContext: TrustedRequestContext;
@@ -83,8 +99,13 @@ export type ResultReadServiceDependencies = Readonly<{
   results: Pick<
     DrizzleResultRepository,
     "listPublishedResultsForTenant" | "listResultRevisionsForTenant"
-  > &
-    Partial<Pick<DrizzleResultRepository, "listResultRevisionPageForTenant">>;
+  > & Partial<
+    Pick<
+      DrizzleResultRepository,
+      | "listResultRevisionPageForTenant"
+      | "listStudentResultPageForTenant"
+    >
+  >;
 }>;
 
 const MEMBER_READ_LIFECYCLES: readonly string[] = [
@@ -119,6 +140,26 @@ function parseFilters(value: unknown): { fixtureId?: string; sportName?: string;
   const limit = parseResultHistoryLimit(value.limit);
   if (sportName === null || competitionName === null || teamName === null || fixtureId === null || limit === null) return null;
   return { sportName, competitionName, teamName, fixtureId, limit };
+}
+
+function parseStudentResultCursor(
+  value: unknown,
+): StudentResultBoundary | null | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > 47) return null;
+  const separator = value.indexOf(".");
+  if (separator !== 36 || value.indexOf(".", separator + 1) !== -1) {
+    return null;
+  }
+  const resultId = value.slice(0, separator);
+  const version = parseResultRevisionBoundary(value.slice(separator + 1));
+  return !isUuid(resultId) || version === null
+    ? null
+    : { resultId, version };
+}
+
+function encodeStudentResultCursor(boundary: StudentResultBoundary): string {
+  return `${boundary.resultId}.${boundary.version}`;
 }
 
 function isTrustedContext(value: unknown): value is TrustedRequestContext {
@@ -185,6 +226,45 @@ export class ListResultsService {
       const items = await this.dependencies.results.listPublishedResultsForTenant(input.requestedTenantId, filters);
       return { outcome: "READY", items: items.map(toStudentItem) };
     } catch { return denied("PERSISTENCE_FAILED"); }
+  }
+
+  public async listStudentResultPage(
+    input: ListStudentResultPageInput,
+  ): Promise<StudentResultPageReadResult> {
+    const error = this.validateContext(input);
+    if (error !== null) return denied(error);
+    const filters = parseFilters(input.filters);
+    if (filters === null) return denied("INVALID_INPUT");
+
+    const boundary = parseStudentResultCursor(input.cursor);
+    if (boundary === null) return { outcome: "INVALID_CURSOR" };
+
+    const readPage = this.dependencies.results.listStudentResultPageForTenant;
+    if (readPage === undefined) return denied("PERSISTENCE_FAILED");
+
+    try {
+      const page = await readPage.call(
+        this.dependencies.results,
+        input.requestedTenantId,
+        { ...filters, limit: 50 },
+        boundary,
+      );
+      if (!page.ok) {
+        return page.error === "INVALID_CURSOR"
+          ? { outcome: "INVALID_CURSOR" }
+          : denied("PERSISTENCE_FAILED");
+      }
+      return {
+        outcome: "READY",
+        items: page.items.map(toStudentItem),
+        nextCursor:
+          page.nextBoundary === undefined
+            ? undefined
+            : encodeStudentResultCursor(page.nextBoundary),
+      };
+    } catch {
+      return denied("PERSISTENCE_FAILED");
+    }
   }
 
   public async listCorrectionHistory(input: ListResultHistoryInput): Promise<ResultReadResult> {

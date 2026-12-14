@@ -3,13 +3,16 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 
 import { StudentFixturesPage } from "@/components/sports/fixture-surfaces";
-import { CampusHomeUnavailableState } from "@/components/campus-home/home-states";
-import { StudentSportsReadRetryState } from "@/components/sports/result-surfaces";
+import {
+  StudentSportsReadRetryState,
+  StudentSportsUnavailableState,
+} from "@/components/sports/result-surfaces";
+import { studentSportsContent } from "@/components/sports/student-sports-content";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import type { FixtureReadResult } from "@/application/sports/list-fixtures";
+import type { StudentFixturePageReadResult } from "@/application/sports/list-fixtures";
 
 export const metadata: Metadata = {
-  title: "Fixtures | CampusHub",
+  title: `${studentSportsContent.fixtures.heading} | CampusHub`,
 };
 
 type StudentSportsSearchParams = Record<
@@ -61,19 +64,20 @@ export default async function StudentFixturesRoute({ searchParams }: FixturePage
     return access.status === "UNAVAILABLE" ? (
       <StudentSportsReadRetryState surface="Fixtures" />
     ) : (
-      <CampusHomeUnavailableState />
+      <StudentSportsUnavailableState surface="Fixtures" />
     );
   }
 
-  let result: FixtureReadResult | null = null;
+  let result: StudentFixturePageReadResult | null = null;
   let loadFailed = false;
   try {
     const { createListFixturesService } = await import(
       "@/server/sports/create-fixture-services"
     );
-    result = await createListFixturesService().listFixtures({
+    result = await createListFixturesService().listStudentFixturePage({
       trustedContext: access.request.context,
       requestedTenantId: access.request.context.tenantId,
+      cursor: params?.cursor,
       filters: {
         sportName: params?.sport,
         competitionName: params?.competition,
@@ -91,8 +95,35 @@ export default async function StudentFixturesRoute({ searchParams }: FixturePage
   if (result.outcome === "DENIED" && result.code === "PERSISTENCE_FAILED") {
     return <StudentSportsReadRetryState surface="Fixtures" />;
   }
+  if (result.outcome === "DENIED" && result.code === "INVALID_INPUT") {
+    return (
+      <StudentFixturesPage
+        items={[]}
+        invalidRequest
+        tenantSlug={access.tenantSlug}
+        tenantDisplayName={access.request.tenantDisplayName}
+        tenantTimezone={access.request.tenantTimezone}
+      />
+    );
+  }
+  if (result.outcome === "INVALID_CURSOR") {
+    return (
+      <StudentFixturesPage
+        items={[]}
+        selectedSport={displayFilter(params, "sport")}
+        selectedCompetition={displayFilter(params, "competition")}
+        selectedTeam={displayFilter(params, "team")}
+        selectedState={displayFilter(params, "state")}
+        invalidCursor
+        continuationPage
+        tenantSlug={access.tenantSlug}
+        tenantDisplayName={access.request.tenantDisplayName}
+        tenantTimezone={access.request.tenantTimezone}
+      />
+    );
+  }
   if (result.outcome !== "READY") {
-    return <CampusHomeUnavailableState />;
+    return <StudentSportsUnavailableState surface="Fixtures" />;
   }
 
   return (
@@ -101,6 +132,12 @@ export default async function StudentFixturesRoute({ searchParams }: FixturePage
       selectedSport={displayFilter(params, "sport")}
       selectedCompetition={displayFilter(params, "competition")}
       selectedTeam={displayFilter(params, "team")}
+      selectedState={displayFilter(params, "state")}
+      nextCursor={result.nextCursor}
+      currentCursor={
+        typeof params?.cursor === "string" ? params.cursor : undefined
+      }
+      continuationPage={params?.cursor !== undefined}
       tenantSlug={access.tenantSlug}
       tenantDisplayName={access.request.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}

@@ -1,20 +1,107 @@
 import Link from "next/link";
 
+import { SPORTS_NAME_MAX_LENGTH } from "@/domain/sports/sports";
+import { CampusHomeUnavailableState } from "@/components/campus-home/home-states";
+
 import type {
   StudentResultHistoryItem,
   StudentResultItem,
 } from "@/application/sports/list-results";
 
-import { studentSportsContent } from "./student-sports-content";
+import {
+  createStudentSportsDateTimeFormatter,
+  studentSportsContent,
+} from "./student-sports-content";
+
+export function StudentSportsUnavailableState({
+  surface,
+}: Readonly<{
+  surface: "Fixtures" | "Results" | "Correction history";
+}>) {
+  return (
+    <CampusHomeUnavailableState
+      surfaceLabel={studentSportsContent.brandLabel}
+      heading={studentSportsContent.unavailable.heading(surface)}
+      message={studentSportsContent.unavailable.message}
+      actionLabel={studentSportsContent.retry.backToCampusHome}
+    />
+  );
+}
 
 function scoreLabel(homeScore: number, awayScore: number): string {
   return `${homeScore} – ${awayScore}`;
 }
 
+type StudentResultReturnFilters = Readonly<{
+  sport?: string;
+  competition?: string;
+  team?: string;
+}>;
+
+function studentResultsSearchParams(
+  tenantSlug: string,
+  filters: StudentResultReturnFilters,
+): URLSearchParams {
+  const search = new URLSearchParams({ tenant: tenantSlug });
+  const normalizedFilters = [
+    ["sport", filters.sport],
+    ["competition", filters.competition],
+    ["team", filters.team],
+  ] as const;
+  for (const [key, value] of normalizedFilters) {
+    const normalized = value?.trim();
+    if (normalized) search.set(key, normalized);
+  }
+  return search;
+}
+
+function studentResultsHref({
+  tenantSlug,
+  sport,
+  competition,
+  team,
+  cursor,
+}: Readonly<{
+  tenantSlug: string;
+  sport?: string;
+  competition?: string;
+  team?: string;
+  cursor?: string;
+}>): string {
+  const search = studentResultsSearchParams(tenantSlug, {
+    sport,
+    competition,
+    team,
+  });
+  if (cursor !== undefined) search.set("cursor", cursor);
+  return `/sports/results?${search.toString()}`;
+}
+
+function studentResultHistoryHref({
+  tenantSlug,
+  resultId,
+  filters,
+  returnCursor,
+  before,
+}: Readonly<{
+  tenantSlug: string;
+  resultId: string;
+  filters: StudentResultReturnFilters;
+  returnCursor?: string;
+  before?: number;
+}>): string {
+  const search = studentResultsSearchParams(tenantSlug, filters);
+  if (returnCursor !== undefined) search.set("fromCursor", returnCursor);
+  if (before !== undefined) search.set("before", String(before));
+  return `/sports/results/${encodeURIComponent(resultId)}/history?${search.toString()}`;
+}
+
 export function StudentSportsReadRetryState({
   surface,
+  returnToResultsTenantSlug,
 }: Readonly<{
   surface: "Fixtures" | "Results" | "Correction history";
+  returnToResultsTenantSlug?: string;
 }>) {
   return (
     <main
@@ -33,12 +120,28 @@ export function StudentSportsReadRetryState({
       <p className="max-w-xl text-base leading-7 text-slate-700">
         {studentSportsContent.retry.message}
       </p>
-      <a
-        href=""
-        className="inline-flex min-h-11 w-fit items-center rounded-full border border-slate-500 px-5 py-3 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
-      >
-        {studentSportsContent.retry.tryAgain}
-      </a>
+      <div className="flex flex-wrap gap-4">
+        <a
+          href=""
+          className="inline-flex min-h-11 w-fit items-center rounded-full border border-slate-500 px-5 py-3 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+        >
+          {studentSportsContent.retry.tryAgain}
+        </a>
+        <Link
+          href="/"
+          className="inline-flex min-h-11 min-w-11 items-center rounded-sm px-2 text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+        >
+          {studentSportsContent.retry.backToCampusHome}
+        </Link>
+        {returnToResultsTenantSlug !== undefined ? (
+          <Link
+            href={studentResultsHref({ tenantSlug: returnToResultsTenantSlug })}
+            className="inline-flex min-h-11 min-w-11 items-center rounded-sm px-2 text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+          >
+            {studentSportsContent.navigation.results}
+          </Link>
+        ) : null}
+      </div>
     </main>
   );
 }
@@ -51,6 +154,11 @@ export function StudentResultsPage({
   selectedSport,
   selectedCompetition,
   selectedTeam,
+  nextCursor,
+  returnCursor,
+  hasLatest = false,
+  invalidPage = false,
+  invalidRequest = false,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -59,71 +167,180 @@ export function StudentResultsPage({
   selectedSport?: string;
   selectedCompetition?: string;
   selectedTeam?: string;
+  nextCursor?: string;
+  returnCursor?: string;
+  hasLatest?: boolean;
+  invalidPage?: boolean;
+  invalidRequest?: boolean;
 }>) {
+  const resultStartFormatter =
+    createStudentSportsDateTimeFormatter(tenantTimezone);
+  const itemsWithStartLabel = items.map((item) => ({
+    item,
+    startLabel: resultStartFormatter.format(item.startsAt),
+  }));
+  const latestHref = studentResultsHref({
+    tenantSlug,
+    sport: selectedSport,
+    competition: selectedCompetition,
+    team: selectedTeam,
+  });
+  const nextHref = nextCursor === undefined
+    ? null
+    : studentResultsHref({
+        tenantSlug,
+        sport: selectedSport,
+        competition: selectedCompetition,
+        team: selectedTeam,
+        cursor: nextCursor,
+      });
+  const hasActiveFilters = Boolean(
+    selectedSport || selectedCompetition || selectedTeam,
+  );
+
+  const filterDescription = invalidRequest
+    ? "results-filter-error results-filter-help"
+    : "results-filter-help";
+  const pageErrorId = invalidPage && !invalidRequest ? "results-page-error" : undefined;
+  const emptyContinuationMessageId =
+    hasLatest && items.length === 0 && !invalidPage && !invalidRequest
+      ? "results-empty-continuation"
+      : undefined;
+  const filterFormKey = JSON.stringify([
+    tenantSlug,
+    selectedSport,
+    selectedCompetition,
+    selectedTeam,
+    returnCursor,
+    hasLatest,
+    invalidPage,
+    invalidRequest,
+  ]);
+
   return (
     <main aria-labelledby="results-title" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6">
       <div className="mx-auto w-full max-w-5xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
         <h1 id="results-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{studentSportsContent.results.heading}</h1>
-        <p className="mt-2 text-sm text-slate-600">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
+        <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">{studentSportsContent.results.introduction}</p>
         <nav aria-label={studentSportsContent.navigation.accessibleName} className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
           <Link href={`/?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.campusHome}</Link>
           <Link href={`/sports/fixtures?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.fixtures}</Link>
         </nav>
-        <form method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-3">
+        <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-3">
           <input type="hidden" name="tenant" value={tenantSlug} />
-          <label className="text-sm font-medium">{studentSportsContent.filters.sport}<input name="sport" defaultValue={selectedSport ?? ""} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
-          <label className="text-sm font-medium">{studentSportsContent.filters.competition}<input name="competition" defaultValue={selectedCompetition ?? ""} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
-          <label className="text-sm font-medium">{studentSportsContent.filters.team}<input name="team" defaultValue={selectedTeam ?? ""} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
+          <p id="results-filter-help" className="text-sm text-slate-700 sm:col-span-3">{studentSportsContent.results.filterHelp}</p>
+          <label className="text-sm font-medium">{studentSportsContent.filters.sport}<input name="sport" defaultValue={selectedSport ?? ""} maxLength={SPORTS_NAME_MAX_LENGTH} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={filterDescription} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
+          <label className="text-sm font-medium">{studentSportsContent.filters.competition}<input name="competition" defaultValue={selectedCompetition ?? ""} maxLength={SPORTS_NAME_MAX_LENGTH} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={filterDescription} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
+          <label className="text-sm font-medium">{studentSportsContent.filters.team}<input name="team" defaultValue={selectedTeam ?? ""} maxLength={SPORTS_NAME_MAX_LENGTH} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={filterDescription} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
           <div className="flex flex-wrap items-center gap-4 sm:col-span-3">
             <button type="submit" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">{studentSportsContent.filters.apply}</button>
-            <Link href={`/sports/results?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center text-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.filters.clear}</Link>
+            <a href={`/sports/results?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center text-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.filters.clear}</a>
           </div>
         </form>
-        <section aria-label={studentSportsContent.results.listAccessibleName} className="mt-6 grid gap-4">
-          {items.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-700">{studentSportsContent.results.empty}</p> : items.map((item) => (
-            <article key={item.resultId} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="text-sm font-medium text-slate-600">{item.sportName} · {item.competitionName} · {item.campusLabel}</p>
-              <h2 className="mt-3 text-xl font-semibold wrap-anywhere">{item.homeTeamName} <span aria-hidden="true" className="text-slate-500">{studentSportsContent.fixtures.matchupVisible}</span><span className="sr-only">{studentSportsContent.fixtures.matchupAccessible}</span> {item.awayTeamName}</h2>
-              <p className="mt-3 text-3xl font-semibold tracking-tight">
-                <span aria-hidden="true">
-                  {scoreLabel(item.homeScore, item.awayScore)}
-                </span>
-                <span className="sr-only">
-                  {studentSportsContent.results.finalScoreAccessibleName(
-                    item.homeScore,
-                    item.awayScore,
-                  )}
-                </span>
-              </p>
-              <p className="mt-2 text-sm text-slate-700">
-                {studentSportsContent.results.revisionSummary(item.revisionNumber)}
-                {item.corrected ? (
-                  <>
-                    {studentSportsContent.results.correctedSuffix}
-                    {item.correctedAt !== null ? (
-                      <time dateTime={item.correctedAt.toISOString()}>
-                        {item.correctedAt.toLocaleDateString("en-GB", {
-                          timeZone: tenantTimezone,
-                          dateStyle: "medium",
-                        })}
-                      </time>
-                    ) : null}
-                  </>
-                ) : null}
-              </p>
-              <p className="mt-2 text-sm text-slate-600 wrap-anywhere"><time dateTime={item.startsAt.toISOString()}>{item.startsAt.toLocaleString("en-GB", { timeZone: tenantTimezone, dateStyle: "medium", timeStyle: "short" })}</time> · {item.venue}</p>
+        {invalidPage || invalidRequest ? (
+          <p id={invalidRequest ? "results-filter-error" : pageErrorId} role="status" className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-slate-700">
+            {invalidRequest
+              ? studentSportsContent.results.invalidRequest
+              : studentSportsContent.results.invalidPage}
+          </p>
+        ) : (
+          items.length === 0 ? (
+            <p id={emptyContinuationMessageId} role={emptyContinuationMessageId ? "status" : undefined} className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-slate-700">{hasLatest
+              ? studentSportsContent.results.emptyAfterPage
+              : hasActiveFilters
+                ? studentSportsContent.results.empty
+                : studentSportsContent.results.emptyUnfiltered}</p>
+          ) : (
+            <ul role="list" aria-label={studentSportsContent.results.listAccessibleName} className="mt-6 grid gap-4">
+              {itemsWithStartLabel.map(({ item, startLabel }) => (
+                <li key={item.resultId}>
+                  <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <p className="text-sm font-medium text-slate-600 wrap-anywhere">{item.sportName} · {item.competitionName} · {item.campusLabel}</p>
+                    <h2 className="mt-3 text-xl font-semibold wrap-anywhere">{item.homeTeamName} <span aria-hidden="true" className="text-slate-500">{studentSportsContent.fixtures.matchupVisible}</span><span className="sr-only">{studentSportsContent.fixtures.matchupAccessible}</span> {item.awayTeamName}</h2>
+                    <p className="mt-3 text-3xl font-semibold tracking-tight">
+                      <span aria-hidden="true">
+                        {scoreLabel(item.homeScore, item.awayScore)}
+                      </span>
+                      <span className="sr-only">
+                        {studentSportsContent.results.finalScoreAccessibleName(
+                          item.homeScore,
+                          item.awayScore,
+                        )}
+                      </span>
+                    </p>
+                    <p id={item.corrected ? `result-correction-${item.resultId}` : undefined} className="mt-2 text-sm text-slate-700">
+                      {studentSportsContent.results.revisionSummary(item.revisionNumber)}
+                      {item.corrected ? (
+                        <>
+                          {studentSportsContent.results.correctedSuffix}
+                          {item.correctedAt !== null ? (
+                            <time dateTime={item.correctedAt.toISOString()}>
+                              {item.correctedAt.toLocaleDateString("en-GB", {
+                                timeZone: tenantTimezone,
+                                dateStyle: "medium",
+                              })}
+                            </time>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </p>
+                    <p className="mt-2 text-sm text-slate-600 wrap-anywhere"><time dateTime={item.startsAt.toISOString()}>{startLabel}</time> · <span className="whitespace-pre-wrap">{item.venue}</span></p>
+                    <Link
+                      href={studentResultHistoryHref({
+                        tenantSlug,
+                        resultId: item.resultId,
+                        filters: {
+                          sport: selectedSport,
+                          competition: selectedCompetition,
+                          team: selectedTeam,
+                        },
+                        returnCursor,
+                      })}
+                      aria-describedby={item.corrected ? `result-correction-${item.resultId}` : undefined}
+                      aria-label={studentSportsContent.results.viewCorrectionHistoryAccessibleName(
+                        item.homeTeamName,
+                        item.awayTeamName,
+                        startLabel,
+                        item.sportName,
+                        item.competitionName,
+                        item.venue,
+                      )}
+                      className="mt-4 inline-flex min-h-11 min-w-11 items-center rounded-sm px-2 py-2 text-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+                    >
+                      {studentSportsContent.results.viewCorrectionHistory}
+                    </Link>
+                  </article>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+        {hasLatest || nextHref !== null ? (
+          <nav
+            aria-label={studentSportsContent.results.pageAccessibleName}
+            className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold"
+          >
+            {hasLatest ? (
               <Link
-                href={`/sports/results/${encodeURIComponent(item.resultId)}/history?tenant=${encodeURIComponent(tenantSlug)}`}
-                aria-label={studentSportsContent.results.viewCorrectionHistoryAccessibleName(item.homeTeamName, item.awayTeamName, item.startsAt.toLocaleString("en-GB", { timeZone: tenantTimezone, dateStyle: "medium", timeStyle: "short" }))}
-                className="mt-4 inline-flex min-h-11 min-w-11 items-center rounded-sm px-2 py-2 text-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+                href={latestHref}
+                aria-describedby={pageErrorId ?? emptyContinuationMessageId}
+                className="inline-flex min-h-11 min-w-11 items-center rounded-sm px-2 py-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
               >
-                {studentSportsContent.results.viewCorrectionHistory}
+                {studentSportsContent.results.latestResults}
               </Link>
-            </article>
-          ))}
-        </section>
+            ) : null}
+            {nextHref !== null ? (
+              <Link
+                href={nextHref}
+                className="inline-flex min-h-11 min-w-11 items-center rounded-sm px-2 py-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+              >
+                {studentSportsContent.results.nextPage}
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
       </div>
     </main>
   );
@@ -135,6 +352,8 @@ export function StudentResultHistoryPage({
   tenantTimezone,
   resultId,
   resultLabel,
+  returnFilters,
+  returnCursor,
   history,
   hasEarlier,
   hasLatest,
@@ -145,48 +364,71 @@ export function StudentResultHistoryPage({
   tenantTimezone: string;
   resultId: string;
   resultLabel: string;
+  returnFilters?: StudentResultReturnFilters;
+  returnCursor?: string;
   history: readonly StudentResultHistoryItem[];
   hasEarlier: boolean;
   hasLatest: boolean;
   invalidBoundary?: boolean;
 }>) {
-  const latestHref = `/sports/results/${encodeURIComponent(resultId)}/history?tenant=${encodeURIComponent(tenantSlug)}`;
+  const latestHref = studentResultHistoryHref({
+    tenantSlug,
+    resultId,
+    filters: returnFilters ?? {},
+    returnCursor,
+  });
+  const resultsHref = studentResultsHref({
+    tenantSlug,
+    ...returnFilters,
+    cursor: returnCursor,
+  });
   const oldestRevisionNumber = history[0]?.revisionNumber;
   const earlierHref =
     hasEarlier && oldestRevisionNumber !== undefined
-      ? `${latestHref}&before=${oldestRevisionNumber}`
+      ? studentResultHistoryHref({
+          tenantSlug,
+          resultId,
+          filters: returnFilters ?? {},
+          returnCursor,
+          before: oldestRevisionNumber,
+        })
       : null;
+  const historyRecoveryMessageId = history.length === 0 && hasLatest
+    ? "result-history-recovery-message"
+    : undefined;
+  const revisionTimeFormatter = createStudentSportsDateTimeFormatter(tenantTimezone);
 
   return (
     <main aria-labelledby="result-history-title" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6">
       <div className="mx-auto w-full max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
         <h1 id="result-history-title" className="mt-3 text-3xl font-semibold tracking-tight">{studentSportsContent.results.historyHeading}</h1>
-        <p className="mt-2 text-sm text-slate-600">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
+        <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-3 text-base text-slate-700 wrap-anywhere">{resultLabel}</p>
         <nav aria-label={studentSportsContent.navigation.accessibleName} className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
           <Link href={`/?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.campusHome}</Link>
           <Link href={`/sports/fixtures?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.fixtures}</Link>
-          <Link href={`/sports/results?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.results}</Link>
+          <Link href={resultsHref} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.results}</Link>
         </nav>
-        <ol aria-label={studentSportsContent.results.historyAccessibleName} className="mt-6 grid gap-4">
-          {history.map((revision) => (
-            <li key={revision.revisionNumber} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="font-semibold">{studentSportsContent.results.historyRevisionLabel(revision.revisionNumber, scoreLabel(revision.homeScore, revision.awayScore))}</p>
-              <time className="mt-2 block text-sm text-slate-600" dateTime={revision.createdAt.toISOString()}>{revision.createdAt.toLocaleString("en-GB", { timeZone: tenantTimezone, dateStyle: "medium", timeStyle: "short" })}</time>
-              {revision.correctionReason !== null ? <p className="mt-3 text-sm leading-6 text-slate-700 wrap-anywhere">{studentSportsContent.results.correctionReasonLabel(revision.correctionReason)}</p> : null}
-            </li>
-          ))}
-        </ol>
         {history.length === 0 ? (
-          <p role="status" className="mt-6 text-sm text-slate-700">
+          <p id={historyRecoveryMessageId} role="status" className="mt-6 text-sm text-slate-700">
             {invalidBoundary
               ? studentSportsContent.results.invalidHistoryBoundary
               : hasLatest
                 ? studentSportsContent.results.emptyEarlierHistory
                 : studentSportsContent.results.emptyHistory}
           </p>
-        ) : null}
+        ) : (
+          <ol role="list" aria-label={studentSportsContent.results.historyAccessibleName} className="mt-6 grid gap-4">
+            {history.map((revision) => (
+              <li key={revision.revisionNumber} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <p className="font-semibold">{studentSportsContent.results.historyRevisionLabel(revision.revisionNumber, revision.homeScore, revision.awayScore)}</p>
+                <time className="mt-2 block text-sm text-slate-600" dateTime={revision.createdAt.toISOString()}>{revisionTimeFormatter.format(revision.createdAt)}</time>
+                {revision.correctionReason !== null ? <p className="mt-3 text-sm leading-6 text-slate-700 whitespace-pre-wrap wrap-anywhere">{studentSportsContent.results.correctionReasonLabel(revision.correctionReason)}</p> : null}
+              </li>
+            ))}
+          </ol>
+        )}
         {hasLatest || earlierHref !== null ? (
           <nav
             aria-label={studentSportsContent.results.historyPaginationAccessibleName}
@@ -195,6 +437,7 @@ export function StudentResultHistoryPage({
             {hasLatest ? (
               <Link
                 href={latestHref}
+                aria-describedby={historyRecoveryMessageId}
                 className="inline-flex min-h-11 min-w-11 items-center rounded-sm px-2 py-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
               >
                 {studentSportsContent.results.latestRevisions}

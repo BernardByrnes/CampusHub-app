@@ -14,17 +14,23 @@ export type CampusHomeContent = Readonly<{
     eyebrow: string;
     heading: string;
     introduction: string;
+    olderUpdatesIntroduction: string;
+    browserTitle: string;
+    olderUpdatesBrowserTitle: string;
   }>;
   feed: Readonly<{
     eyebrow: string;
     heading: string;
     publicationsAccessibleName: string;
     empty: string;
-    loadMore: string;
+    viewOlderUpdates: string;
   }>;
   publicationTypes: Readonly<Record<"notice" | "news", string>>;
   priority: string;
+  viewLatestUpdates: string;
   publicationDetail: Readonly<{
+    browserTitle: string;
+    unavailableHeading: string;
     backToCampusHome: string;
     universityLabel: (displayName: string) => string;
     prioritySuffix: string;
@@ -34,6 +40,7 @@ export type CampusHomeContent = Readonly<{
     heading: string;
     message: string;
     tryAgain: string;
+    selectUniversity: string;
   }>;
   error: Readonly<{
     campusHomeLabel: string;
@@ -42,8 +49,26 @@ export type CampusHomeContent = Readonly<{
     publicationHeading: string;
     message: string;
     tryAgain: string;
+    invalidCursorMessage: string;
   }>;
 }>;
+
+export function formatPublicationTimeLabel(
+  publishedAtLabel: string,
+  publishedAt: Date,
+  tenantTimezone: string,
+): string {
+  const timeZoneName = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tenantTimezone,
+    timeZoneName: "shortOffset",
+  })
+    .formatToParts(publishedAt)
+    .find((part) => part.type === "timeZoneName")?.value;
+
+  return timeZoneName
+    ? `${publishedAtLabel} ${timeZoneName}`
+    : publishedAtLabel;
+}
 
 export const campusHomeContent = {
   studentHome: "Student Home",
@@ -62,20 +87,27 @@ export const campusHomeContent = {
     heading: "Campus Home",
     introduction:
       "The latest notices and news that your campus has published for you.",
+    olderUpdatesIntroduction:
+      "Older notices and news that your campus has published for you.",
+    browserTitle: "Campus Home | CampusHub",
+    olderUpdatesBrowserTitle: "Older campus updates | CampusHub",
   },
   feed: {
     eyebrow: "Published for you",
     heading: "Campus updates",
     publicationsAccessibleName: "Campus publications",
-    empty: "Nothing new has been published for you yet.",
-    loadMore: "Load more",
+    empty: "No campus updates on this page.",
+    viewOlderUpdates: "View older updates",
   },
   publicationTypes: {
     notice: "Notice",
     news: "News",
   },
   priority: "Priority",
+  viewLatestUpdates: "View latest updates",
   publicationDetail: {
+    browserTitle: "Publication details | CampusHub",
+    unavailableHeading: "This publication is unavailable.",
     backToCampusHome: "Back to Campus Home",
     universityLabel: (displayName: string) => `University: ${displayName}`,
     prioritySuffix: " · Priority",
@@ -85,6 +117,7 @@ export const campusHomeContent = {
     heading: "Campus updates are not available for this request.",
     message: "A trusted campus context is required before updates can be shown.",
     tryAgain: "Try again",
+    selectUniversity: "Choose a university",
   },
   error: {
     campusHomeLabel: "Campus Home",
@@ -93,5 +126,6 @@ export const campusHomeContent = {
     publicationHeading: "We couldn’t load this publication right now.",
     message: "Please try again in a moment.",
     tryAgain: "Try again",
+    invalidCursorMessage: "This link to older updates is invalid.",
   },
 } as const satisfies CampusHomeContent;

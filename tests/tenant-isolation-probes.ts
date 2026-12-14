@@ -1,4 +1,4 @@
-import { getTableConfig } from "drizzle-orm/pg-core";
+import { PgDialect, getTableConfig } from "drizzle-orm/pg-core";
 import { expect, vi } from "vitest";
 
 vi.mock("@/server/db/client", () => ({ db: {} }));
@@ -77,6 +77,8 @@ import {
   type MembershipRow,
 } from "@/server/db/schema";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
+import { DrizzleFixtureRepository } from "@/server/repositories/fixture-repository";
+import { DrizzleResultRepository } from "@/server/repositories/result-repository";
 import { DrizzlePublicationRepository } from "@/server/repositories/publication-repository";
 import { DrizzleGuildTermRepository } from "@/server/repositories/guild-term-repository";
 import { DrizzleRoleGrantRepository } from "@/server/repositories/role-grant-repository";
@@ -1882,6 +1884,89 @@ async function fixturesStudentReadProbe(): Promise<void> {
   expect(repositoryCalled).toBe(false);
 }
 
+async function fixturesStudentPageServiceProbe(): Promise<void> {
+  let repositoryCalled = false;
+  const service = new ListFixturesService({
+    fixtures: {
+      listFixturesForTenant: async () => [],
+      listStudentFixturePageForTenant: async () => {
+        repositoryCalled = true;
+        return { ok: true as const, items: [] };
+      },
+    },
+  });
+  const trustedContext = {
+    identitySubjectId: "fixture-page-probe-identity",
+    tenantId: tenantAId,
+    membershipId: membershipAId,
+    tenantStatus: "active" as const,
+    membershipStatus: "verified" as const,
+    assuranceLevel: "L2" as const,
+  };
+
+  await expect(
+    service.listStudentFixturePage({
+      trustedContext,
+      requestedTenantId: tenantBId,
+      cursor: "malformed",
+      filters: {},
+    }),
+  ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+  await expect(
+    service.listStudentFixturePage({
+      trustedContext,
+      requestedTenantId: tenantAId,
+      cursor: "malformed",
+      filters: {},
+    }),
+  ).resolves.toEqual({ outcome: "INVALID_CURSOR" });
+  expect(repositoryCalled).toBe(false);
+}
+
+async function fixturesStudentPagePersistenceProbe(): Promise<void> {
+  const whereExpressions: unknown[] = [];
+  let queryCount = 0;
+  const query = {
+    from: () => query,
+    innerJoin: () => query,
+    where: (expression: unknown) => {
+      whereExpressions.push(expression);
+      return query;
+    },
+    limit: async () => {
+      queryCount += 1;
+      return [];
+    },
+  };
+  const transaction = { select: () => query };
+  const repository = new DrizzleFixtureRepository({
+    transaction: async (callback: (transaction: never) => Promise<unknown>) =>
+      callback(transaction as never),
+  } as never);
+  const boundary = {
+    fixtureId: "00000000-0000-4000-8000-000000000099",
+    version: 4,
+  };
+
+  await expect(
+    repository.listStudentFixturePageForTenant(
+      tenantAId,
+      { sportName: "Football", state: "scheduled" },
+      boundary,
+    ),
+  ).resolves.toEqual({ ok: false, error: "INVALID_CURSOR" });
+  expect(queryCount).toBe(1);
+  const compiled = new PgDialect().sqlToQuery(whereExpressions[0] as never);
+  expect(compiled.sql).toContain('"fixtures"."tenant_id" = $1');
+  expect(compiled.sql).toContain('"fixtures"."id" =');
+  expect(compiled.sql).toContain('"fixtures"."version" =');
+  expect(compiled.sql).toContain('"sports"."name" =');
+  expect(compiled.sql).toContain('"fixtures"."state" =');
+  expect(compiled.params).toContain(tenantAId);
+  expect(compiled.params).toContain(boundary.fixtureId);
+  expect(compiled.params).toContain(boundary.version);
+}
+
 async function resultsAuthorizationProbe(): Promise<void> {
   const executor = new PostgresAuthorizedSportsManagementExecutor({
     database: {} as never,
@@ -1976,6 +2061,253 @@ async function resultsStudentReadProbe(): Promise<void> {
     }),
   ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
   expect(repositoryCalled).toBe(false);
+}
+
+async function resultsHistoryPageServiceProbe(): Promise<void> {
+  const listPublishedResultsForTenant = vi.fn(async () => []);
+  const listResultRevisionsForTenant = vi.fn(async () => ({
+    ok: true as const,
+    items: [],
+  }));
+  const listResultRevisionPageForTenant = vi.fn(async () => ({
+    ok: true as const,
+    items: [],
+    hasEarlier: false,
+  }));
+  const service = new ListResultsService({
+    results: {
+      listPublishedResultsForTenant,
+      listResultRevisionsForTenant,
+      listResultRevisionPageForTenant,
+    },
+  });
+  const trustedContext: TrustedRequestContext = {
+    identitySubjectId: "result-history-page-probe",
+    tenantId: tenantAId,
+    membershipId: membershipAId,
+    tenantStatus: "active",
+    membershipStatus: "verified",
+    assuranceLevel: "L2",
+  };
+  const input = {
+    trustedContext,
+    resultId: "00000000-0000-4000-8000-000000000082",
+    before: "3",
+    limit: 2,
+  };
+
+  await expect(
+    service.listCorrectionHistoryPage({ ...input, requestedTenantId: tenantBId }),
+  ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+  await expect(
+    service.listCorrectionHistoryPage({
+      ...input,
+      requestedTenantId: tenantAId,
+      before: "03",
+    }),
+  ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+  expect(listResultRevisionPageForTenant).not.toHaveBeenCalled();
+  expect(listResultRevisionsForTenant).not.toHaveBeenCalled();
+  expect(listPublishedResultsForTenant).not.toHaveBeenCalled();
+}
+
+async function resultsHistoryPagePersistenceProbe(): Promise<void> {
+  const localResultId = "00000000-0000-4000-8000-000000000081";
+  const foreignResultId = "00000000-0000-4000-8000-000000000082";
+  const publishedResults = [
+    { id: localResultId, tenantId: tenantAId, lifecycle: "published" },
+    { id: foreignResultId, tenantId: tenantBId, lifecycle: "published" },
+  ];
+  const dialect = new PgDialect();
+  const whereCalls: { table: unknown; sql: string; params: unknown[] }[] = [];
+  const database = {
+    select: () => ({
+      from: (table: unknown) => ({
+        where: (expression: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+          const { sql, params } = dialect.sqlToQuery(expression);
+          whereCalls.push({ table, sql, params });
+          const query = {
+            orderBy: () => query,
+            limit: async () =>
+              table === results
+                ? publishedResults.filter(({ id, tenantId }) =>
+                    params.includes(id) && params.includes(tenantId),
+                  )
+                : [],
+          };
+          return query;
+        },
+      }),
+    }),
+  };
+  const repository = new DrizzleResultRepository(database as never);
+
+  await expect(
+    repository.listResultRevisionPageForTenant(tenantAId, foreignResultId, "3", 2),
+  ).resolves.toEqual({ ok: false, error: "NOT_FOUND" });
+  expect(whereCalls).toHaveLength(1);
+  expect(whereCalls[0]?.table).toBe(results);
+  expect(whereCalls[0]).toMatchObject({
+    sql: '("results"."tenant_id" = $1 and "results"."id" = $2)',
+    params: [tenantAId, foreignResultId],
+  });
+
+  await expect(
+    repository.listResultRevisionPageForTenant(tenantAId, localResultId, "3", 2),
+  ).resolves.toEqual({ ok: true, items: [], hasEarlier: false });
+  expect(whereCalls).toHaveLength(3);
+  expect(whereCalls[2]?.table).toBe(resultRevisions);
+  expect(whereCalls[2]).toMatchObject({
+    sql: '("result_revisions"."tenant_id" = $1 and "result_revisions"."result_id" = $2 and "result_revisions"."revision_number" < $3)',
+    params: [tenantAId, localResultId, 3],
+  });
+}
+
+async function resultsStudentPageServiceProbe(): Promise<void> {
+  const resultId = "00000000-0000-4000-8000-000000000083";
+  const listStudentResultPageForTenant = vi.fn(
+    async () => ({
+      ok: true as const,
+      items: [],
+      nextBoundary: { resultId, version: 3 },
+    }),
+  );
+  const service = new ListResultsService({
+    results: {
+      listPublishedResultsForTenant: vi.fn(async () => []),
+      listResultRevisionsForTenant: vi.fn(async () => ({
+        ok: true as const,
+        items: [],
+      })),
+      listStudentResultPageForTenant,
+    },
+  });
+  const trustedContext: TrustedRequestContext = {
+    identitySubjectId: "result-student-page-probe",
+    tenantId: tenantAId,
+    membershipId: membershipAId,
+    tenantStatus: "active",
+    membershipStatus: "verified",
+    assuranceLevel: "L2",
+  };
+  await expect(
+    service.listStudentResultPage({
+      trustedContext,
+      requestedTenantId: tenantBId,
+      cursor: "malformed",
+      filters: {},
+    }),
+  ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+  await expect(
+    service.listStudentResultPage({
+      trustedContext,
+      requestedTenantId: tenantAId,
+      cursor: "malformed",
+      filters: {},
+    }),
+  ).resolves.toEqual({ outcome: "INVALID_CURSOR" });
+  await expect(
+    service.listStudentResultPage({
+      trustedContext,
+      requestedTenantId: tenantAId,
+      cursor: `${resultId}.3`,
+      filters: { sportName: ["Football"] },
+    }),
+  ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+  expect(listStudentResultPageForTenant).not.toHaveBeenCalled();
+
+  await expect(
+    service.listStudentResultPage({
+      trustedContext,
+      requestedTenantId: tenantAId,
+      cursor: `${resultId}.3`,
+      filters: { sportName: " Football " },
+    }),
+  ).resolves.toMatchObject({
+    outcome: "READY",
+    nextCursor: `${resultId}.3`,
+  });
+  expect(listStudentResultPageForTenant).toHaveBeenCalledWith(
+    tenantAId,
+    {
+      sportName: "Football",
+      competitionName: undefined,
+      teamName: undefined,
+      fixtureId: undefined,
+      limit: 50,
+    },
+    { resultId, version: 3 },
+  );
+}
+
+async function resultsStudentPagePersistenceProbe(): Promise<void> {
+  const expressions: unknown[] = [];
+  const limits: number[] = [];
+  const query = {
+    from: () => query,
+    innerJoin: () => query,
+    leftJoin: () => query,
+    where: (expression: unknown) => {
+      expressions.push(expression);
+      return query;
+    },
+    limit: async (limit: number) => {
+      limits.push(limit);
+      return [];
+    },
+  };
+  const transaction = { select: () => query };
+  const transactionConfigs: unknown[] = [];
+  const repository = new DrizzleResultRepository({
+    transaction: async (
+      callback: (transaction: CampusHubDatabase) => Promise<unknown>,
+      config: unknown,
+    ) => {
+      transactionConfigs.push(config);
+      return callback(transaction as never);
+    },
+  } as never);
+  const boundary = {
+    resultId: "00000000-0000-4000-8000-000000000084",
+    version: 7,
+  };
+
+  await expect(
+    repository.listStudentResultPageForTenant(
+      tenantAId,
+      {
+        sportName: "Football",
+        competitionName: "Campus League",
+        teamName: "Campus United",
+      },
+      boundary,
+    ),
+  ).resolves.toEqual({ ok: false, error: "INVALID_CURSOR" });
+  expect(limits).toEqual([1]);
+  expect(transactionConfigs).toEqual([
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  ]);
+
+  const compiled = new PgDialect().sqlToQuery(expressions[0] as never);
+  expect(compiled.sql).toContain('"results"."tenant_id" = $1');
+  expect(compiled.sql).toContain('"results"."lifecycle" =');
+  expect(compiled.sql).toContain('"sports"."name" =');
+  expect(compiled.sql).toContain('"competitions"."name" =');
+  expect(compiled.sql).toContain('"result_home_team"."name" =');
+  expect(compiled.sql).toContain('"result_away_team"."name" =');
+  expect(compiled.sql).toContain('"results"."id" =');
+  expect(compiled.sql).toContain('"results"."version" =');
+  expect(compiled.params).toEqual(
+    expect.arrayContaining([
+      tenantAId,
+      "published",
+      "Football",
+      "Campus League",
+      "Campus United",
+      boundary.resultId,
+      boundary.version,
+    ]),
+  );
 }
 
 async function eventsStudentRoutesProbe(): Promise<void> {
@@ -2558,8 +2890,14 @@ export const tenantIsolationProbeRegistry: Readonly<
   "fixtures.authorization": sportsAuthorizationProbe,
   "fixtures.management": fixturesManagementProbe,
   "fixtures.student-read": fixturesStudentReadProbe,
+  "fixtures.student-page.service": fixturesStudentPageServiceProbe,
+  "fixtures.student-page.persistence": fixturesStudentPagePersistenceProbe,
   "results.authorization": resultsAuthorizationProbe,
   "results.management": resultsManagementProbe,
+  "results.history-page.service": resultsHistoryPageServiceProbe,
+  "results.history-page.persistence": resultsHistoryPagePersistenceProbe,
+  "results.student-page.service": resultsStudentPageServiceProbe,
+  "results.student-page.persistence": resultsStudentPagePersistenceProbe,
   "results.student-read": resultsStudentReadProbe,
   "sports.persistence": () => {
     expectTenantOwnedTable(sports);

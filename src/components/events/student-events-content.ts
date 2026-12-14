@@ -2,6 +2,8 @@ import type { EventParticipationState } from "./event-participation-state";
 
 export type StudentEventsContent = Readonly<{
   campusHome: string;
+  postponedFrom: string;
+  organiser: string;
   status: Readonly<{
     postponed: string;
     cancelled: string;
@@ -22,8 +24,6 @@ export type StudentEventsContent = Readonly<{
     when: string;
     timeRangeSeparator: string;
     venue: string;
-    organiser: string;
-    originallyScheduled: string;
     timeZoneLabel: (timeZone: string) => string;
     about: string;
     backToEvents: string;
@@ -35,6 +35,8 @@ export type StudentEventsContent = Readonly<{
   eventsError: Readonly<{
     heading: string;
     message: string;
+    detailHeading: string;
+    detailMessage: string;
     tryAgain: string;
   }>;
   eventUnavailable: Readonly<{
@@ -47,13 +49,14 @@ export type StudentEventsContent = Readonly<{
     stateLabels: Readonly<Record<EventParticipationState, string>>;
     responseStatus: (stateLabel: string) => string;
     noResponseYet: string;
+    loading: string;
     unavailable: string;
     responsesClosed: string;
     savingStatus: string;
     savingButton: string;
     retryingStatus: string;
     retryingButton: string;
-    retrySameResponse: string;
+    retrySameResponse: (responseLabel: string) => string;
     withdrawResponse: string;
     reloadEvent: string;
     reloadTheEvent: string;
@@ -70,6 +73,8 @@ export type StudentEventsContent = Readonly<{
 
 export const studentEventsContent = {
   campusHome: "Campus Home",
+  postponedFrom: "Postponed from",
+  organiser: "Organiser",
   status: {
     postponed: "Postponed",
     cancelled: "Cancelled",
@@ -90,8 +95,6 @@ export const studentEventsContent = {
     when: "When",
     timeRangeSeparator: "to",
     venue: "Venue",
-    organiser: "Organiser",
-    originallyScheduled: "Originally scheduled",
     timeZoneLabel: (timeZone: string) => `Times shown in ${timeZone}.`,
     about: "About this event",
     backToEvents: "Back to Events",
@@ -103,6 +106,8 @@ export const studentEventsContent = {
   eventsError: {
     heading: "Events unavailable",
     message: "We couldn’t load events right now.",
+    detailHeading: "Event details unavailable",
+    detailMessage: "We couldn’t load this event right now.",
     tryAgain: "Try again",
   },
   eventUnavailable: {
@@ -119,13 +124,14 @@ export const studentEventsContent = {
     },
     responseStatus: (stateLabel: string) => `Your response: ${stateLabel}.`,
     noResponseYet: "No response yet.",
+    loading: "Checking your response…",
     unavailable: "Your response status is unavailable right now.",
     responsesClosed: "Responses are closed for this event.",
     savingStatus: "Saving your response…",
     savingButton: "Saving…",
     retryingStatus: "Retrying your response…",
     retryingButton: "Retrying…",
-    retrySameResponse: "Retry same response",
+    retrySameResponse: (responseLabel: string) => `Retry same response: ${responseLabel}`,
     withdrawResponse: "Withdraw response",
     reloadEvent: "Reload event",
     reloadTheEvent: "Reload the event",

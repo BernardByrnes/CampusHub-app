@@ -1,5 +1,9 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { PassThrough } from "node:stream";
+import { cloneElement, type ReactElement } from "react";
+import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { EventDetailParticipation } from "@/components/events/event-surfaces";
 
 const state = vi.hoisted(() => ({
   access: null as unknown,
@@ -12,9 +16,11 @@ const state = vi.hoisted(() => ({
   detailResult: null as unknown,
   listThrows: false,
   detailThrows: false,
+  detailErrorMessage: "private persistence details",
   ownParticipationCalls: [] as unknown[],
   ownParticipationResult: null as unknown,
   ownParticipationThrows: false,
+  ownParticipationDeferred: null as Promise<unknown> | null,
 }));
 
 vi.mock("next/server", () => ({
@@ -51,7 +57,7 @@ vi.mock("@/server/events/create-event-services", () => {
           getEventForRead: async (input: unknown) => {
             state.detailCalls.push(input);
             if (state.detailThrows) {
-              throw new Error("private persistence details");
+              throw new Error(state.detailErrorMessage);
             }
             return state.detailResult;
           },
@@ -68,6 +74,9 @@ vi.mock("@/server/events/create-event-rsvp-services", () => ({
         state.ownParticipationCalls.push(input);
         if (state.ownParticipationThrows) {
           throw new Error("private participation persistence details");
+        }
+        if (state.ownParticipationDeferred !== null) {
+          return state.ownParticipationDeferred;
         }
         return state.ownParticipationResult;
       },
@@ -136,6 +145,27 @@ function markup(output: unknown): string {
   return renderToStaticMarkup(output as never);
 }
 
+async function settledMarkup(output: unknown): Promise<string> {
+  const element = output as ReactElement<{
+    participation: EventDetailParticipation | Promise<EventDetailParticipation>;
+  }>;
+  return markup(cloneElement(element, {
+    participation: await element.props.participation,
+  }));
+}
+
+function expectCampusHomeLink(html: string): void {
+  const campusHomeLink = html.match(/<a\b[^>]*>Campus Home<\/a>/)?.[0];
+  expect(campusHomeLink).toBeDefined();
+  expect(campusHomeLink).toContain("href=\"/\"");
+  expect(campusHomeLink).toContain("min-h-11");
+  expect(campusHomeLink).toContain("min-w-11");
+  expect(campusHomeLink).toContain("focus-visible:outline-2");
+  expect(campusHomeLink).toContain("focus-visible:outline-offset-4");
+  expect(campusHomeLink).toContain("focus-visible:outline-slate-950");
+  expect(html.match(/<a\b/g)).toHaveLength(2);
+}
+
 function resetState(): void {
   state.access = { status: "DENIED" };
   state.contextRequests.length = 0;
@@ -147,9 +177,11 @@ function resetState(): void {
   state.detailResult = null;
   state.listThrows = false;
   state.detailThrows = false;
+  state.detailErrorMessage = "private persistence details";
   state.ownParticipationCalls.length = 0;
   state.ownParticipationResult = { ok: true, state: null, participationVersion: 0 };
   state.ownParticipationThrows = false;
+  state.ownParticipationDeferred = null;
 }
 
 describe("Student Event route trusted-context guards", () => {
@@ -191,13 +223,14 @@ describe("Student Event route trusted-context guards", () => {
       tenant: "PRIVATE_TENANT_HINT_CANARY",
       query: "PRIVATE_QUERY_HINT_CANARY",
     };
+    const eventPathHint = "PRIVATE_EVENT_PATH_CANARY";
     const { default: listRoute } = await import("./page");
     const { default: detailRoute } = await import("./[eventId]/page");
 
     const outputs = [
       await listRoute({ searchParams: Promise.resolve(requestHints) }),
       await detailRoute({
-        params: Promise.resolve({ eventId: "PRIVATE_EVENT_PATH_CANARY" }),
+        params: Promise.resolve({ eventId: eventPathHint }),
         searchParams: Promise.resolve(requestHints),
       }),
     ];
@@ -205,21 +238,31 @@ describe("Student Event route trusted-context guards", () => {
       expectState(output, componentName);
       const html = markup(output);
       if (status === "UNAVAILABLE") {
+        expect(html).toContain(">Events unavailable</h1>");
+        expect(html).toContain("We couldn’t load events right now.");
         expect(html).toContain('<a href=""');
         expect(html).toContain(">Try again</a>");
+        expectCampusHomeLink(html);
         expect(html).not.toContain("private persistence details");
         expect(html).not.toContain(requestHints.tenant);
         expect(html).not.toContain(requestHints.query);
-        expect(html).not.toContain("PRIVATE_EVENT_PATH_CANARY");
+        expect(html).not.toContain(eventPathHint);
       } else {
-        expect(html).not.toContain("Try again");
-        expect(html).not.toContain('href=""');
+        expect(html).toContain("We can’t show events for this request.");
+        const campusHomeLink = html.match(/<a\b[^>]*>Campus Home<\/a>/)?.[0];
+        expect(campusHomeLink).toBeDefined();
+        expect(campusHomeLink).toContain('href="/"');
+        expect(html.match(/<a\b/g)).toHaveLength(1);
+        expect(html).not.toContain(requestHints.tenant);
+        expect(html).not.toContain(requestHints.query);
+        expect(html).not.toContain(eventPathHint);
       }
     }
     expect(state.eventServicesModuleEvaluated).toBe(false);
     expect(state.eventServicesCreated).toBe(0);
     expect(state.listCalls).toEqual([]);
     expect(state.detailCalls).toEqual([]);
+    expect(state.ownParticipationCalls).toEqual([]);
   });
 
   it("uses only the resolved Tenant, Membership, and tenant facts for discovery", async () => {
@@ -290,8 +333,11 @@ describe("Student Event route trusted-context guards", () => {
     const output = await route({ searchParams: Promise.resolve(requestHints) });
     expectState(output, "EventsErrorState");
     const html = markup(output);
+    expect(html).toContain(">Events unavailable</h1>");
+    expect(html).toContain("We couldn’t load events right now.");
     expect(html).toContain('<a href=""');
     expect(html).toContain(">Try again</a>");
+    expectCampusHomeLink(html);
     expect(html).not.toContain("private persistence details");
     expect(html).not.toContain(requestHints.tenant);
     expect(html).not.toContain(requestHints.query);
@@ -319,25 +365,182 @@ describe("Student Event route trusted-context guards", () => {
       tenantFacts: readyAccess().request.tenantFacts,
       now: expect.any(Date),
     });
-    expect((output as { props: Record<string, unknown> }).props).toMatchObject({
+    const routeProps = (output as { props: Record<string, unknown> }).props;
+    expect(routeProps).toMatchObject({
       tenantSlug: "campus-a",
       tenantDisplayName: "Campus A",
       tenantTimezone: "Pacific/Kiritimati",
       event: eventProjection,
-      participation: {
-        status: "READY",
-        state: null,
-        participationVersion: 0,
-        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
-      },
     });
-    expect((output as { props: Record<string, unknown> }).props.now).toBe(
+    expect(routeProps.now).toBe(
       (state.detailCalls[0] as { now: Date }).now,
     );
+    expect(routeProps.participation).toBeInstanceOf(Promise);
+    expect(await routeProps.participation).toMatchObject({
+      status: "READY",
+      state: null,
+      participationVersion: 0,
+      idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
     expect(state.ownParticipationCalls).toEqual([{
       trustedContext: tenantContext,
       eventId,
     }]);
+  });
+
+  it("returns malformed Event IDs to the resolved Events page before persistence loads", async () => {
+    state.access = readyAccess();
+    const malformedEventId = "malformed-event-id-canary";
+    const { default: route } = await import("./[eventId]/page");
+    const output = await route({
+      params: Promise.resolve({ eventId: malformedEventId }),
+      searchParams: Promise.resolve({}),
+    });
+
+    expectState(output, "EventUnavailableState");
+    const html = markup(output);
+    expect(html).toContain(">Event unavailable</h1>");
+    expect(html).toContain("This event is not available.");
+    expect(html).toContain('href="/events?tenant=campus-a"');
+    expect(html).toContain(">Back to Events</a>");
+    expect(html).not.toContain(malformedEventId);
+    expect(html).not.toContain("Try again");
+    expect(html).not.toContain('href=""');
+    expect(state.contextRequests).toEqual([
+      { mode: "current", expectedTenantSlug: undefined },
+    ]);
+    expect(state.eventServicesModuleEvaluated).toBe(false);
+    expect(state.eventServicesCreated).toBe(0);
+    expect(state.listCalls).toEqual([]);
+    expect(state.detailCalls).toEqual([]);
+    expect(state.ownParticipationCalls).toEqual([]);
+  });
+
+  it("streams authorized Event details while the own-participation read is pending", async () => {
+    state.access = readyAccess();
+    const startsAt = new Date("2099-12-01T08:30:00.000Z");
+    state.detailResult = {
+      outcome: "FOUND",
+      event: {
+        ...eventProjection,
+        rsvpEnabled: true,
+        startsAt,
+      },
+    };
+    let resolveOwnParticipation: ((value: unknown) => void) | undefined;
+    let ownParticipationSettled = false;
+    const ownParticipationPending = new Promise<unknown>((resolve) => {
+      resolveOwnParticipation = resolve;
+    });
+    state.ownParticipationDeferred = ownParticipationPending;
+
+    const { default: route } = await import("./[eventId]/page");
+    const output = await route({
+      params: Promise.resolve({ eventId }),
+      searchParams: Promise.resolve({}),
+    });
+    const destination = new PassThrough();
+    destination.setEncoding("utf8");
+    let streamedMarkup = "";
+    destination.on("data", (chunk: string) => {
+      streamedMarkup += chunk;
+    });
+
+    function settleOwnParticipation(value: unknown): void {
+      if (ownParticipationSettled) return;
+      ownParticipationSettled = true;
+      resolveOwnParticipation?.(value);
+    }
+
+    function waitForMarkup(expected: string): Promise<void> {
+      if (streamedMarkup.includes(expected)) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const onData = () => {
+          if (!streamedMarkup.includes(expected)) return;
+          destination.off("data", onData);
+          destination.off("end", onEnd);
+          destination.off("error", onError);
+          resolve();
+        };
+        const onEnd = () => {
+          destination.off("data", onData);
+          destination.off("error", onError);
+          reject(new Error(`Stream ended before ${expected} arrived.`));
+        };
+        const onError = (error: Error) => {
+          destination.off("data", onData);
+          destination.off("end", onEnd);
+          reject(error);
+        };
+        destination.on("data", onData);
+        destination.once("end", onEnd);
+        destination.once("error", onError);
+      });
+    }
+
+    let renderer: ReturnType<typeof renderToPipeableStream> | undefined;
+    let rejectRenderFailure: (error: unknown) => void = () => {};
+    const renderFailure = new Promise<never>((_resolve, reject) => {
+      rejectRenderFailure = reject;
+    });
+    const shellMarkup = waitForMarkup("Checking your response…");
+    const shellReady = new Promise<void>((resolve, reject) => {
+      renderer = renderToPipeableStream(output as ReactElement, {
+        onShellReady: () => {
+          renderer?.pipe(destination);
+          resolve();
+        },
+        onShellError: reject,
+        onError: rejectRenderFailure,
+      });
+    });
+
+    try {
+      await Promise.race([Promise.all([shellReady, shellMarkup]), renderFailure]);
+
+      expect(streamedMarkup).toContain("Welcome gathering");
+      expect(streamedMarkup).toContain("Meet the campus community.");
+      const expectedSchedule = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Pacific/Kiritimati",
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZoneName: "short",
+      }).format(startsAt);
+      expect(streamedMarkup).toContain(expectedSchedule);
+      expect(streamedMarkup).toContain('href="/events?tenant=campus-a"');
+      expect(streamedMarkup).toContain("Checking your response…");
+      expect(streamedMarkup).not.toMatch(/<button\b/);
+
+      const responseMarkup = waitForMarkup("Your response: Interested.");
+      settleOwnParticipation({
+        ok: true,
+        state: "interested",
+        participationVersion: 5,
+      });
+      await Promise.race([responseMarkup, renderFailure]);
+
+      expect(streamedMarkup).toContain("Your response: Interested.");
+      expect(streamedMarkup).toContain(">Going</button>");
+      expect(streamedMarkup).toContain(">Withdraw response</button>");
+      expect(state.ownParticipationCalls).toEqual([{
+        trustedContext: tenantContext,
+        eventId,
+      }]);
+    } finally {
+      settleOwnParticipation({
+        ok: true,
+        state: "interested",
+        participationVersion: 5,
+      });
+      renderer?.abort();
+      if (!destination.destroyed && !destination.writableEnded) {
+        destination.end();
+      }
+    }
   });
 
   it("keeps missing, foreign, draft, and audience-ineligible detail denials identical", async () => {
@@ -376,11 +579,10 @@ describe("Student Event route trusted-context guards", () => {
     expect(state.ownParticipationCalls).toEqual([]);
   });
 
-  it("offers an actionable retry for detail service errors without disclosing storage details", async () => {
+  it("offers a scoped return to Events when the detail read fails after university resolution", async () => {
     state.access = readyAccess();
     state.detailThrows = true;
     const requestHints = {
-      tenant: "campus-a",
       query: "PRIVATE_DETAIL_QUERY_CANARY",
     };
     const { default: route } = await import("./[eventId]/page");
@@ -391,29 +593,156 @@ describe("Student Event route trusted-context guards", () => {
 
     expectState(output, "EventsErrorState");
     const html = markup(output);
-    expect(html).toContain('<a href=""');
-    expect(html).toContain(">Try again</a>");
+    expect(html).toContain(">Event details unavailable</h1>");
+    expect(html).toContain("We couldn’t load this event right now.");
+    const actions = Array.from(
+      html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g),
+      (match) => ({ destination: match[1], label: match[2] }),
+    );
+    expect(actions).toEqual([
+      { destination: "", label: "Try again" },
+      { destination: "/events?tenant=campus-a", label: "Back to Events" },
+      { destination: "/", label: "Campus Home" },
+    ]);
     expect(html).not.toContain("private persistence details");
-    expect(html).not.toContain(requestHints.tenant);
     expect(html).not.toContain(requestHints.query);
     expect(html).not.toContain(eventId);
+    expect(state.contextRequests).toEqual([
+      { mode: "current", expectedTenantSlug: undefined },
+    ]);
     expect(state.detailCalls).toHaveLength(1);
     expect(state.ownParticipationCalls).toEqual([]);
   });
 
-  it("shows no assumed empty response when the own-participation read fails", async () => {
-    state.access = readyAccess();
-    state.detailResult = { outcome: "FOUND", event: eventProjection };
-    state.ownParticipationThrows = true;
-    const { default: route } = await import("./[eventId]/page");
-    const output = await route({
-      params: Promise.resolve({ eventId }),
-      searchParams: Promise.resolve({}),
-    });
+  it.each(["throws", "returns PERSISTENCE_FAILED"] as const)(
+    "keeps the event readable and offers a scoped retry when the own-participation read %s",
+    async (failureMode) => {
+      state.access = readyAccess();
+      state.detailResult = {
+        outcome: "FOUND",
+        event: {
+          ...eventProjection,
+          rsvpEnabled: true,
+          startsAt: new Date("2099-12-01T08:30:00.000Z"),
+          endsAt: null,
+        },
+      };
+      if (failureMode === "throws") {
+        state.ownParticipationThrows = true;
+      } else {
+        state.ownParticipationResult = {
+          ok: false,
+          error: "PERSISTENCE_FAILED",
+        };
+      }
+      const { default: route } = await import("./[eventId]/page");
+      const output = await route({
+        params: Promise.resolve({ eventId }),
+        searchParams: Promise.resolve({}),
+      });
 
-    const html = markup(output);
-    expect(html).toContain("Your response status is unavailable right now.");
-    expect(html).not.toContain("No response yet.");
-    expect(html).not.toContain("value=\"going\"");
+      const html = await settledMarkup(output);
+      expect(html).toContain("Welcome gathering");
+      expect(html).toContain("Your response status is unavailable right now.");
+      expect(html).toContain(`href="/events/${eventId}?tenant=campus-a"`);
+      expect(html).toContain(">Reload event</a>");
+      expect(html).not.toContain("No response yet.");
+      expect(html).not.toContain('name="requestedState"');
+    },
+  );
+
+  it("uses each authorized Event title for metadata and reads in the resolved context", async () => {
+    state.access = readyAccess();
+    const detailRoute = await import("./[eventId]/page");
+    expect(detailRoute).not.toHaveProperty("metadata");
+    const events = [
+      {
+        id: "00000000-0000-4000-8000-000000000012",
+        title: "Careers fair",
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000013",
+        title: "Study skills workshop",
+      },
+    ];
+
+    for (const event of events) {
+      state.detailResult = {
+        outcome: "FOUND",
+        event: { ...eventProjection, id: event.id, title: event.title },
+      };
+      const metadata = await detailRoute.generateMetadata({
+        params: Promise.resolve({ eventId: event.id }),
+        searchParams: Promise.resolve({ tenant: "campus-b" }),
+      });
+
+      expect(metadata).toEqual({ title: `${event.title} | CampusHub` });
+      expect(state.detailCalls.at(-1)).toMatchObject({
+        tenantId: tenantAId,
+        eventId: event.id,
+        viewer: { kind: "membership", context: tenantContext },
+        tenantFacts: readyAccess().request.tenantFacts,
+        now: expect.any(Date),
+      });
+      expect(state.ownParticipationCalls).toEqual([]);
+    }
+
+    expect(state.contextRequests).toEqual([
+      { mode: "current", expectedTenantSlug: "campus-b" },
+      { mode: "current", expectedTenantSlug: "campus-b" },
+    ]);
+    expect(state.detailCalls).toHaveLength(2);
+    expect(state.ownParticipationCalls).toEqual([]);
   });
+
+  it.each([
+    ["AUTH_REQUIRED", eventId],
+    ["SELECTION_REQUIRED", eventId],
+    ["DENIED", eventId],
+    ["UNAVAILABLE", eventId],
+    ["READY", "malformed-event-id-canary"],
+  ] as const)(
+    "uses fixed fallback metadata for %s access or an invalid Event ID",
+    async (status, requestedEventId) => {
+      state.access = status === "READY" ? readyAccess() : { status };
+      const { generateMetadata } = await import("./[eventId]/page");
+      const metadata = await generateMetadata({
+        params: Promise.resolve({ eventId: requestedEventId }),
+        searchParams: Promise.resolve({ tenant: "PRIVATE_TENANT_HINT_CANARY" }),
+      });
+
+      expect(metadata).toEqual({ title: "Event details | CampusHub" });
+      expect(state.eventServicesModuleEvaluated).toBe(false);
+      expect(state.eventServicesCreated).toBe(0);
+      expect(state.listCalls).toEqual([]);
+      expect(state.detailCalls).toEqual([]);
+      expect(state.ownParticipationCalls).toEqual([]);
+    },
+  );
+
+  it.each(["NOT_FOUND", "THROWN_READ"] as const)(
+    "uses fixed fallback metadata for %s Event reads without exposing canaries",
+    async (failureMode) => {
+      state.access = readyAccess();
+      if (failureMode === "NOT_FOUND") {
+        state.detailResult = { outcome: "NOT_FOUND" };
+      } else {
+        state.detailThrows = true;
+        state.detailErrorMessage = "PRIVATE_EXCEPTION_CANARY";
+      }
+      const { generateMetadata } = await import("./[eventId]/page");
+      const metadata = await generateMetadata({
+        params: Promise.resolve({ eventId }),
+        searchParams: Promise.resolve({ query: "PRIVATE_QUERY_CANARY" }),
+      });
+
+      expect(metadata).toEqual({ title: "Event details | CampusHub" });
+      const metadataText = JSON.stringify(metadata);
+      expect(metadataText).not.toContain("PRIVATE_QUERY_CANARY");
+      expect(metadataText).not.toContain("PRIVATE_EXCEPTION_CANARY");
+      expect(state.eventServicesCreated).toBe(1);
+      expect(state.detailCalls).toHaveLength(1);
+      expect(state.ownParticipationCalls).toEqual([]);
+    },
+  );
 });

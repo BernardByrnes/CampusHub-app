@@ -103,4 +103,97 @@ describe("ListFixturesService", () => {
       }),
     ).resolves.toEqual({ outcome: "DENIED", code: "TENANT_UNAVAILABLE" });
   });
+
+  it.each(["bad-cursor", ["00000000-0000-4000-8000-000000000010.2", "duplicate"]])(
+    "rejects malformed and duplicate Student cursors before repository access",
+    async (cursor) => {
+      const listStudentFixturePageForTenant = vi.fn();
+      const service = new ListFixturesService({
+        fixtures: {
+          listFixturesForTenant: vi.fn(async () => []),
+          listStudentFixturePageForTenant,
+        },
+      });
+
+      await expect(
+        service.listStudentFixturePage({
+          trustedContext: context,
+          requestedTenantId: tenantId,
+          cursor,
+          filters: { sportName: "Football" },
+        }),
+      ).resolves.toEqual({ outcome: "INVALID_CURSOR" });
+      expect(listStudentFixturePageForTenant).not.toHaveBeenCalled();
+    },
+  );
+
+  it("passes validated filters and the versioned boundary to the Student page repository", async () => {
+    const listStudentFixturePageForTenant = vi.fn(async () => ({
+      ok: true as const,
+      items: [],
+      nextBoundary: {
+        fixtureId: "00000000-0000-4000-8000-000000000010",
+        version: 7,
+      },
+    }));
+    const service = new ListFixturesService({
+      fixtures: {
+        listFixturesForTenant: vi.fn(async () => []),
+        listStudentFixturePageForTenant,
+      },
+    });
+
+    await expect(
+      service.listStudentFixturePage({
+        trustedContext: context,
+        requestedTenantId: tenantId,
+        cursor: "00000000-0000-4000-8000-000000000009.3",
+        filters: {
+          sportName: " Football ",
+          competitionName: "Campus League",
+          teamName: "North Campus",
+          state: "scheduled",
+        },
+      }),
+    ).resolves.toMatchObject({
+      outcome: "READY",
+      nextCursor: "00000000-0000-4000-8000-000000000010.7",
+    });
+    expect(listStudentFixturePageForTenant).toHaveBeenCalledWith(
+      tenantId,
+      {
+        sportName: "Football",
+        competitionName: "Campus League",
+        teamName: "North Campus",
+        state: "scheduled",
+        limit: 50,
+        order: "upcoming",
+      },
+      {
+        fixtureId: "00000000-0000-4000-8000-000000000009",
+        version: 3,
+      },
+    );
+  });
+
+  it("maps a missing filtered boundary to the same generic cursor recovery outcome", async () => {
+    const service = new ListFixturesService({
+      fixtures: {
+        listFixturesForTenant: vi.fn(async () => []),
+        listStudentFixturePageForTenant: vi.fn(async () => ({
+          ok: false as const,
+          error: "INVALID_CURSOR" as const,
+        })),
+      },
+    });
+
+    await expect(
+      service.listStudentFixturePage({
+        trustedContext: context,
+        requestedTenantId: tenantId,
+        cursor: "00000000-0000-4000-8000-000000000009.3",
+        filters: { sportName: "Football" },
+      }),
+    ).resolves.toEqual({ outcome: "INVALID_CURSOR" });
+  });
 });

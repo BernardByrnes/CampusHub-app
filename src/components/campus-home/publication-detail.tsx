@@ -1,39 +1,50 @@
 import Link from "next/link";
 
 import type { CampusHomePublicationDetail } from "@/application/content/campus-home";
+import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
 import { signOutAction } from "@/server/auth/actions";
 
-import { campusHomeContent } from "./campus-home-content";
+import {
+  campusHomeContent,
+  formatPublicationTimeLabel,
+} from "./campus-home-content";
 
 export function PublicationDetail({
   tenantSlug,
   tenantDisplayName,
+  tenantTimezone,
   publication,
+  returnCursor,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
+  tenantTimezone: string;
   publication: CampusHomePublicationDetail;
+  returnCursor?: string;
 }>) {
+  const returnHref =
+    "/?tenant=" +
+    encodeURIComponent(tenantSlug) +
+    (returnCursor ? "&cursor=" + encodeURIComponent(returnCursor) : "");
+  const paragraphs = publication.body
+    .split(/\r?\n(?:[ \t]*\r?\n)+/)
+    .filter((paragraph) => paragraph.trim().length > 0);
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <article className="mx-auto w-full max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Link
             className="inline-flex min-h-11 items-center rounded-full border border-slate-500 px-4 py-2 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
-            href={"/?tenant=" + encodeURIComponent(tenantSlug)}
+            href={returnHref}
           >
             {campusHomeContent.publicationDetail.backToCampusHome}
           </Link>
           <form action={signOutAction}>
-            <button
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-slate-500 bg-white px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
-              type="submit"
-            >
-              {campusHomeContent.signOut}
-            </button>
+            <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />
           </form>
         </div>
-        <p className="mt-8 text-sm font-medium text-slate-600">
+        <p className="mt-8 text-sm font-medium text-slate-600 wrap-anywhere">
           {campusHomeContent.publicationDetail.universityLabel(tenantDisplayName)}
         </p>
         <p className="mt-5 text-sm font-semibold uppercase tracking-[0.16em] text-slate-600">
@@ -46,14 +57,20 @@ export function PublicationDetail({
           {publication.title}
         </h1>
         <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
-          <span>{publication.authorOfficeLabel}</span>
+          <span className="wrap-anywhere">{publication.authorOfficeLabel}</span>
           <span aria-hidden="true">·</span>
           <time dateTime={publication.publishedAt.toISOString()}>
-            {publication.publishedAtLabel}
+            {formatPublicationTimeLabel(
+              publication.publishedAtLabel,
+              publication.publishedAt,
+              tenantTimezone,
+            )}
           </time>
         </div>
-        <div className="mt-8 whitespace-pre-wrap text-base leading-8 text-slate-800 wrap-anywhere">
-          {publication.body}
+        <div className="mt-8 whitespace-pre-wrap text-base leading-8 text-slate-800 wrap-anywhere space-y-8">
+          {paragraphs.map((paragraph, index) => (
+            <p key={index}>{paragraph}</p>
+          ))}
         </div>
       </article>
     </main>

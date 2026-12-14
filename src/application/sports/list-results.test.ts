@@ -177,6 +177,142 @@ describe("ListResultsService", () => {
     },
   );
 
+  it("reads a fixed 50-result page and encodes its displayed boundary", async () => {
+    const listStudentResultPageForTenant = vi.fn(async () => ({
+      ok: true as const,
+      items: [item],
+      nextBoundary: { resultId: item.result.id, version: item.result.version },
+    }));
+    const service = new ListResultsService({
+      results: {
+        listPublishedResultsForTenant: vi.fn(async () => [item]),
+        listResultRevisionsForTenant: vi.fn(async () => ({
+          ok: true as const,
+          items: [item.revision],
+        })),
+        listStudentResultPageForTenant,
+      },
+    });
+
+    await expect(
+      service.listStudentResultPage({
+        trustedContext: context,
+        requestedTenantId: tenantId,
+        filters: {
+          sportName: " Football ",
+          competitionName: " Campus League ",
+          teamName: " Home ",
+          limit: 2,
+        },
+      }),
+    ).resolves.toMatchObject({
+      outcome: "READY",
+      items: [{ resultId: item.result.id, homeScore: 0, awayScore: 0 }],
+      nextCursor: `${item.result.id}.${item.result.version}`,
+    });
+    expect(listStudentResultPageForTenant).toHaveBeenCalledWith(
+      tenantId,
+      {
+        sportName: "Football",
+        competitionName: "Campus League",
+        teamName: "Home",
+        fixtureId: undefined,
+        limit: 50,
+      },
+      undefined,
+    );
+  });
+
+  it.each([
+    "",
+    "not-a-result.1",
+    `${item.result.id}.`,
+    `${item.result.id}.0`,
+    `${item.result.id}.01`,
+    `${item.result.id}.2147483648`,
+    `${item.result.id}.1.extra`,
+    [item.result.id, "1"],
+    1,
+    null,
+  ])("rejects malformed Student Results cursor %p before repository access", async (cursor) => {
+    const listStudentResultPageForTenant = vi.fn();
+    const service = new ListResultsService({
+      results: {
+        listPublishedResultsForTenant: vi.fn(async () => [item]),
+        listResultRevisionsForTenant: vi.fn(async () => ({
+          ok: true as const,
+          items: [item.revision],
+        })),
+        listStudentResultPageForTenant,
+      },
+    });
+
+    await expect(
+      service.listStudentResultPage({
+        trustedContext: context,
+        requestedTenantId: tenantId,
+        cursor,
+      }),
+    ).resolves.toEqual({ outcome: "INVALID_CURSOR" });
+    expect(listStudentResultPageForTenant).not.toHaveBeenCalled();
+  });
+
+  it("validates trusted Tenant and filters before parsing or reading a cursor", async () => {
+    const listStudentResultPageForTenant = vi.fn();
+    const service = new ListResultsService({
+      results: {
+        listPublishedResultsForTenant: vi.fn(async () => [item]),
+        listResultRevisionsForTenant: vi.fn(async () => ({
+          ok: true as const,
+          items: [item.revision],
+        })),
+        listStudentResultPageForTenant,
+      },
+    });
+
+    await expect(
+      service.listStudentResultPage({
+        trustedContext: context,
+        requestedTenantId: "00000000-0000-4000-8000-000000000099",
+        cursor: "malformed",
+      }),
+    ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    await expect(
+      service.listStudentResultPage({
+        trustedContext: context,
+        requestedTenantId: tenantId,
+        filters: { teamName: ["Home"] },
+        cursor: "malformed",
+      }),
+    ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    expect(listStudentResultPageForTenant).not.toHaveBeenCalled();
+  });
+
+  it("maps stale repository boundaries to the generic recovery outcome", async () => {
+    const listStudentResultPageForTenant = vi.fn(async () => ({
+      ok: false as const,
+      error: "INVALID_CURSOR" as const,
+    }));
+    const service = new ListResultsService({
+      results: {
+        listPublishedResultsForTenant: vi.fn(async () => [item]),
+        listResultRevisionsForTenant: vi.fn(async () => ({
+          ok: true as const,
+          items: [item.revision],
+        })),
+        listStudentResultPageForTenant,
+      },
+    });
+
+    await expect(
+      service.listStudentResultPage({
+        trustedContext: context,
+        requestedTenantId: tenantId,
+        cursor: `${item.result.id}.${item.result.version}`,
+      }),
+    ).resolves.toEqual({ outcome: "INVALID_CURSOR" });
+  });
+
   it("maps an unpublished or missing history to NOT_FOUND", async () => {
     const service = new ListResultsService({
       results: {

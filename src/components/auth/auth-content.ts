@@ -1,4 +1,5 @@
 export type AuthContent = Readonly<{
+  signOutPendingLabel: string;
   signIn: Readonly<{
     heading: string;
     instruction: string;
@@ -9,19 +10,27 @@ export type AuthContent = Readonly<{
     submitLabel: string;
     pendingLabel: string;
     errorMessage: string;
+    rateLimitMessage: string;
+    rateLimitWaitMessage: (seconds: number) => string;
+    retryMessage: string;
   }>;
   universitySelection: Readonly<{
     heading: string;
     instruction: string;
+    slugFormatInstruction: string;
     universitySlugLabel: string;
     submitLabel: string;
     pendingLabel: string;
+    signOutLabel: string;
     errorMessage: string;
+    retryMessage: string;
+    retryLabel: string;
   }>;
 }>;
 
 /** Fixed English copy for the current Auth entry flow. */
 export const authContent = {
+  signOutPendingLabel: "Signing out…",
   signIn: {
     heading: "Sign in",
     instruction: "Use the account provided for this CampusHub environment.",
@@ -33,13 +42,22 @@ export const authContent = {
     submitLabel: "Sign in",
     pendingLabel: "Signing in…",
     errorMessage: "We couldn’t sign you in. Check your details and try again.",
+    rateLimitMessage: "Too many sign-in attempts. Wait a minute and try again.",
+    rateLimitWaitMessage: (seconds: number) =>
+      `Too many sign-in attempts. Wait ${seconds} ${seconds === 1 ? "second" : "seconds"} and try again.`,
+    retryMessage: "Sign-in is temporarily unavailable. Please try again in a moment.",
   },
   universitySelection: {
     heading: "Select your university",
     instruction: "Enter the university slug provided for your account.",
+    slugFormatInstruction:
+      "Use up to 80 characters. Use lowercase letters and digits, with single hyphens between groups.",
     universitySlugLabel: "University slug",
     submitLabel: "Continue",
     pendingLabel: "Checking access…",
+    signOutLabel: "Sign out",
     errorMessage: "We couldn’t verify that university. Check the slug and try again.",
+    retryMessage: "University selection is temporarily unavailable. Please try again in a moment.",
+    retryLabel: "Try again",
   },
 } as const satisfies AuthContent;

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 
@@ -8,11 +9,14 @@ import type {
 } from "@/application/content/campus-home";
 
 import { CampusHomeErrorState } from "@/components/campus-home/home-states";
+import { campusHomeContent } from "@/components/campus-home/campus-home-content";
 import { PublicationDetail } from "@/components/campus-home/publication-detail";
+import { decodePublicationCursor } from "@/domain/content/publication-collection";
+import { isUuid } from "@/domain/identifiers/uuid";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 
-export const metadata: Metadata = {
-  title: "Publication details | CampusHub",
+const publicationDetailsMetadata: Metadata = {
+  title: campusHomeContent.publicationDetail.browserTitle,
 };
 
 type PublicationDetailPageProps = Readonly<{
@@ -20,22 +24,64 @@ type PublicationDetailPageProps = Readonly<{
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }>;
 
-async function loadPublicationDetail(
-  trustedRequest: CampusHomeRequest,
-  publicationId: string,
-): Promise<CampusHomeDetailResult | null> {
-  try {
-    const { createCampusHomeService } = await import(
-      "@/server/home/create-campus-home-service"
-    );
-    return await createCampusHomeService().getDetail({
-      ...trustedRequest,
-      publicationId,
-      now: new Date(),
-    });
-  } catch {
-    return null;
+function normalizeTenantHint(
+  tenantHint: string | string[] | undefined,
+): string | undefined {
+  return tenantHint === undefined
+    ? undefined
+    : typeof tenantHint === "string"
+      ? tenantHint
+      : "";
+}
+
+const resolvePublicationContext = cache(
+  (expectedTenantSlug: string | undefined) =>
+    resolveStudentHomeContext({ mode: "current", expectedTenantSlug }),
+);
+
+const loadPublicationDetail = cache(
+  async (
+    trustedRequest: CampusHomeRequest,
+    publicationId: string,
+  ): Promise<CampusHomeDetailResult | null> => {
+    try {
+      const { createCampusHomeService } = await import(
+        "@/server/home/create-campus-home-service"
+      );
+      return await createCampusHomeService().getDetail({
+        ...trustedRequest,
+        publicationId,
+        now: new Date(),
+      });
+    } catch {
+      return null;
+    }
+  },
+);
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: PublicationDetailPageProps): Promise<Metadata> {
+  await connection();
+
+  const query = await searchParams;
+  const access = await resolvePublicationContext(
+    normalizeTenantHint(query?.tenant),
+  );
+  if (access.status !== "READY") {
+    return publicationDetailsMetadata;
   }
+
+  const { publicationId } = await params;
+  if (!isUuid(publicationId)) {
+    return publicationDetailsMetadata;
+  }
+
+  const result = await loadPublicationDetail(access.request, publicationId);
+  return result?.outcome === "FOUND"
+    ? { title: `${result.publication.title} | CampusHub` }
+    : publicationDetailsMetadata;
 }
 
 export default async function PublicationDetailPage({
@@ -45,16 +91,9 @@ export default async function PublicationDetailPage({
   await connection();
 
   const query = await searchParams;
-  const tenantHint = query?.tenant;
-  const access = await resolveStudentHomeContext({
-    mode: "current",
-    expectedTenantSlug:
-      tenantHint === undefined
-        ? undefined
-        : typeof tenantHint === "string"
-          ? tenantHint
-          : "",
-  });
+  const access = await resolvePublicationContext(
+    normalizeTenantHint(query?.tenant),
+  );
 
   if (access.status === "AUTH_REQUIRED") {
     redirect("/sign-in");
@@ -70,9 +109,30 @@ export default async function PublicationDetailPage({
   }
 
   const { publicationId } = await params;
+  if (!isUuid(publicationId)) {
+    notFound();
+  }
+
+  const fromCursor = query?.fromCursor;
+  const returnCursor =
+    typeof fromCursor === "string" && decodePublicationCursor(fromCursor) !== null
+      ? fromCursor
+      : undefined;
+
   const result = await loadPublicationDetail(access.request, publicationId);
   if (result === null) {
-    return <CampusHomeErrorState surface="publication" />;
+    const publicationReturnHref =
+      `/?tenant=${encodeURIComponent(access.tenantSlug)}` +
+      (returnCursor === undefined
+        ? ""
+        : `&cursor=${encodeURIComponent(returnCursor)}`);
+
+    return (
+      <CampusHomeErrorState
+        surface="publication"
+        publicationReturnHref={publicationReturnHref}
+      />
+    );
   }
   if (result.outcome !== "FOUND") {
     notFound();
@@ -82,7 +142,9 @@ export default async function PublicationDetailPage({
     <PublicationDetail
       tenantSlug={access.tenantSlug}
       tenantDisplayName={access.request.tenantDisplayName}
+      tenantTimezone={access.request.tenantTimezone}
       publication={result.publication}
+      returnCursor={returnCursor}
     />
   );
 }

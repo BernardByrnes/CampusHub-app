@@ -124,7 +124,7 @@ describe("AUTH-01 server actions", () => {
     },
   );
 
-  it("uses the same generic selection copy for missing, malformed, and unavailable choices", async () => {
+  it("uses the generic selection copy for missing and malformed choices", async () => {
     const missing = new FormData();
     const malformed = new FormData();
     malformed.set("tenantSlug", "Campus A");
@@ -135,14 +135,18 @@ describe("AUTH-01 server actions", () => {
     await expect(selectUniversityAction(null, malformed)).resolves.toBe(
       "We couldn’t verify that university. Check the slug and try again.",
     );
+    expect(state.events).toEqual([]);
+  });
 
+  it("asks students to retry when university selection is unavailable without setting a cookie or redirecting", async () => {
     const unavailable = new FormData();
     unavailable.set("tenantSlug", "campus-b");
     state.selectionResult = { status: "UNAVAILABLE" };
     await expect(selectUniversityAction(null, unavailable)).resolves.toBe(
-      "We couldn’t verify that university. Check the slug and try again.",
+      "University selection is temporarily unavailable. Please try again in a moment.",
     );
     expect(state.events).toEqual([]);
+    expect(state.tenantCookieWrites).toEqual([]);
   });
 
   it("sets the selected Tenant cookie only after the context resolver grants access", async () => {
@@ -150,8 +154,8 @@ describe("AUTH-01 server actions", () => {
     denied.set("tenantSlug", "campus-b");
     state.selectionResult = { status: "DENIED" };
 
-    await expect(selectUniversityAction(null, denied)).resolves.toContain(
-      "couldn’t verify",
+    await expect(selectUniversityAction(null, denied)).resolves.toBe(
+      "We couldn’t verify that university. Check the slug and try again.",
     );
     expect(state.events).toEqual([]);
 

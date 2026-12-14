@@ -1135,4 +1135,139 @@ describe("real PostgreSQL Tenant-owned Sports Result structure", () => {
     await expect(getDatabase().select().from(resultRevisions).where(eq(resultRevisions.resultId, created.result.id))).resolves.toHaveLength(0);
     await expect(getDatabase().select().from(auditEvents).where(eq(auditEvents.resourceId, created.result.id))).resolves.toHaveLength(0);
   });
+
+  it("pages published Results in native PostgreSQL timestamp and ID order", async () => {
+    const graph = await createFixtureGraph("completed");
+    const repository = new DrizzleResultRepository(getDatabase() as never);
+    const addedFixtures = await getDatabase()
+      .insert(fixtures)
+      .values(
+        Array.from({ length: 50 }, () => ({
+          tenantId: graph.tenantId,
+          competitionId: graph.competitionId,
+          homeTeamId: graph.homeTeamId,
+          awayTeamId: graph.awayTeamId,
+          campusId: graph.campusId,
+          startsAt: new Date("2026-10-02T12:00:00.000Z"),
+          venue: "Result pagination pitch",
+          state: "completed" as const,
+        })),
+      )
+      .returning({ id: fixtures.id });
+    expect(addedFixtures).toHaveLength(50);
+    const fixtureIds = [graph.fixtureId, ...addedFixtures.map(({ id }) => id)];
+
+    const resultIdPrefix = randomUUID().slice(0, -2);
+    const seededResults = Array.from({ length: 51 }, (_, index) => ({
+      id: `${resultIdPrefix}${(index >= 49 ? 51 - (index - 49) : index + 1).toString(16).padStart(2, "0")}`,
+      fixtureId: fixtureIds[index]!,
+      updatedAt:
+        index >= 49
+          ? "2026-11-24T12:00:00.000100Z"
+          : "2026-11-24T12:00:00.000900Z",
+    }));
+    const expectedIds = [...seededResults]
+      .sort((left, right) => {
+        if (left.updatedAt !== right.updatedAt) {
+          return left.updatedAt > right.updatedAt ? -1 : 1;
+        }
+        if (left.id === right.id) return 0;
+        return left.id > right.id ? -1 : 1;
+      })
+      .map(({ id }) => id);
+    expect(expectedIds).toHaveLength(51);
+
+    await getDatabase().transaction(async (transaction) => {
+      const draftRows = [...seededResults].reverse().map(({ id, fixtureId }) =>
+        sql`(
+          ${id}::uuid,
+          ${graph.tenantId}::uuid,
+          ${fixtureId}::uuid,
+          'draft'::"public"."result_lifecycle",
+          2,
+          1,
+          1
+        )`,
+      );
+      await transaction.execute(sql`
+        INSERT INTO "public"."results" (
+          "id", "tenant_id", "fixture_id", "lifecycle", "draft_home_score",
+          "draft_away_score", "version"
+        ) VALUES ${sql.join(draftRows, sql`,`)}
+      `);
+
+      const revisionRows = [...seededResults].reverse().map(({ id }) =>
+        sql`(
+          ${graph.tenantId}::uuid,
+          ${id}::uuid,
+          1,
+          2,
+          1,
+          ${graph.membershipId}::uuid,
+          NULL
+        )`,
+      );
+      await transaction.execute(sql`
+        INSERT INTO "public"."result_revisions" (
+          "tenant_id", "result_id", "revision_number", "home_score", "away_score",
+          "actor_membership_id", "correction_reason"
+        ) VALUES ${sql.join(revisionRows, sql`,`)}
+      `);
+
+      const publicationRows = seededResults.map(({ id, updatedAt }) =>
+        sql`(${id}::uuid, ${updatedAt}::timestamptz)`,
+      );
+      await transaction.execute(sql`
+        UPDATE "public"."results" AS target
+        SET "lifecycle" = 'published'::"public"."result_lifecycle",
+            "draft_home_score" = NULL,
+            "draft_away_score" = NULL,
+            "current_revision_number" = 1,
+            "version" = 2,
+            "updated_at" = publication."updated_at"
+        FROM (
+          VALUES ${sql.join(publicationRows, sql`,`)}
+        ) AS publication ("id", "updated_at")
+        WHERE target."tenant_id" = ${graph.tenantId}::uuid
+          AND target."id" = publication."id"
+      `);
+    });
+
+    const options = {};
+    const firstPage = await repository.listStudentResultPageForTenant(
+      graph.tenantId,
+      options,
+    );
+    expect(firstPage.ok).toBe(true);
+    if (!firstPage.ok) return;
+    expect(firstPage.items.map(({ result }) => result.id)).toEqual(
+      expectedIds.slice(0, 50),
+    );
+    const boundary = firstPage.nextBoundary;
+    expect(boundary).toEqual({ resultId: expectedIds[49], version: 2 });
+    if (boundary === undefined) return;
+
+    const secondPage = await repository.listStudentResultPageForTenant(
+      graph.tenantId,
+      options,
+      boundary,
+    );
+    expect(secondPage.ok).toBe(true);
+    if (!secondPage.ok) return;
+    expect(secondPage.items.map(({ result }) => result.id)).toEqual(
+      expectedIds.slice(50),
+    );
+    expect(secondPage.nextBoundary).toBeUndefined();
+    expect([
+      ...firstPage.items.map(({ result }) => result.id),
+      ...secondPage.items.map(({ result }) => result.id),
+    ]).toEqual(expectedIds);
+
+    await expect(
+      repository.listStudentResultPageForTenant(graph.tenantId, options, {
+        resultId: boundary.resultId,
+        version: 1,
+      }),
+    ).resolves.toEqual({ ok: false, error: "INVALID_CURSOR" });
+  });
 });

@@ -4,8 +4,11 @@ import {
   Component,
   useActionState,
   useCallback,
+  useEffect,
+  useRef,
   useState,
   type FormEvent,
+  type RefObject,
   type ReactNode,
 } from "react";
 
@@ -36,24 +39,23 @@ function stateLabel(state: EventParticipationState): string {
   return participationContent.stateLabels.withdrawn;
 }
 
+function responseActionLabel(state: EventParticipationState): string {
+  return state === "withdrawn" ? participationContent.withdrawResponse : stateLabel(state);
+}
+
 function eventHref(eventId: string, tenantSlug: string): string {
   return `/events/${encodeURIComponent(eventId)}?tenant=${encodeURIComponent(tenantSlug)}`;
 }
 
 export function EventParticipationActionMessage({
   state,
-  pending,
   eventId,
   tenantSlug,
 }: Readonly<{
   state: EventParticipationActionState;
-  pending: boolean;
   eventId: string;
   tenantSlug: string;
 }>) {
-  if (pending) {
-    return <p aria-live="polite" className="text-sm text-slate-700">{participationContent.savingStatus}</p>;
-  }
   if (state.status === "retry") {
     return <p aria-live="polite" className="text-sm text-amber-900" role="status">{state.message}</p>;
   }
@@ -158,10 +160,14 @@ function EventParticipationRecovery({
   eventId,
   tenantSlug,
   attempt,
+  focusedSubmitterRef,
+  canRespond,
 }: Readonly<{
   eventId: string;
   tenantSlug: string;
   attempt: EventParticipationAttempt | null;
+  focusedSubmitterRef: RefObject<HTMLElement | null>;
+  canRespond: boolean;
 }>) {
   const recoverAction = useCallback(async (
     previousState: EventParticipationActionState,
@@ -178,6 +184,22 @@ function EventParticipationRecovery({
     recoverAction,
     INITIAL_EVENT_PARTICIPATION_ACTION_STATE,
   );
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const submitter = focusedSubmitterRef.current;
+    focusedSubmitterRef.current = null;
+    const retryButton = retryButtonRef.current;
+    if (
+      submitter &&
+      attempt?.eventId === eventId &&
+      retryButton?.isConnected &&
+      !retryButton.disabled &&
+      retryButton.ownerDocument.activeElement === retryButton.ownerDocument.body
+    ) {
+      retryButton.focus();
+    }
+  }, [attempt, eventId, focusedSubmitterRef]);
 
   if (attempt === null) {
     return (
@@ -201,6 +223,11 @@ function EventParticipationRecovery({
   return (
     <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">
       <h2 className="text-lg font-semibold" id="event-response-title">{participationContent.heading}</h2>
+      {!canRespond && confirmed === null ? (
+        <p className="mt-3 text-sm text-slate-600">
+          {participationContent.responsesClosed}
+        </p>
+      ) : null}
       {confirmed ? (
         <p aria-live="polite" className="mt-3 text-sm text-slate-700" role="status">
           {participationContent.responseStatus(stateLabel(confirmed.state))}{" "}
@@ -215,10 +242,27 @@ function EventParticipationRecovery({
             {participationContent.reloadTheEvent}
           </a>
         </p>
+      ) : !canRespond ? (
+        <div className="mt-3">
+          <EventParticipationActionMessage
+            state={{
+              status: "refresh",
+              eventId,
+              message: participationContent.retry.currentStatusUnavailable,
+            }}
+            eventId={eventId}
+            tenantSlug={tenantSlug}
+          />
+        </div>
       ) : (
         <div className="mt-3 grid justify-items-start gap-3">
-          <p aria-live="polite" className="text-sm text-amber-900" role="alert">
-            {pending ? participationContent.retryingStatus : retry?.message ?? participationContent.retry.transportOutcomeUnknown}
+          {!pending ? (
+            <p aria-live="polite" className="text-sm text-amber-900" role="alert">
+              {retry?.message ?? participationContent.retry.transportOutcomeUnknown}
+            </p>
+          ) : null}
+          <p role="status" className={pending ? "text-sm text-slate-700" : "sr-only"}>
+            {pending ? participationContent.retryingStatus : null}
           </p>
           <form action={action}>
             <input name="eventId" type="hidden" value={retryAttempt.eventId} />
@@ -228,10 +272,13 @@ function EventParticipationRecovery({
               className={buttonClass}
               disabled={pending}
               name="requestedState"
+              ref={retryButtonRef}
               type="submit"
               value={retryAttempt.requestedState}
             >
-              {pending ? participationContent.retryingButton : participationContent.retrySameResponse}
+              {pending
+                ? participationContent.retryingButton
+                : participationContent.retrySameResponse(responseActionLabel(retryAttempt.requestedState))}
             </button>
           </form>
         </div>
@@ -246,25 +293,66 @@ function EventParticipationControlsContent({
   participation,
   canRespond,
   onSubmission,
+  focusedSubmitterRef,
 }: Readonly<{
   eventId: string;
   tenantSlug: string;
   participation: InitialParticipation;
   canRespond: boolean;
   onSubmission: (attempt: EventParticipationAttempt | null) => void;
+  focusedSubmitterRef: RefObject<HTMLElement | null>;
 }>) {
   const [actionState, action, pending] = useActionState(
     changeStudentEventParticipationAction,
     INITIAL_EVENT_PARTICIPATION_ACTION_STATE,
   );
+  const responseStatusRef = useRef<HTMLParagraphElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (pending || actionState.status === "idle") return;
+
+    const submitter = focusedSubmitterRef.current;
+    focusedSubmitterRef.current = null;
+    const status = responseStatusRef.current;
+    if (
+      actionState.status === "confirmed" &&
+      submitter &&
+      !submitter.isConnected &&
+      status &&
+      status.ownerDocument.activeElement === status.ownerDocument.body
+    ) {
+      status.focus();
+    }
+
+    const retryButton = retryButtonRef.current;
+    if (
+      actionState.status === "retry" &&
+      submitter &&
+      retryButton?.isConnected &&
+      !retryButton.disabled &&
+      retryButton.ownerDocument.activeElement === retryButton.ownerDocument.body
+    ) {
+      retryButton.focus();
+    }
+  }, [actionState, pending, focusedSubmitterRef]);
+
+  const closedMessage = !canRespond ? <p className="mt-3 text-sm text-slate-600">{participationContent.responsesClosed}</p> : null;
 
   if (participation.status === "UNAVAILABLE") {
     return (
       <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">
         <h2 className="text-lg font-semibold" id="event-response-title">{participationContent.heading}</h2>
         <p className="mt-3 text-sm text-slate-700" role="status">
-          {participationContent.unavailable}
+          {participationContent.unavailable}{" "}
+          <a
+            className={`${focusClass} inline-flex min-h-11 min-w-11 items-center font-semibold underline underline-offset-4`}
+            href={eventHref(eventId, tenantSlug)}
+          >
+            {participationContent.reloadEvent}
+          </a>
         </p>
+        {closedMessage}
       </section>
     );
   }
@@ -276,6 +364,15 @@ function EventParticipationControlsContent({
   const retry = actionState.status === "retry" ? actionState : null;
   const refresh = actionState.status === "refresh" ? actionState : null;
   const canShowActions = canRespond && refresh === null;
+  const showRetry = canShowActions && retry !== null;
+  const actionMessageState: EventParticipationActionState =
+    retry !== null && !canRespond
+      ? {
+          status: "refresh",
+          eventId,
+          message: participationContent.retry.currentStatusUnavailable,
+        }
+      : actionState;
 
   function responseForm(requestedState: EventParticipationState, retrying = false) {
     const eventVersion = retry?.expectedParticipationVersion ?? version;
@@ -283,6 +380,10 @@ function EventParticipationControlsContent({
     const desiredState = retry?.requestedState ?? requestedState;
     function captureSubmission(event: FormEvent<HTMLFormElement>) {
       const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      focusedSubmitterRef.current =
+        submitter && submitter.ownerDocument.activeElement === submitter
+          ? submitter
+          : null;
       const formData = submitter === null
         ? new FormData(event.currentTarget)
         : new FormData(event.currentTarget, submitter);
@@ -297,16 +398,15 @@ function EventParticipationControlsContent({
           className={buttonClass}
           disabled={pending}
           name="requestedState"
+          ref={retrying ? retryButtonRef : undefined}
           type="submit"
           value={desiredState}
         >
-          {pending
+          {pending && retrying
             ? participationContent.savingButton
             : retrying
-              ? participationContent.retrySameResponse
-              : requestedState === "withdrawn"
-                ? participationContent.withdrawResponse
-                : stateLabel(requestedState)}
+              ? participationContent.retrySameResponse(responseActionLabel(desiredState))
+              : responseActionLabel(requestedState)}
         </button>
       </form>
     );
@@ -315,15 +415,23 @@ function EventParticipationControlsContent({
   return (
     <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">
       <h2 className="text-lg font-semibold" id="event-response-title">{participationContent.heading}</h2>
-      <p aria-live="polite" className="mt-2 text-sm text-slate-700" role="status">
-        {state === null
-          ? participationContent.noResponseYet
-          : participationContent.responseStatus(stateLabel(state))}
+      <p
+        aria-live="polite"
+        className="mt-2 text-sm text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+        ref={responseStatusRef}
+        role="status"
+        tabIndex={-1}
+      >
+        {retry === null && refresh === null
+          ? state === null
+            ? participationContent.noResponseYet
+            : participationContent.responseStatus(stateLabel(state))
+          : null}
       </p>
 
-      {canShowActions && retry ? (
+      {showRetry ? (
         <div className="mt-4 grid justify-items-start gap-3">
-          <p className="text-sm text-amber-900" role="alert">{retry.message}</p>
+          {!pending ? <p className="text-sm text-amber-900" role="alert">{retry.message}</p> : null}
           {responseForm(retry.requestedState, true)}
         </div>
       ) : null}
@@ -336,13 +444,17 @@ function EventParticipationControlsContent({
         </div>
       ) : null}
 
-      {!canRespond ? (
-        <p className="mt-3 text-sm text-slate-600">{participationContent.responsesClosed}</p>
-      ) : null}
+      {closedMessage}
 
-      <div className="mt-4">
-        <EventParticipationActionMessage state={actionState} pending={pending} eventId={eventId} tenantSlug={tenantSlug} />
-      </div>
+      <p role="status" className={pending ? "mt-4 text-sm text-slate-700" : "sr-only"}>
+        {pending ? participationContent.savingStatus : null}
+      </p>
+
+      {!showRetry && !pending ? (
+        <div className="mt-4">
+          <EventParticipationActionMessage state={actionMessageState} eventId={eventId} tenantSlug={tenantSlug} />
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -353,6 +465,7 @@ export function EventParticipationControls(props: Readonly<{
   participation: InitialParticipation;
   canRespond: boolean;
 }>) {
+  const focusedSubmitterRef = useRef<HTMLElement | null>(null);
   const [attempt, setAttempt] = useState<EventParticipationAttempt | null>(null);
   const onSubmission = useCallback((nextAttempt: EventParticipationAttempt | null) => {
     setAttempt(nextAttempt);
@@ -366,10 +479,16 @@ export function EventParticipationControls(props: Readonly<{
           eventId={props.eventId}
           tenantSlug={props.tenantSlug}
           attempt={attempt}
+          focusedSubmitterRef={focusedSubmitterRef}
+          canRespond={props.canRespond}
         />
       )}
     >
-      <EventParticipationControlsContent {...props} onSubmission={onSubmission} />
+      <EventParticipationControlsContent
+        {...props}
+        onSubmission={onSubmission}
+        focusedSubmitterRef={focusedSubmitterRef}
+      />
     </EventParticipationActionErrorBoundary>
   );
 }

@@ -16,6 +16,7 @@ import type {
   DrizzleFixtureRepository,
   FixtureListOptions,
   FixtureListItem,
+  StudentFixtureBoundary,
 } from "@/server/repositories/fixture-repository";
 
 export const FIXTURE_READ_DENIAL_CODES = [
@@ -31,14 +32,28 @@ export type FixtureReadResult =
   | Readonly<{ outcome: "READY"; items: readonly FixtureListItem[] }>
   | Readonly<{ outcome: "DENIED"; code: FixtureReadDenialCode }>;
 
+export type StudentFixturePageReadResult =
+  | Readonly<{
+      outcome: "READY";
+      items: readonly FixtureListItem[];
+      nextCursor?: string;
+    }>
+  | Readonly<{ outcome: "INVALID_CURSOR" }>
+  | Readonly<{ outcome: "DENIED"; code: FixtureReadDenialCode }>;
+
 export type ListFixturesInput = Readonly<{
   trustedContext: TrustedRequestContext;
   requestedTenantId: string;
   filters?: unknown;
 }>;
 
+export type ListStudentFixturePageInput = ListFixturesInput & Readonly<{
+  cursor?: unknown;
+}>;
+
 export type FixtureReadServiceDependencies = Readonly<{
-  fixtures: Pick<DrizzleFixtureRepository, "listFixturesForTenant">;
+  fixtures: Pick<DrizzleFixtureRepository, "listFixturesForTenant"> &
+    Partial<Pick<DrizzleFixtureRepository, "listStudentFixturePageForTenant">>;
 }>;
 
 const MEMBER_READ_LIFECYCLES: readonly string[] = [
@@ -118,6 +133,32 @@ function isTrustedContext(value: unknown): value is TrustedRequestContext {
     parseMembershipLifecycle(value.membershipStatus) !== null;
 }
 
+function parseStudentFixtureCursor(value: unknown): StudentFixtureBoundary | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "string" || value.length > 47) {
+    return null;
+  }
+  const separator = value.indexOf(".");
+  if (separator !== 36 || value.indexOf(".", separator + 1) !== -1) {
+    return null;
+  }
+  const fixtureId = value.slice(0, separator);
+  const versionText = value.slice(separator + 1);
+  if (!/^[1-9]\d{0,9}$/.test(versionText) || !isUuid(fixtureId)) {
+    return null;
+  }
+  const version = Number(versionText);
+  return Number.isSafeInteger(version) && version <= 2_147_483_647
+    ? { fixtureId, version }
+    : null;
+}
+
+function encodeStudentFixtureCursor(boundary: StudentFixtureBoundary): string {
+  return `${boundary.fixtureId}.${boundary.version}`;
+}
+
 export class ListFixturesService {
   public constructor(
     private readonly dependencies: FixtureReadServiceDependencies,
@@ -150,6 +191,60 @@ export class ListFixturesService {
           context.tenantId,
           filters,
         ),
+      };
+    } catch {
+      return { outcome: "DENIED", code: "PERSISTENCE_FAILED" };
+    }
+  }
+
+  public async listStudentFixturePage(
+    input: ListStudentFixturePageInput,
+  ): Promise<StudentFixturePageReadResult> {
+    if (
+      !isRecord(input) ||
+      !isTrustedContext(input.trustedContext) ||
+      !isUuid(input.requestedTenantId) ||
+      input.trustedContext.tenantId !== input.requestedTenantId
+    ) {
+      return { outcome: "DENIED", code: "INVALID_INPUT" };
+    }
+    const context = input.trustedContext;
+    if (!tenantHasFullFunctionality(context.tenantStatus)) {
+      return { outcome: "DENIED", code: "TENANT_UNAVAILABLE" };
+    }
+    if (!MEMBER_READ_LIFECYCLES.includes(context.membershipStatus)) {
+      return { outcome: "DENIED", code: "MEMBERSHIP_NOT_ELIGIBLE" };
+    }
+    const filters = parseFilters(input.filters);
+    if (filters === null) {
+      return { outcome: "DENIED", code: "INVALID_INPUT" };
+    }
+    const boundary = parseStudentFixtureCursor(input.cursor);
+    if (boundary === null) {
+      return { outcome: "INVALID_CURSOR" };
+    }
+    const listPage = this.dependencies.fixtures.listStudentFixturePageForTenant;
+    if (listPage === undefined) {
+      return { outcome: "DENIED", code: "PERSISTENCE_FAILED" };
+    }
+    try {
+      const result = await listPage.call(
+        this.dependencies.fixtures,
+        context.tenantId,
+        { ...filters, limit: 50, order: "upcoming" },
+        boundary,
+      );
+      if (!result.ok) {
+        return result.error === "INVALID_CURSOR"
+          ? { outcome: "INVALID_CURSOR" }
+          : { outcome: "DENIED", code: "PERSISTENCE_FAILED" };
+      }
+      return {
+        outcome: "READY",
+        items: result.items,
+        nextCursor: result.nextBoundary === undefined
+          ? undefined
+          : encodeStudentFixtureCursor(result.nextBoundary),
       };
     } catch {
       return { outcome: "DENIED", code: "PERSISTENCE_FAILED" };

@@ -41,6 +41,9 @@ export async function selectUniversityAction(
     mode: "selection",
     tenantSlug,
   });
+  if (result.status === "UNAVAILABLE") {
+    return authContent.universitySelection.retryMessage;
+  }
   if (result.status !== "READY") {
     return authContent.universitySelection.errorMessage;
   }

@@ -2472,6 +2472,16 @@ export const tenantSurfaceRegistry = [
     operation: "DrizzleFixtureRepository.listFixturesForTenant",
   },
   {
+    id: "fixtures.repository.student-page",
+    category: "repository",
+    implementationPath: "src/server/repositories/fixture-repository.ts",
+    surface: "DrizzleFixtureRepository.listStudentFixturePageForTenant",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Student fixture pages resolve versioned boundaries through the same joined Tenant and filter predicates, then compare the stored start-time and ID tuple in a read-only repeatable-read snapshot.",
+    requiredNegativeTestIds: ["fixtures.student-page.persistence"],
+    operation: "DrizzleFixtureRepository.listStudentFixturePageForTenant",
+  },
+  {
     id: "fixtures.repository.update",
     category: "repository",
     implementationPath: "src/server/repositories/fixture-repository.ts",
@@ -2604,6 +2614,16 @@ export const tenantSurfaceRegistry = [
     operation: "ListFixturesService.listFixtures",
   },
   {
+    id: "fixtures.student-page-operation",
+    category: "application_service",
+    implementationPath: "src/application/sports/list-fixtures.ts",
+    surface: "ListFixturesService.listStudentFixturePage",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Student fixture pages require the resolved trusted member Tenant and reject malformed cursors before repository access.",
+    requiredNegativeTestIds: ["fixtures.student-page.service"],
+    operation: "ListFixturesService.listStudentFixturePage",
+  },
+  {
     id: "fixtures.student-route",
     category: "route",
     implementationPath: "src/app/(student)/sports/fixtures/page.tsx",
@@ -2677,6 +2697,28 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["results.persistence"],
     operation: `DrizzleResultRepository.${operation}`,
   })),
+  {
+    id: "results.repository-history-page",
+    category: "repository",
+    implementationPath: "src/server/repositories/result-repository.ts",
+    surface: "DrizzleResultRepository.listResultRevisionPageForTenant",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "Correction history pages require a published Result under the supplied Tenant and Result ID, then apply both IDs and any exclusive revision boundary to the revision query.",
+    requiredNegativeTestIds: ["results.history-page.persistence"],
+    operation: "DrizzleResultRepository.listResultRevisionPageForTenant",
+  },
+  {
+    id: "results.repository-student-page",
+    category: "repository",
+    implementationPath: "src/server/repositories/result-repository.ts",
+    surface: "DrizzleResultRepository.listStudentResultPageForTenant",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "Student Result pages validate versioned boundaries under the same published Tenant, current-revision and filter scope, then compare native updated_at and ID tuples in a read-only repeatable-read snapshot.",
+    requiredNegativeTestIds: ["results.student-page.persistence"],
+    operation: "DrizzleResultRepository.listStudentResultPageForTenant",
+  },
   {
     id: "results.audit-append",
     category: "repository",
@@ -2766,6 +2808,28 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["results.student-read"],
     operation: `ListResultsService.${operation}`,
   })),
+  {
+    id: "results.student-read-history-page",
+    category: "application_service",
+    implementationPath: "src/application/sports/list-results.ts",
+    surface: "ListResultsService.listCorrectionHistoryPage",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "Correction history pages require eligible trusted member context matching the requested Tenant and validate the Result ID and pagination inputs before repository access.",
+    requiredNegativeTestIds: ["results.history-page.service"],
+    operation: "ListResultsService.listCorrectionHistoryPage",
+  },
+  {
+    id: "results.student-read-page",
+    category: "application_service",
+    implementationPath: "src/application/sports/list-results.ts",
+    surface: "ListResultsService.listStudentResultPage",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "Student Result pages require an eligible trusted member context, validate filters before versioned cursors, and use a fixed 50-item page under the resolved Tenant.",
+    requiredNegativeTestIds: ["results.student-page.service"],
+    operation: "ListResultsService.listStudentResultPage",
+  },
   {
     id: "results.student-route",
     category: "route",

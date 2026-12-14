@@ -58,6 +58,19 @@ export type FixtureListItem = Readonly<{
   campusLabel: string;
 }>;
 
+export type StudentFixtureBoundary = Readonly<{
+  fixtureId: string;
+  version: number;
+}>;
+
+export type StudentFixturePageResult =
+  | Readonly<{
+      ok: true;
+      items: readonly FixtureListItem[];
+      nextBoundary?: StudentFixtureBoundary;
+    }>
+  | Readonly<{ ok: false; error: "INVALID_CURSOR" | "PERSISTENCE_FAILED" }>;
+
 export type FixtureRepositoryTransactionDatabase =
   SportRepositoryTransactionDatabase;
 
@@ -102,6 +115,127 @@ function isPositiveVersion(value: unknown): value is number {
 
 function normalizedTeamIds(homeTeamId: string, awayTeamId: string): string[] {
   return [homeTeamId, awayTeamId].sort((left, right) => left.localeCompare(right));
+}
+
+type FixtureListQueryExecutor = Pick<CampusHubDatabase, "select">;
+
+function fixtureListClauses(
+  tenantId: string,
+  options: FixtureListOptions,
+  homeTeams = alias(teams, "fixture_home_team"),
+  awayTeams = alias(teams, "fixture_away_team"),
+) {
+  const clauses = [eq(fixtures.tenantId, tenantId)];
+  if (options.state !== undefined) {
+    clauses.push(eq(fixtures.state, options.state));
+  }
+  if (options.sportId !== undefined) {
+    clauses.push(eq(competitions.sportId, options.sportId));
+  }
+  if (options.competitionId !== undefined) {
+    clauses.push(eq(fixtures.competitionId, options.competitionId));
+  }
+  if (options.teamId !== undefined) {
+    clauses.push(
+      or(eq(fixtures.homeTeamId, options.teamId), eq(fixtures.awayTeamId, options.teamId))!,
+    );
+  }
+  if (options.sportName !== undefined) {
+    clauses.push(eq(sports.name, options.sportName));
+  }
+  if (options.competitionName !== undefined) {
+    clauses.push(eq(competitions.name, options.competitionName));
+  }
+  if (options.teamName !== undefined) {
+    clauses.push(
+      or(eq(homeTeams.name, options.teamName), eq(awayTeams.name, options.teamName))!,
+    );
+  }
+  return clauses;
+}
+
+function fixtureListQuery(
+  executor: FixtureListQueryExecutor,
+  tenantId: string,
+  options: FixtureListOptions,
+) {
+  const homeTeams = alias(teams, "fixture_home_team");
+  const awayTeams = alias(teams, "fixture_away_team");
+  const query = executor
+    .select({
+      fixture: fixtures,
+      sportName: sports.name,
+      competitionName: competitions.name,
+      homeTeamName: homeTeams.name,
+      awayTeamName: awayTeams.name,
+      campusLabel: campuses.label,
+    })
+    .from(fixtures)
+    .innerJoin(
+      competitions,
+      and(
+        eq(competitions.tenantId, fixtures.tenantId),
+        eq(competitions.id, fixtures.competitionId),
+      ),
+    )
+    .innerJoin(
+      sports,
+      and(
+        eq(sports.tenantId, competitions.tenantId),
+        eq(sports.id, competitions.sportId),
+      ),
+    )
+    .innerJoin(
+      homeTeams,
+      and(
+        eq(homeTeams.tenantId, fixtures.tenantId),
+        eq(homeTeams.id, fixtures.homeTeamId),
+      ),
+    )
+    .innerJoin(
+      awayTeams,
+      and(
+        eq(awayTeams.tenantId, fixtures.tenantId),
+        eq(awayTeams.id, fixtures.awayTeamId),
+      ),
+    )
+    .innerJoin(
+      campuses,
+      and(
+        eq(campuses.tenantId, fixtures.tenantId),
+        eq(campuses.id, fixtures.campusId),
+      ),
+    );
+  return { query, clauses: fixtureListClauses(tenantId, options, homeTeams, awayTeams) };
+}
+
+function toFixtureListItem(row: {
+  fixture: FixtureRow;
+  sportName: string;
+  competitionName: string;
+  homeTeamName: string;
+  awayTeamName: string;
+  campusLabel: string;
+}): FixtureListItem | null {
+  const fixture = toFixture(row.fixture);
+  if (
+    fixture === null ||
+    typeof row.sportName !== "string" ||
+    typeof row.competitionName !== "string" ||
+    typeof row.homeTeamName !== "string" ||
+    typeof row.awayTeamName !== "string" ||
+    typeof row.campusLabel !== "string"
+  ) {
+    return null;
+  }
+  return {
+    fixture,
+    sportName: row.sportName,
+    competitionName: row.competitionName,
+    homeTeamName: row.homeTeamName,
+    awayTeamName: row.awayTeamName,
+    campusLabel: row.campusLabel,
+  };
 }
 
 export class DrizzleFixtureRepository {
@@ -251,34 +385,6 @@ export class DrizzleFixtureRepository {
     ) {
       return [];
     }
-    const homeTeams = alias(teams, "fixture_home_team");
-    const awayTeams = alias(teams, "fixture_away_team");
-    const clauses = [eq(fixtures.tenantId, tenantId)];
-    if (options.state !== undefined) {
-      clauses.push(eq(fixtures.state, options.state));
-    }
-    if (options.sportId !== undefined) {
-      clauses.push(eq(competitions.sportId, options.sportId));
-    }
-    if (options.competitionId !== undefined) {
-      clauses.push(eq(fixtures.competitionId, options.competitionId));
-    }
-    if (options.teamId !== undefined) {
-      clauses.push(
-        or(eq(fixtures.homeTeamId, options.teamId), eq(fixtures.awayTeamId, options.teamId))!,
-      );
-    }
-    if (options.sportName !== undefined) {
-      clauses.push(eq(sports.name, options.sportName));
-    }
-    if (options.competitionName !== undefined) {
-      clauses.push(eq(competitions.name, options.competitionName));
-    }
-    if (options.teamName !== undefined) {
-      clauses.push(
-        or(eq(homeTeams.name, options.teamName), eq(awayTeams.name, options.teamName))!,
-      );
-    }
     const limit =
       typeof options.limit === "number" &&
       Number.isSafeInteger(options.limit) &&
@@ -287,51 +393,8 @@ export class DrizzleFixtureRepository {
         ? options.limit
         : 50;
     const order = options.order ?? "upcoming";
-    const rows = await this.database
-      .select({
-        fixture: fixtures,
-        sportName: sports.name,
-        competitionName: competitions.name,
-        homeTeamName: homeTeams.name,
-        awayTeamName: awayTeams.name,
-        campusLabel: campuses.label,
-      })
-      .from(fixtures)
-      .innerJoin(
-        competitions,
-        and(
-          eq(competitions.tenantId, fixtures.tenantId),
-          eq(competitions.id, fixtures.competitionId),
-        ),
-      )
-      .innerJoin(
-        sports,
-        and(
-          eq(sports.tenantId, competitions.tenantId),
-          eq(sports.id, competitions.sportId),
-        ),
-      )
-      .innerJoin(
-        homeTeams,
-        and(
-          eq(homeTeams.tenantId, fixtures.tenantId),
-          eq(homeTeams.id, fixtures.homeTeamId),
-        ),
-      )
-      .innerJoin(
-        awayTeams,
-        and(
-          eq(awayTeams.tenantId, fixtures.tenantId),
-          eq(awayTeams.id, fixtures.awayTeamId),
-        ),
-      )
-      .innerJoin(
-        campuses,
-        and(
-          eq(campuses.tenantId, fixtures.tenantId),
-          eq(campuses.id, fixtures.campusId),
-        ),
-      )
+    const { query, clauses } = fixtureListQuery(this.database, tenantId, options);
+    const rows = await query
       .where(and(...clauses))
       .orderBy(
         order === "recent" ? desc(fixtures.startsAt) : asc(fixtures.startsAt),
@@ -339,18 +402,86 @@ export class DrizzleFixtureRepository {
       )
       .limit(limit);
     return rows.flatMap((row) => {
-      const fixture = toFixture(row.fixture);
-      return fixture === null
-        ? []
-        : [{
-            fixture,
-            sportName: row.sportName,
-            competitionName: row.competitionName,
-            homeTeamName: row.homeTeamName,
-            awayTeamName: row.awayTeamName,
-            campusLabel: row.campusLabel,
-          }];
+      const item = toFixtureListItem(row);
+      return item === null ? [] : [item];
     });
+  }
+
+  public async listStudentFixturePageForTenant(
+    tenantId: string,
+    options: FixtureListOptions,
+    boundary?: StudentFixtureBoundary,
+  ): Promise<StudentFixturePageResult> {
+    if (
+      !isUuid(tenantId) ||
+      (options.sportId !== undefined && !isUuid(options.sportId)) ||
+      (options.competitionId !== undefined && !isUuid(options.competitionId)) ||
+      (options.teamId !== undefined && !isUuid(options.teamId)) ||
+      (boundary !== undefined &&
+        (!isUuid(boundary.fixtureId) || !isPositiveVersion(boundary.version)))
+    ) {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
+
+    try {
+      return await this.database.transaction(
+        async (transaction) => {
+          if (boundary !== undefined) {
+            const boundaryQuery = fixtureListQuery(transaction, tenantId, options);
+            const boundaryRows = await boundaryQuery.query
+              .where(
+                and(
+                  ...boundaryQuery.clauses,
+                  eq(fixtures.id, boundary.fixtureId),
+                  eq(fixtures.version, boundary.version),
+                ),
+              )
+              .limit(1);
+            if (boundaryRows.length === 0) {
+              return { ok: false, error: "INVALID_CURSOR" };
+            }
+            if (toFixtureListItem(boundaryRows[0]!) === null) {
+              return { ok: false, error: "PERSISTENCE_FAILED" };
+            }
+          }
+
+          const { query, clauses } = fixtureListQuery(transaction, tenantId, options);
+          const pageClauses = [...clauses];
+          if (boundary !== undefined) {
+            pageClauses.push(sql`(${fixtures.startsAt}, ${fixtures.id}) > (
+              select ${fixtures.startsAt}, ${fixtures.id}
+              from ${fixtures}
+              where ${fixtures.tenantId} = ${tenantId}
+                and ${fixtures.id} = ${boundary.fixtureId}
+                and ${fixtures.version} = ${boundary.version}
+            )`);
+          }
+          const rows = await query
+            .where(and(...pageClauses))
+            .orderBy(asc(fixtures.startsAt), asc(fixtures.id))
+            .limit(51);
+          const items = rows.map(toFixtureListItem);
+          if (items.some((item) => item === null)) {
+            return { ok: false, error: "PERSISTENCE_FAILED" };
+          }
+          const displayableItems = items as FixtureListItem[];
+          return {
+            ok: true,
+            items: displayableItems.slice(0, 50),
+            nextBoundary:
+              displayableItems.length === 51
+                ? {
+                    fixtureId: displayableItems[49]!.fixture.id,
+                    version: displayableItems[49]!.fixture.version,
+                  }
+                : undefined,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
+    } catch {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
   }
 
   public async updateFixtureInTransaction(

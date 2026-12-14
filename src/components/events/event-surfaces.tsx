@@ -1,10 +1,27 @@
+import { Suspense } from "react";
 import Link from "next/link";
 
 import type { EventReadProjection } from "@/application/events/read-events";
 
 import { EventParticipationControls } from "./event-participation-controls";
-import type { EventParticipationState } from "./event-participation-state";
 import { studentEventsContent } from "./student-events-content";
+
+type EventParticipationControlsProps = Parameters<typeof EventParticipationControls>[0];
+export type EventDetailParticipation = EventParticipationControlsProps["participation"];
+
+async function AwaitEventParticipation({
+  participation,
+  ...controlsProps
+}: Omit<EventParticipationControlsProps, "participation"> & {
+  participation: Promise<EventDetailParticipation>;
+}) {
+  return (
+    <EventParticipationControls
+      {...controlsProps}
+      participation={await participation}
+    />
+  );
+}
 
 function formatEventDateTime(value: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -34,10 +51,16 @@ function eventStatus(event: EventReadProjection, now: Date): string {
     : studentEventsContent.status.upcoming;
 }
 
-function TenantHomeLink({ tenantSlug }: Readonly<{ tenantSlug: string }>) {
+function TenantHomeLink({
+  tenantSlug,
+}: Readonly<{ tenantSlug?: string }>) {
   return (
     <Link
-      href={"/?tenant=" + encodeURIComponent(tenantSlug)}
+      href={
+        tenantSlug === undefined
+          ? "/"
+          : "/?tenant=" + encodeURIComponent(tenantSlug)
+      }
       className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
     >
       {studentEventsContent.campusHome}
@@ -73,11 +96,11 @@ export function EventsPage({
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-3xl">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
-          <div>
+          <div className="min-w-0">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
               CampusHub
             </p>
-            <p className="mt-2 text-sm text-slate-600">{tenantDisplayName}</p>
+            <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{tenantDisplayName}</p>
           </div>
           <TenantHomeLink tenantSlug={tenantSlug} />
         </header>
@@ -95,11 +118,14 @@ export function EventsPage({
             {studentEventsContent.list.empty}
           </p>
         ) : (
-          <ul className="mt-8 space-y-4">
+          <ul role="list" className="mt-8 space-y-4">
             {items.map((event) => (
               <li key={event.id}>
                 <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <p className="text-sm font-semibold text-slate-600">
+                  <p
+                    id={`event-status-${event.id}`}
+                    className="text-sm font-semibold text-slate-600"
+                  >
                     {eventStatus(event, now)}
                   </p>
                   <h2 className="mt-2 text-xl font-semibold">
@@ -111,11 +137,29 @@ export function EventsPage({
                         encodeURIComponent(tenantSlug)
                       }
                       className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+                      aria-labelledby={`event-title-${event.id}${
+                        event.lifecycle === "cancelled" ||
+                        event.lifecycle === "postponed"
+                          ? ` event-status-${event.id}`
+                          : ""
+                      } event-schedule-${event.id} event-venue-${event.id}${
+                        event.organiserName
+                          ? ` event-organiser-${event.id}`
+                          : ""
+                      }`}
+                      aria-describedby={
+                        event.lifecycle === "postponed" && event.postponedFrom
+                          ? `event-postponed-from-${event.id}`
+                          : undefined
+                      }
                     >
-                      {event.title}
+                      <span id={`event-title-${event.id}`}>{event.title}</span>
                     </Link>
                   </h2>
-                  <p className="mt-3 text-sm text-slate-700">
+                  <p
+                    id={`event-schedule-${event.id}`}
+                    className="mt-3 text-sm text-slate-700"
+                  >
                     <span className="font-semibold">{studentEventsContent.list.starts}</span>{" "}
                     <EventDateTime value={event.startsAt} timeZone={tenantTimezone} />
                     {event.endsAt ? (
@@ -126,9 +170,29 @@ export function EventsPage({
                       </>
                     ) : null}
                   </p>
-                  <p className="mt-2 text-sm text-slate-700 wrap-anywhere">
+                  {event.lifecycle === "postponed" && event.postponedFrom ? (
+                    <p
+                      id={`event-postponed-from-${event.id}`}
+                      className="mt-2 text-sm text-slate-700"
+                    >
+                      <span className="font-semibold">{studentEventsContent.postponedFrom}</span>{" "}
+                      <EventDateTime value={event.postponedFrom} timeZone={tenantTimezone} />
+                    </p>
+                  ) : null}
+                  <p id={`event-venue-${event.id}`} className="mt-2 text-sm text-slate-700 whitespace-pre-wrap wrap-anywhere">
                     <span className="font-semibold">{studentEventsContent.list.venue}</span> {event.venue}
                   </p>
+                  {event.organiserName ? (
+                    <p
+                      id={`event-organiser-${event.id}`}
+                      className="mt-2 text-sm text-slate-700 wrap-anywhere"
+                    >
+                      <span className="font-semibold">
+                        {studentEventsContent.organiser}:
+                      </span>{" "}
+                      {event.organiserName}
+                    </p>
+                  ) : null}
                 </article>
               </li>
             ))}
@@ -151,20 +215,22 @@ export function EventDetailPage({
   tenantSlug: string;
   tenantDisplayName: string;
   tenantTimezone: string;
-  participation:
-    | Readonly<{
-        status: "READY";
-        state: EventParticipationState | null;
-        participationVersion: number;
-        idempotencyKey: string;
-      }>
-    | Readonly<{ status: "UNAVAILABLE" }>;
+  participation: EventDetailParticipation | Promise<EventDetailParticipation>;
 }>) {
+  const descriptionParagraphs = event.description
+    .split(/\r?\n(?:[ \t]*\r?\n)+/)
+    .filter((paragraph) => paragraph.trim().length > 0);
+  const canRespond =
+    event.rsvpEnabled &&
+    event.lifecycle === "published" &&
+    now.getTime() < event.startsAt.getTime();
+  const controlsProps = { eventId: event.id, tenantSlug, canRespond };
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <article className="mx-auto w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <header className="border-b border-slate-200 pb-5">
-          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600">
+          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600 wrap-anywhere">
             {tenantDisplayName}
           </p>
           <p className="mt-3 text-sm font-semibold text-slate-700">
@@ -197,18 +263,18 @@ export function EventDetailPage({
           </div>
           <div>
             <dt className="font-semibold text-slate-950">{studentEventsContent.detail.venue}</dt>
-            <dd className="wrap-anywhere">{event.venue}</dd>
+            <dd className="whitespace-pre-wrap wrap-anywhere">{event.venue}</dd>
           </div>
           {event.organiserName ? (
             <div>
-              <dt className="font-semibold text-slate-950">{studentEventsContent.detail.organiser}</dt>
-              <dd>{event.organiserName}</dd>
+              <dt className="font-semibold text-slate-950">{studentEventsContent.organiser}</dt>
+              <dd className="wrap-anywhere">{event.organiserName}</dd>
             </div>
           ) : null}
           {event.lifecycle === "postponed" && event.postponedFrom ? (
             <div>
               <dt className="font-semibold text-slate-950">
-                {studentEventsContent.detail.originallyScheduled}
+                {studentEventsContent.postponedFrom}
               </dt>
               <dd>
                 <EventDateTime
@@ -225,21 +291,31 @@ export function EventDetailPage({
         </p>
         <section className="mt-8 border-t border-slate-200 pt-6">
           <h2 className="text-lg font-semibold">{studentEventsContent.detail.about}</h2>
-          <p className="mt-3 whitespace-pre-wrap leading-7 text-slate-700 wrap-anywhere">
-            {event.description}
-          </p>
+          <div className="mt-3 space-y-7 whitespace-pre-wrap leading-7 text-slate-700 wrap-anywhere">
+            {descriptionParagraphs.map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+          </div>
         </section>
 
-        <EventParticipationControls
-          eventId={event.id}
-          tenantSlug={tenantSlug}
-          participation={participation}
-          canRespond={
-            event.rsvpEnabled &&
-            event.lifecycle === "published" &&
-            now.getTime() < event.startsAt.getTime()
-          }
-        />
+        {participation instanceof Promise ? (
+          <Suspense
+            fallback={(
+              <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">
+                <h2 className="text-lg font-semibold" id="event-response-title">
+                  {studentEventsContent.participation.heading}
+                </h2>
+                <p className="mt-3 text-sm text-slate-700" role="status">
+                  {studentEventsContent.participation.loading}
+                </p>
+              </section>
+            )}
+          >
+            <AwaitEventParticipation {...controlsProps} participation={participation} />
+          </Suspense>
+        ) : (
+          <EventParticipationControls {...controlsProps} participation={participation} />
+        )}
 
         <p className="mt-8">
           <Link
@@ -262,26 +338,50 @@ export function EventsUnavailableState() {
         <p className="mt-3 leading-7 text-slate-700">
           {studentEventsContent.eventsUnavailable.message}
         </p>
+        <p className="mt-5">
+          <TenantHomeLink />
+        </p>
       </div>
     </main>
   );
 }
 
-export function EventsErrorState() {
+export function EventsErrorState({
+  returnToEventsTenantSlug,
+}: Readonly<{ returnToEventsTenantSlug?: string }>) {
+  const isResolvedDetailError = returnToEventsTenantSlug !== undefined;
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
       <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-6">
-        <h1 className="text-2xl font-semibold">{studentEventsContent.eventsError.heading}</h1>
+        <h1 className="text-2xl font-semibold">
+          {isResolvedDetailError
+            ? studentEventsContent.eventsError.detailHeading
+            : studentEventsContent.eventsError.heading}
+        </h1>
         <p className="mt-3 leading-7 text-slate-700">
-          {studentEventsContent.eventsError.message}
+          {isResolvedDetailError
+            ? studentEventsContent.eventsError.detailMessage
+            : studentEventsContent.eventsError.message}
         </p>
-        <p className="mt-5">
+        <p className="mt-5 flex flex-wrap gap-4">
           <a
             href=""
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {studentEventsContent.eventsError.tryAgain}
           </a>
+          {returnToEventsTenantSlug === undefined ? null : (
+            <Link
+              href={
+                "/events?tenant=" + encodeURIComponent(returnToEventsTenantSlug)
+              }
+              className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+            >
+              {studentEventsContent.detail.backToEvents}
+            </Link>
+          )}
+          <TenantHomeLink />
         </p>
       </div>
     </main>
@@ -301,7 +401,7 @@ export function EventUnavailableState({
         <p className="mt-5">
           <Link
             href={"/events?tenant=" + encodeURIComponent(tenantSlug)}
-            className="rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+            className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {studentEventsContent.eventUnavailable.backToEvents}
           </Link>

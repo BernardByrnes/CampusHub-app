@@ -453,4 +453,98 @@ describe("real PostgreSQL Tenant-owned Fixture structure", () => {
     const reopened = await getDatabase().transaction((transaction) => repository.completeFixtureInTransaction(transaction, graph.tenantId, current.id, { expectedVersion: 4 }));
     expect(reopened).toEqual({ ok: false, error: "INVALID_STATE" });
   });
+
+  it("pages scheduled Fixtures in native PostgreSQL timestamp and ID order", async () => {
+    const graph = await createFixtureGraph();
+    const repository = new DrizzleFixtureRepository(getDatabase() as never);
+    const fixtureIdPrefix = randomUUID().slice(0, -2);
+    const seededFixtures = Array.from({ length: 51 }, (_, index) => ({
+      id: `${fixtureIdPrefix}${(index >= 49 ? index - 48 : index + 3).toString(16).padStart(2, "0")}`,
+      startsAt:
+        index >= 49
+          ? "2026-11-24T12:00:00.000900Z"
+          : "2026-11-24T12:00:00.000100Z",
+    }));
+    const expectedIds = [...seededFixtures]
+      .sort((left, right) => {
+        if (left.startsAt !== right.startsAt) {
+          return left.startsAt < right.startsAt ? -1 : 1;
+        }
+        if (left.id === right.id) return 0;
+        return left.id < right.id ? -1 : 1;
+      })
+      .map(({ id }) => id);
+    expect(expectedIds).toHaveLength(51);
+
+    const fixtureRows = [...seededFixtures].reverse().map(({ id, startsAt }) =>
+      sql`(
+        ${id}::uuid,
+        ${graph.tenantId}::uuid,
+        ${graph.competitionId}::uuid,
+        ${graph.homeTeamId}::uuid,
+        ${graph.awayTeamId}::uuid,
+        ${graph.campusId}::uuid,
+        ${startsAt}::timestamptz,
+        ${"Fixture pagination pitch"},
+        'scheduled'::"public"."fixture_state"
+      )`,
+    );
+    await getDatabase().execute(sql`
+      INSERT INTO "public"."fixtures" (
+        "id", "tenant_id", "competition_id", "home_team_id", "away_team_id",
+        "campus_id", "starts_at", "venue", "state"
+      ) VALUES ${sql.join(fixtureRows, sql`,`)}
+    `);
+
+    const options = {
+      state: "scheduled" as const,
+      sportId: graph.sportId,
+      competitionId: graph.competitionId,
+    };
+    const firstPage = await repository.listStudentFixturePageForTenant(
+      graph.tenantId,
+      options,
+    );
+    expect(firstPage.ok).toBe(true);
+    if (!firstPage.ok) return;
+    expect(firstPage.items.map(({ fixture }) => fixture.id)).toEqual(
+      expectedIds.slice(0, 50),
+    );
+    const boundary = firstPage.nextBoundary;
+    expect(boundary).toEqual({ fixtureId: expectedIds[49], version: 1 });
+    if (boundary === undefined) return;
+
+    const secondPage = await repository.listStudentFixturePageForTenant(
+      graph.tenantId,
+      options,
+      boundary,
+    );
+    expect(secondPage.ok).toBe(true);
+    if (!secondPage.ok) return;
+    expect(secondPage.items.map(({ fixture }) => fixture.id)).toEqual(
+      expectedIds.slice(50),
+    );
+    expect(secondPage.nextBoundary).toBeUndefined();
+    expect([
+      ...firstPage.items.map(({ fixture }) => fixture.id),
+      ...secondPage.items.map(({ fixture }) => fixture.id),
+    ]).toEqual(expectedIds);
+
+    await getDatabase()
+      .update(fixtures)
+      .set({ version: 2 })
+      .where(
+        and(
+          eq(fixtures.tenantId, graph.tenantId),
+          eq(fixtures.id, boundary.fixtureId),
+        ),
+      );
+    await expect(
+      repository.listStudentFixturePageForTenant(
+        graph.tenantId,
+        options,
+        boundary,
+      ),
+    ).resolves.toEqual({ ok: false, error: "INVALID_CURSOR" });
+  });
 });
