@@ -55,4 +55,4 @@ python -B coordinator.py --mailbox app-mailbox start --watch --follow-up 'C:\pat
 
 ## Local transfer checks
 
-TypeScript and the scoped Git whitespace check passed. The focused tenant-surface inventory test failed as described above. This branch is a transfer checkpoint with a known verification failure. Apply the regular CI, PostgreSQL, browser and Pilot gates before release. Application secrets, databases, dependency directories, Codex logs, and mailbox state are outside the transfer branch.
+TypeScript and the scoped Git whitespace check passed. The focused tenant-surface inventory test failed as described above. The full local Vitest run also reported failures in `src/server/auth/auth.behavior.test.ts` for the shared sign-in limit and persisted session behavior. Rerun that suite on the destination with normal CI settings and inspect its diagnostics before changing auth code. This branch is a transfer checkpoint with open verification failures. Apply the regular CI, PostgreSQL, browser and Pilot gates before release. Application secrets, databases, dependency directories, Codex logs, and mailbox state are outside the transfer branch.
