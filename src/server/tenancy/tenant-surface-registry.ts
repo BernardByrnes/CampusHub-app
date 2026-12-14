@@ -569,6 +569,75 @@ export const REVIEWED_NON_CALLABLE_EXPORT_CONTRACTS = [
   },
 ] as const;
 
+export type ReviewedStaticMetadataTitleExpressionContract =
+  | Readonly<{
+      implementationPath: string;
+      expressionName: string;
+      expectedAstForm: "PropertyAccessExpression";
+      staticPropertyPath: readonly string[];
+    }>
+  | Readonly<{
+      implementationPath: string;
+      expressionName: string;
+      expectedAstForm: "TemplateExpression";
+      staticLiteralParts: readonly string[];
+      staticExpressionPaths: readonly (readonly string[])[];
+    }>;
+
+/**
+ * These exact static metadata title expressions are reviewed non-callable
+ * values. They are path, member, and static-shape bound; they grant no generic
+ * allowance for property access, template interpolation, or executable values.
+ */
+export const REVIEWED_STATIC_METADATA_TITLE_EXPRESSION_CONTRACTS = [
+  {
+    implementationPath:
+      "src/app/(student)/publications/[publicationId]/layout.tsx",
+    expressionName: "metadata.title",
+    expectedAstForm: "PropertyAccessExpression",
+    staticPropertyPath: [
+      "campusHomeContent",
+      "publicationDetail",
+      "browserTitle",
+    ],
+  },
+  {
+    implementationPath:
+      "src/app/(student)/publications/[publicationId]/page.tsx",
+    expressionName: "publicationDetailsMetadata.title",
+    expectedAstForm: "PropertyAccessExpression",
+    staticPropertyPath: [
+      "campusHomeContent",
+      "publicationDetail",
+      "browserTitle",
+    ],
+  },
+  {
+    implementationPath: "src/app/(student)/sports/fixtures/page.tsx",
+    expressionName: "metadata.title",
+    expectedAstForm: "TemplateExpression",
+    staticLiteralParts: ["", " | CampusHub"],
+    staticExpressionPaths: [["studentSportsContent", "fixtures", "heading"]],
+  },
+  {
+    implementationPath: "src/app/(student)/sports/results/page.tsx",
+    expressionName: "metadata.title",
+    expectedAstForm: "TemplateExpression",
+    staticLiteralParts: ["", " | CampusHub"],
+    staticExpressionPaths: [["studentSportsContent", "results", "heading"]],
+  },
+  {
+    implementationPath:
+      "src/app/(student)/sports/results/[resultId]/history/page.tsx",
+    expressionName: "metadata.title",
+    expectedAstForm: "TemplateExpression",
+    staticLiteralParts: ["", " | CampusHub"],
+    staticExpressionPaths: [
+      ["studentSportsContent", "results", "historyHeading"],
+    ],
+  },
+] as const satisfies readonly ReviewedStaticMetadataTitleExpressionContract[];
+
 /**
  * These are exact schema-barrel re-export contracts. A wildcard re-export is
  * non-callable only because each currently reviewed barrel edge is limited to
@@ -1067,10 +1136,11 @@ export const REVIEWED_NON_OPERATIONAL_CONSTRUCTOR_CONTRACTS = [
 ] as const satisfies readonly ReviewedNonOperationalConstructorContract[];
 
 /**
- * These are exact reviewed module-initializer shapes for the two existing
- * non-exported infrastructure/configuration bindings that intentionally run
- * while their modules evaluate. They are path, binding, and AST-shape bound;
- * no call-name or directory-wide exemption is granted.
+ * These are exact reviewed module-initializer shapes for existing
+ * non-exported infrastructure/configuration bindings and React request-cache
+ * wrappers that intentionally run while their modules evaluate. They are path,
+ * binding, import, and AST-shape bound; no call-name or directory-wide
+ * exemption is granted.
  */
 export const REVIEWED_NON_OPERATIONAL_MODULE_INITIALIZER_CONTRACTS = [
   {
@@ -1082,6 +1152,38 @@ export const REVIEWED_NON_OPERATIONAL_MODULE_INITIALIZER_CONTRACTS = [
     implementationPath: "src/server/db/client.ts",
     bindingName: "database",
     initializerShape: "database_cache_or_create",
+  },
+  {
+    implementationPath: "src/app/(student)/page.tsx",
+    bindingName: "resolveCampusHomeContext",
+    initializerShape: "react_cache_wrapped_function",
+  },
+  {
+    implementationPath: "src/app/(student)/page.tsx",
+    bindingName: "loadCampusHomeFeed",
+    initializerShape: "react_cache_wrapped_function",
+  },
+  {
+    implementationPath: "src/app/(student)/events/[eventId]/page.tsx",
+    bindingName: "resolveEventDetailContext",
+    initializerShape: "react_cache_wrapped_function",
+  },
+  {
+    implementationPath: "src/app/(student)/events/[eventId]/page.tsx",
+    bindingName: "loadEventDetail",
+    initializerShape: "react_cache_wrapped_function",
+  },
+  {
+    implementationPath:
+      "src/app/(student)/publications/[publicationId]/page.tsx",
+    bindingName: "resolvePublicationContext",
+    initializerShape: "react_cache_wrapped_function",
+  },
+  {
+    implementationPath:
+      "src/app/(student)/publications/[publicationId]/page.tsx",
+    bindingName: "loadPublicationDetail",
+    initializerShape: "react_cache_wrapped_function",
   },
 ] as const;
 
@@ -2085,6 +2187,17 @@ export const tenantSurfaceRegistry = [
     operation: "default",
   },
   {
+    id: "home.metadata.route",
+    category: "route",
+    implementationPath: "src/app/(student)/page.tsx",
+    surface: "generateMetadata /",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "Dynamic Home metadata validates cursor syntax before resolving the trusted Tenant context; unresolved, denied, or failed reads return the fixed generic title without exposing query or resource values.",
+    requiredNegativeTestIds: ["home.collection"],
+    operation: "generateMetadata",
+  },
+  {
     id: "home.detail.route",
     category: "route",
     implementationPath: "src/app/(student)/publications/[publicationId]/page.tsx",
@@ -2092,6 +2205,41 @@ export const tenantSurfaceRegistry = [
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
       "The Server Component accepts no browser authority and independently reauthorizes the exact Tenant-bound Publication; denied or missing resources render the safe not-found path.",
+    requiredNegativeTestIds: ["home.detail"],
+    operation: "default",
+  },
+  {
+    id: "home.detail.metadata.route",
+    category: "route",
+    implementationPath: "src/app/(student)/publications/[publicationId]/page.tsx",
+    surface: "generateMetadata /publications/:publicationId",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "Dynamic Publication metadata resolves the trusted Tenant context and valid Publication ID before the Tenant-bound detail read; denied, missing, malformed, or failed reads return the fixed generic title without exposing resource values.",
+    requiredNegativeTestIds: ["home.detail"],
+    operation: "generateMetadata",
+  },
+  {
+    id: "home.detail.layout.route",
+    category: "route",
+    implementationPath:
+      "src/app/(student)/publications/[publicationId]/layout.tsx",
+    surface: "Publication detail layout",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "The Publication layout renders only its children and exports static metadata from local content without resource lookup or browser authority.",
+    requiredNegativeTestIds: ["home.detail"],
+    operation: "default",
+  },
+  {
+    id: "home.detail.not-found.route",
+    category: "route",
+    implementationPath:
+      "src/app/(student)/publications/[publicationId]/not-found.tsx",
+    surface: "Publication unavailable state",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "The Publication not-found boundary renders a fixed generic unavailable view with a Campus Home link and reads no Tenant, Publication, cursor, or error data.",
     requiredNegativeTestIds: ["home.detail"],
     operation: "default",
   },
@@ -3306,6 +3454,17 @@ export const tenantSurfaceRegistry = [
     isolationStrategy: "The student Event detail route resolves trusted campus context before reauthorizing the requested Event; hidden and missing Events share one unavailable state.",
     requiredNegativeTestIds: ["events.student-routes"],
     operation: "default",
+  },
+  {
+    id: "events.student-detail.metadata.route",
+    category: "route",
+    implementationPath: "src/app/(student)/events/[eventId]/page.tsx",
+    surface: "generateMetadata /events/:eventId",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy:
+      "Dynamic Event metadata resolves the trusted campus context and Tenant-bound Event read only for valid IDs; unavailable, hidden, missing, malformed, or failed reads return the fixed generic title without exposing Event or query values.",
+    requiredNegativeTestIds: ["events.student-routes"],
+    operation: "generateMetadata",
   },
   {
     id: "events.student-rsvp-action",

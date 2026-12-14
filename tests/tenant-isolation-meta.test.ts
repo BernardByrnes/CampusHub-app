@@ -1440,6 +1440,297 @@ describe("Tenant isolation governance registry", () => {
     ).not.toEqual([]);
   });
 
+  it("keeps reviewed React cache initializers exact and rejects drift", () => {
+    const homePath = "src/app/(student)/page.tsx";
+    const validSource = `
+      import { cache } from "react";
+      const resolveCampusHomeContext = cache(
+        async (slug: string | undefined) => slug,
+      );
+    `;
+    expect(
+      discoverUnsupportedOperationFormsFromSource(homePath, validSource),
+    ).toEqual([]);
+
+    const homeSource = readFileSync(
+      path.join(repositoryRoot, homePath),
+      "utf8",
+    );
+    expect(
+      discoverUnsupportedOperationFormsFromSource(homePath, homeSource),
+    ).toEqual([]);
+    const mutatedHomeSource = homeSource.replace(
+      'import { cache } from "react";',
+      'import { cache } from "./local-cache";',
+    );
+    expect(mutatedHomeSource).not.toBe(homeSource);
+    expect(
+      discoverUnsupportedOperationFormsFromSource(homePath, mutatedHomeSource),
+    ).not.toEqual([]);
+
+    const driftCases = [
+      {
+        description: "an unreviewed implementation path",
+        implementationPath: "src/app/(student)/other.ts",
+        sourceText: validSource,
+      },
+      {
+        description: "an unreviewed binding name",
+        implementationPath: homePath,
+        sourceText: `
+          import { cache } from "react";
+          const hidden = cache(async (slug: string | undefined) => slug);
+        `,
+      },
+      {
+        description: "a non-React cache import",
+        implementationPath: homePath,
+        sourceText: `
+          import { cache } from "./local-cache";
+          const resolveCampusHomeContext = cache(
+            async (slug: string | undefined) => slug,
+          );
+        `,
+      },
+      {
+        description: "a type-only React import",
+        implementationPath: homePath,
+        sourceText: `
+          import type { cache } from "react";
+          const resolveCampusHomeContext = cache(
+            async (slug: string | undefined) => slug,
+          );
+        `,
+      },
+      {
+        description: "a non-function cache argument",
+        implementationPath: homePath,
+        sourceText: `
+          import { cache } from "react";
+          const resolveCampusHomeContext = cache(
+            performTenantSensitiveWork(),
+          );
+        `,
+      },
+      {
+        description: "an extra cache argument",
+        implementationPath: homePath,
+        sourceText: `
+          import { cache } from "react";
+          const resolveCampusHomeContext = cache(
+            async (slug: string | undefined) => slug,
+            performTenantSensitiveWork(),
+          );
+        `,
+      },
+      {
+        description: "an aliased cache callee",
+        implementationPath: homePath,
+        sourceText: `
+          import { cache as reactCache } from "react";
+          const resolveCampusHomeContext = reactCache(
+            async (slug: string | undefined) => slug,
+          );
+        `,
+      },
+    ];
+
+    for (const driftCase of driftCases) {
+      expect(
+        discoverUnsupportedOperationFormsFromSource(
+          driftCase.implementationPath,
+          driftCase.sourceText,
+        ),
+        driftCase.description,
+      ).not.toEqual([]);
+    }
+  });
+
+  it("keeps reviewed metadata title expressions exact and fails closed on drift", () => {
+    const layoutPath =
+      "src/app/(student)/publications/[publicationId]/layout.tsx";
+    const layoutSource = `
+      import type { Metadata } from "next";
+      import { campusHomeContent } from "@/components/campus-home/campus-home-content";
+      export const metadata: Metadata = {
+        title: campusHomeContent.publicationDetail.browserTitle,
+      };
+    `;
+    expect(
+      discoverUnsupportedOperationFormsFromSource(layoutPath, layoutSource),
+    ).toEqual([]);
+    expect(discoverOperationsFromSource(layoutPath, layoutSource)).toEqual([]);
+
+    const publicationPath =
+      "src/app/(student)/publications/[publicationId]/page.tsx";
+    const publicationSource = `
+      import type { Metadata } from "next";
+      import { campusHomeContent } from "@/components/campus-home/campus-home-content";
+      const publicationDetailsMetadata: Metadata = {
+        title: campusHomeContent.publicationDetail.browserTitle,
+      };
+    `;
+    expect(
+      discoverUnsupportedOperationFormsFromSource(
+        publicationPath,
+        publicationSource,
+      ),
+    ).toEqual([]);
+
+    const templateMetadataCases = [
+      {
+        implementationPath: "src/app/(student)/sports/fixtures/page.tsx",
+        expressionPath: "studentSportsContent.fixtures.heading",
+      },
+      {
+        implementationPath: "src/app/(student)/sports/results/page.tsx",
+        expressionPath: "studentSportsContent.results.heading",
+      },
+      {
+        implementationPath:
+          "src/app/(student)/sports/results/[resultId]/history/page.tsx",
+        expressionPath: "studentSportsContent.results.historyHeading",
+      },
+    ];
+    for (const templateCase of templateMetadataCases) {
+      const sourceText = `
+        import type { Metadata } from "next";
+        import { studentSportsContent } from "@/components/sports/student-sports-content";
+        export const metadata: Metadata = {
+          title: \`\${${templateCase.expressionPath}} | CampusHub\`,
+        };
+      `;
+      expect(
+        discoverUnsupportedOperationFormsFromSource(
+          templateCase.implementationPath,
+          sourceText,
+        ),
+        templateCase.implementationPath,
+      ).toEqual([]);
+    }
+
+    const metadataDriftCases = [
+      {
+        description: "a changed metadata content import",
+        implementationPath: layoutPath,
+        sourceText: layoutSource.replace(
+          "@/components/campus-home/campus-home-content",
+          "./unreviewed-content",
+        ),
+      },
+      {
+        description: "a type-only metadata content import",
+        implementationPath: layoutPath,
+        sourceText: layoutSource.replace(
+          "import { campusHomeContent }",
+          "import type { campusHomeContent }",
+        ),
+      },
+      {
+        description: "a changed Sports content import",
+        implementationPath: "src/app/(student)/sports/fixtures/page.tsx",
+        sourceText: `
+          import { studentSportsContent } from "./unreviewed-content";
+          export const metadata = {
+            title: \`\${studentSportsContent.fixtures.heading} | CampusHub\`,
+          };
+        `,
+      },
+      {
+        description: "a reviewed expression on an unreviewed path",
+        implementationPath: "src/app/(student)/other-layout.tsx",
+        sourceText: layoutSource,
+      },
+      {
+        description: "a changed static property path",
+        implementationPath: layoutPath,
+        sourceText: layoutSource.replace(
+          "campusHomeContent.publicationDetail.browserTitle",
+          "campusHomeContent.publicationDetail.unavailableHeading",
+        ),
+      },
+      {
+        description: "an unresolved call in metadata title",
+        implementationPath: layoutPath,
+        sourceText: layoutSource.replace(
+          "campusHomeContent.publicationDetail.browserTitle",
+          "performTenantSensitiveWork()",
+        ),
+      },
+      {
+        description: "an unreviewed metadata member",
+        implementationPath: layoutPath,
+        sourceText: layoutSource.replace(
+          "title: campusHomeContent.publicationDetail.browserTitle,",
+          "title: campusHomeContent.publicationDetail.browserTitle,\n        description: performTenantSensitiveWork(),",
+        ),
+      },
+      {
+        description: "a changed template interpolation path",
+        implementationPath: "src/app/(student)/sports/fixtures/page.tsx",
+        sourceText: `
+          import type { Metadata } from "next";
+          import { studentSportsContent } from "@/components/sports/student-sports-content";
+          export const metadata: Metadata = {
+            title: \`\${studentSportsContent.results.heading} | CampusHub\`,
+          };
+        `,
+      },
+      {
+        description: "a call in template interpolation",
+        implementationPath: "src/app/(student)/sports/fixtures/page.tsx",
+        sourceText: `
+          import type { Metadata } from "next";
+          export const metadata: Metadata = {
+            title: \`\${performTenantSensitiveWork()} | CampusHub\`,
+          };
+        `,
+      },
+      {
+        description: "a changed non-exported metadata binding",
+        implementationPath: publicationPath,
+        sourceText: publicationSource.replace(
+          "const publicationDetailsMetadata",
+          "const otherMetadata",
+        ),
+      },
+      {
+        description: "a call in non-exported metadata title",
+        implementationPath: publicationPath,
+        sourceText: publicationSource.replace(
+          "campusHomeContent.publicationDetail.browserTitle",
+          "performTenantSensitiveWork()",
+        ),
+      },
+    ];
+    for (const driftCase of metadataDriftCases) {
+      expect(
+        discoverUnsupportedOperationFormsFromSource(
+          driftCase.implementationPath,
+          driftCase.sourceText,
+        ),
+        driftCase.description,
+      ).not.toEqual([]);
+    }
+
+    const callableTitleSource = layoutSource.replace(
+      "campusHomeContent.publicationDetail.browserTitle",
+      "() => performTenantSensitiveWork()",
+    );
+    expect(
+      discoverOperationsFromSource(layoutPath, callableTitleSource),
+    ).toContainEqual({
+      implementationPath: layoutPath,
+      operation: "metadata.title",
+      kind: "exported_function",
+    });
+    expectFullRegistryValidationFailure(
+      { [layoutPath]: callableTitleSource },
+      layoutPath,
+      currentRegistryBaseline,
+    );
+  });
+
   it("fails closed for exported-binding aliases, composites, and receivers", () => {
     const aliasCases = [
       "export const holder = {}; const alias = holder;",
@@ -2071,6 +2362,32 @@ describe("Tenant isolation governance registry", () => {
 
     expect(errors).toContain(
       "governed operation is undeclared: src/server/services/event-service.ts#EventService.unregistered",
+    );
+  });
+
+  it("fails when Publication layout, not-found, or dynamic metadata routes are undeclared", () => {
+    const removedIds = new Set([
+      "home.detail.layout.route",
+      "home.detail.not-found.route",
+      "home.metadata.route",
+      "home.detail.metadata.route",
+      "events.student-detail.metadata.route",
+    ]);
+    const errors = validateTenantSurfaceRegistry({
+      ...currentRegistryBaseline,
+      registry: currentRegistryBaseline.registry.filter(
+        (entry) => !removedIds.has(entry.id),
+      ),
+    });
+
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        "governed surface is undeclared: src/app/(student)/publications/[publicationId]/layout.tsx",
+        "governed surface is undeclared: src/app/(student)/publications/[publicationId]/not-found.tsx",
+        "governed operation is undeclared: src/app/(student)/page.tsx#generateMetadata",
+        "governed operation is undeclared: src/app/(student)/publications/[publicationId]/page.tsx#generateMetadata",
+        "governed operation is undeclared: src/app/(student)/events/[eventId]/page.tsx#generateMetadata",
+      ]),
     );
   });
 

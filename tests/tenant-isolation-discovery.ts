@@ -9,6 +9,7 @@ import {
   REVIEWED_NON_OPERATIONAL_MODULE_INITIALIZER_CONTRACTS,
   REVIEWED_NON_OPERATIONAL_MODULE_STATEMENT_CONTRACTS,
   REVIEWED_NON_OPERATIONAL_CONSTRUCTOR_CONTRACTS,
+  REVIEWED_STATIC_METADATA_TITLE_EXPRESSION_CONTRACTS,
 } from "@/server/tenancy/tenant-surface-registry";
 
 export const GOVERNED_SOURCE_EXTENSIONS = [
@@ -497,6 +498,110 @@ function isReviewedNonCallableReExport(
   );
 }
 
+function staticPropertyAccessPath(expression: ts.Expression): string[] | null {
+  const unwrapped = unwrapExpression(expression);
+  if (ts.isIdentifier(unwrapped)) {
+    return [unwrapped.text];
+  }
+  if (
+    ts.isPropertyAccessExpression(unwrapped) &&
+    unwrapped.questionDotToken === undefined
+  ) {
+    const prefix = staticPropertyAccessPath(unwrapped.expression);
+    return prefix === null ? null : [...prefix, unwrapped.name.text];
+  }
+  return null;
+}
+
+function staticTemplateShape(
+  expression: ts.Expression,
+): {
+  staticLiteralParts: string[];
+  staticExpressionPaths: string[][];
+} | null {
+  const unwrapped = unwrapExpression(expression);
+  if (!ts.isTemplateExpression(unwrapped)) {
+    return null;
+  }
+
+  const staticLiteralParts = [unwrapped.head.text];
+  const staticExpressionPaths: string[][] = [];
+  for (const span of unwrapped.templateSpans) {
+    const expressionPath = staticPropertyAccessPath(span.expression);
+    if (expressionPath === null) {
+      return null;
+    }
+    staticExpressionPaths.push(expressionPath);
+    staticLiteralParts.push(span.literal.text);
+  }
+  return { staticLiteralParts, staticExpressionPaths };
+}
+
+function sameStringPathList(
+  actual: readonly (readonly string[])[],
+  expected: readonly (readonly string[])[],
+): boolean {
+  return (
+    actual.length === expected.length &&
+    actual.every((path, index) =>
+      sameStringArray(path, expected[index] ?? []),
+    )
+  );
+}
+
+function isReviewedStaticMetadataTitleExpression(
+  implementationPath: string,
+  expressionName: string,
+  expression: ts.Expression,
+): boolean {
+  const contract = REVIEWED_STATIC_METADATA_TITLE_EXPRESSION_CONTRACTS.find(
+    (candidate) =>
+      candidate.implementationPath === implementationPath &&
+      candidate.expressionName === expressionName,
+  );
+  if (contract === undefined) {
+    return false;
+  }
+
+  const unwrapped = unwrapExpression(expression);
+  if (contract.expectedAstForm === "PropertyAccessExpression") {
+    if (!ts.isPropertyAccessExpression(unwrapped)) {
+      return false;
+    }
+    const propertyPath = staticPropertyAccessPath(unwrapped);
+    return (
+      propertyPath !== null &&
+      sameStringArray(propertyPath, contract.staticPropertyPath) &&
+      hasExactNamedImport(
+        unwrapped.getSourceFile(),
+        "@/components/campus-home/campus-home-content",
+        "campusHomeContent",
+      )
+    );
+  }
+
+  if (!ts.isTemplateExpression(unwrapped)) {
+    return false;
+  }
+  const templateShape = staticTemplateShape(unwrapped);
+  return (
+    templateShape !== null &&
+    sameStringArray(
+      templateShape.staticLiteralParts,
+      contract.staticLiteralParts,
+    ) &&
+    sameStringPathList(
+      templateShape.staticExpressionPaths,
+      contract.staticExpressionPaths,
+    ) &&
+    hasExactNamedImport(
+      unwrapped.getSourceFile(),
+      "@/components/sports/student-sports-content",
+      "studentSportsContent",
+    )
+  );
+}
+
 function modifierNames(node: ts.Node): string[] {
   if (!ts.canHaveModifiers(node)) {
     return [];
@@ -790,10 +895,68 @@ function isReviewedDatabaseInitializer(expression: ts.Expression): boolean {
   );
 }
 
+function hasExactNamedImport(
+  sourceFile: ts.SourceFile,
+  moduleName: string,
+  bindingName: string,
+): boolean {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement)) {
+      continue;
+    }
+    if (
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== moduleName
+    ) {
+      continue;
+    }
+    const importClause = statement.importClause;
+    if (
+      importClause === undefined ||
+      importClause.isTypeOnly ||
+      importClause.namedBindings === undefined ||
+      !ts.isNamedImports(importClause.namedBindings)
+    ) {
+      continue;
+    }
+    for (const element of importClause.namedBindings.elements) {
+      const importedName = element.propertyName?.text ?? element.name.text;
+      if (
+        !element.isTypeOnly &&
+        importedName === bindingName &&
+        element.name.text === bindingName
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isReviewedReactCacheWrappedFunctionInitializer(
+  expression: ts.Expression,
+  sourceFile: ts.SourceFile,
+): boolean {
+  const unwrapped = unwrapExpression(expression);
+  if (!ts.isCallExpression(unwrapped) || unwrapped.arguments.length !== 1) {
+    return false;
+  }
+  if (!hasExactNamedImport(sourceFile, "react", "cache")) {
+    return false;
+  }
+  const callee = unwrapExpression(unwrapped.expression);
+  if (!ts.isIdentifier(callee) || callee.text !== "cache") {
+    return false;
+  }
+  const argument = unwrapped.arguments[0];
+  return argument !== undefined && isFunctionValue(argument);
+}
+
 function isReviewedNonOperationalModuleInitializer(
   implementationPath: string,
   bindingName: string,
   initializer: ts.Expression,
+  sourceFile: ts.SourceFile,
 ): boolean {
   const contract = REVIEWED_NON_OPERATIONAL_MODULE_INITIALIZER_CONTRACTS.find(
     (candidate) =>
@@ -809,6 +972,11 @@ function isReviewedNonOperationalModuleInitializer(
       return isReviewedPostgresConnectionStringInitializer(initializer);
     case "database_cache_or_create":
       return isReviewedDatabaseInitializer(initializer);
+    case "react_cache_wrapped_function":
+      return isReviewedReactCacheWrappedFunctionInitializer(
+        initializer,
+        sourceFile,
+      );
     default:
       return false;
   }
@@ -885,8 +1053,14 @@ function isReviewedNonOperationalModuleStatement(
   );
 }
 
+type InertInitializerContext = Readonly<{
+  implementationPath: string;
+  expressionName: string;
+}>;
+
 function isEagerlyInertInitializer(
   expression: ts.Expression,
+  context?: InertInitializerContext,
   visited = new Set<ts.Node>(),
 ): boolean {
   const unwrapped = unwrapExpression(expression);
@@ -895,6 +1069,17 @@ function isEagerlyInertInitializer(
   }
   const nextVisited = new Set(visited);
   nextVisited.add(unwrapped);
+
+  if (
+    context !== undefined &&
+    isReviewedStaticMetadataTitleExpression(
+      context.implementationPath,
+      context.expressionName,
+      unwrapped,
+    )
+  ) {
+    return true;
+  }
 
   if (
     ts.isLiteralExpression(unwrapped) ||
@@ -911,11 +1096,18 @@ function isEagerlyInertInitializer(
   }
 
   if (ts.isArrayLiteralExpression(unwrapped)) {
+    const elementContext =
+      context === undefined
+        ? undefined
+        : {
+            implementationPath: context.implementationPath,
+            expressionName: `${context.expressionName}[]`,
+          };
     return unwrapped.elements.every(
       (element) =>
         !ts.isSpreadElement(element) &&
         ts.isExpression(element) &&
-        isEagerlyInertInitializer(element, nextVisited),
+        isEagerlyInertInitializer(element, elementContext, nextVisited),
     );
   }
 
@@ -929,9 +1121,21 @@ function isEagerlyInertInitializer(
         return propertyNameText(property.name) !== null;
       }
       if (ts.isPropertyAssignment(property)) {
-        return (
-          propertyNameText(property.name) !== null &&
-          isEagerlyInertInitializer(property.initializer, nextVisited)
+        const propertyName = propertyNameText(property.name);
+        if (propertyName === null) {
+          return false;
+        }
+        const propertyContext =
+          context === undefined
+            ? undefined
+            : {
+                implementationPath: context.implementationPath,
+                expressionName: `${context.expressionName}.${propertyName}`,
+              };
+        return isEagerlyInertInitializer(
+          property.initializer,
+          propertyContext,
+          nextVisited,
         );
       }
       if (ts.isShorthandPropertyAssignment(property)) {
@@ -1003,6 +1207,16 @@ function recordExposedExpression(
   const unwrapped = unwrapExpression(expression);
 
   if (isReviewedNonCallableExport(implementationPath, prefix, unwrapped)) {
+    return;
+  }
+
+  if (
+    isReviewedStaticMetadataTitleExpression(
+      implementationPath,
+      prefix,
+      unwrapped,
+    )
+  ) {
     return;
   }
 
@@ -1936,13 +2150,19 @@ function classifyTopLevelVariableStatement(
         implementationPath,
         declaration.name.text,
         declaration.initializer,
+        sourceFile,
       )
     ) {
       hasReviewedInitializer = true;
       continue;
     }
 
-    if (!isEagerlyInertInitializer(declaration.initializer)) {
+    if (
+      !isEagerlyInertInitializer(declaration.initializer, {
+        implementationPath,
+        expressionName: declaration.name.text,
+      })
+    ) {
       return "unsupported_runtime";
     }
   }

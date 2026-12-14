@@ -3381,6 +3381,7 @@ describe("durable capability commit-time authorization", () => {
       role: "publisher",
       capability: "publication.publish",
       moduleScope: "publication",
+      createdAt: TERM_START,
       expiresAt: GRANT_END,
     });
     await expect(
@@ -3757,6 +3758,7 @@ describe("durable capability commit-time authorization", () => {
           role: "publisher",
           capability: "publication.create",
           moduleScope: "publication",
+          createdAt: TERM_START,
           expiresAt: GRANT_END,
         });
     } catch (error) {
