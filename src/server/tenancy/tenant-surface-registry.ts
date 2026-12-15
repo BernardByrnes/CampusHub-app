@@ -3667,6 +3667,16 @@ export const tenantSurfaceRegistry = [
     operation: "POST",
   },
   {
+    id: "publication.ordinary-form-save",
+    category: "application_service",
+    implementationPath: "src/server/publications/save-ordinary-publication-draft.ts",
+    surface: "saveOrdinaryPublicationDraft",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Internal engineering composition resolves the exact current MFA session and explicit Tenant Membership before routing ordinary form inputs through existing atomic create/edit services.",
+    requiredNegativeTestIds: ["publication.create", "publication.edit"],
+    operation: "saveOrdinaryPublicationDraft",
+  },
+  {
     id: "auth.student-home-context",
     category: "application_service",
     implementationPath: "src/server/context/student-home-context.ts",

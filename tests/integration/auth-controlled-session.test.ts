@@ -444,6 +444,70 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     expect(await locked({ ...reference, sessionId: randomUUID() })).toBe(false);
     expect(await locked({ ...reference, sessionId: oldSession.session.id })).toBe(false);
 
+    // Exercise the actual form-to-database composition using the provider's
+    // signed session cookie, rather than a fabricated session reference.
+    const { saveOrdinaryPublicationDraft } = await import("@/server/publications/save-ordinary-publication-draft");
+    const tenantId = testTenantId!;
+    const membershipId = testMembershipId!;
+    const form = (title: string, version?: number) => {
+      const data = new FormData();
+      data.set("type", "notice");
+      data.set("title", title);
+      data.set("body", "Synthetic ordinary publication");
+      if (version !== undefined) data.set("expectedVersion", String(version));
+      return data;
+    };
+    const createTarget = { kind: "create", authorOfficeLabel: "Synthetic Communications Office" } as const;
+    const headersFor = (value: string) => new Headers({ cookie: value });
+    const validHeaders = headersFor(completed);
+    const draftDenied = { outcome: "DENIED", code: "PERMISSION_DENIED" };
+    expect(await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, createTarget, form("No grant"))).toEqual(draftDenied);
+    // These are explicit, isolated engineering fixtures, not role-provisioning
+    // functionality or defaults for real tenants.
+    const clock = await db.execute(sql`select clock_timestamp() as now`);
+    const now = new Date(String(clock.rows[0]?.now));
+    const termId = randomUUID();
+    try {
+      await db.insert(schema.tenantModuleStates).values({ tenantId, module: "publication", enabled: true });
+      await db.insert(schema.guildTerms).values({
+        id: termId, tenantId, label: "Synthetic MFA Publisher term", status: "active",
+        startsAt: new Date(now.getTime() - 60_000),
+        endsAt: new Date(now.getTime() + 3600_000),
+      });
+      await db.insert(schema.roleGrants).values(
+        (["publication.create", "publication.edit"] as const).map(capability => ({
+          tenantId, membershipId, guildTermId: termId, role: "publisher" as const,
+          moduleScope: "publication" as const, capability,
+          expiresAt: new Date(now.getTime() + 1800_000),
+        })),
+      );
+      expect(await saveOrdinaryPublicationDraft(headersFor(old), testTenantSlug, createTarget, form("Old session"))).toEqual(draftDenied);
+      expect(await saveOrdinaryPublicationDraft(validHeaders, "missing-tenant-" + randomUUID(), createTarget, form("Wrong tenant"))).toEqual(draftDenied);
+      const forged = form("Forged");
+      forged.set("authorOfficeLabel", "Forged office");
+      expect(await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, createTarget, forged)).toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+      const created = await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, createTarget, form("Draft from actual MFA session"));
+      expect(created.outcome).toBe("CREATED");
+      if (created.outcome !== "CREATED") throw new Error("Expected authorized form creation");
+      const editTarget = { kind: "edit", publicationId: created.publication.id } as const;
+      expect(await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, editTarget, form("Future version", 2))).toEqual({ outcome: "DENIED", code: "VERSION_CONFLICT" });
+      const edited = await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, editTarget, form("Edited from actual MFA session", 1));
+      expect(edited).toMatchObject({ outcome: "UPDATED", publication: {
+        tenantId, version: 2, title: "Edited from actual MFA session",
+        authorOfficeLabel: createTarget.authorOfficeLabel, priority: "standard",
+        visibility: "MEMBERS", audienceMode: "entire_tenant", lifecycle: "draft",
+      } });
+      expect(await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, editTarget, form("Stale", 1))).toEqual({ outcome: "DENIED", code: "VERSION_CONFLICT" });
+      const rows = await db.select().from(schema.publications).where(eq(schema.publications.tenantId, tenantId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ version: 2, title: "Edited from actual MFA session" });
+    } finally {
+      await db.delete(schema.publications).where(eq(schema.publications.tenantId, tenantId));
+      await db.delete(schema.roleGrants).where(eq(schema.roleGrants.guildTermId, termId));
+      await db.delete(schema.guildTerms).where(eq(schema.guildTerms.id, termId));
+      await db.delete(schema.tenantModuleStates).where(eq(schema.tenantModuleStates.tenantId, tenantId));
+    }
+
     // A separate PostgreSQL connection cannot change any locked authority row
     // while the consumer transaction owns its share locks.
     const invalidator = await runtime.pool.connect();
