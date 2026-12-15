@@ -7,7 +7,7 @@ import { twoFactor } from "better-auth/plugins";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 
 import { getServerEnv } from "@/server/config/env";
-import { db } from "@/server/db/client";
+import { db, type CampusHubDatabase } from "@/server/db/client";
 import {
   authAccounts,
   authSessions,
@@ -151,26 +151,63 @@ export async function readCurrentMfaSession(requestHeaders: Headers): Promise<
     });
     if (!current) return null;
 
-    // Fetch only identity/session IDs, never credentials or tokens. Use the
-    // exact session established by the provider and the database's current time.
-    const now = sql<Date>`clock_timestamp()`;
-    const [verified] = await db
-      .select({ identitySubjectId: authUsers.id, sessionId: authSessions.id })
-      .from(authSessions)
-      .innerJoin(authUsers, eq(authSessions.userId, authUsers.id))
-      .innerJoin(authTwoFactors, eq(authTwoFactors.userId, authUsers.id))
-      .where(and(
-        eq(authSessions.id, current.session.id),
-        eq(authUsers.id, current.user.id),
-        eq(authUsers.twoFactorEnabled, true),
-        eq(authTwoFactors.verified, true),
-        eq(authSessions.mfaVerifiedAt, authSessions.createdAt),
-        lte(authSessions.mfaVerifiedAt, now),
-        gt(authSessions.expiresAt, now),
-      ))
-      .limit(1);
-    return verified ?? null;
+    return await readMfaSessionProof(db, { identitySubjectId: current.user.id, sessionId: current.session.id });
   } catch {
     return null;
   }
+}
+
+type MfaSessionReference = Readonly<{ identitySubjectId: string; sessionId: string }>;
+type AuthTransaction = Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
+
+async function readMfaSessionProof(
+  database: Pick<CampusHubDatabase, "select">,
+  reference: MfaSessionReference,
+): Promise<MfaSessionReference | null> {
+  const now = sql<Date>`clock_timestamp()`;
+  const [verified] = await database
+    .select({ identitySubjectId: authUsers.id, sessionId: authSessions.id })
+    .from(authSessions)
+    .innerJoin(authUsers, eq(authSessions.userId, authUsers.id))
+    .innerJoin(authTwoFactors, eq(authTwoFactors.userId, authUsers.id))
+    .where(and(
+      eq(authSessions.id, reference.sessionId),
+      eq(authUsers.id, reference.identitySubjectId),
+      eq(authUsers.twoFactorEnabled, true),
+      eq(authTwoFactors.verified, true),
+      eq(authSessions.mfaVerifiedAt, authSessions.createdAt),
+      lte(authSessions.mfaVerifiedAt, now),
+      gt(authSessions.expiresAt, now),
+    ))
+    .limit(1);
+  return verified ?? null;
+}
+
+/**
+ * Engineering-only transaction primitive. Reference must originate from the
+ * server's current provider session, not request parameters. Acquire after
+ * existing Tenant/grant locks, before resource locks; call again after any
+ * blocking resource wait. The caller retains locks until commit or rollback.
+ * Factor replacement/reset remains closed; this is not a capability decision.
+ */
+export async function lockCurrentMfaSessionInTransaction(
+  transaction: AuthTransaction,
+  reference: MfaSessionReference,
+): Promise<boolean> {
+  if (!getAuth() || !reference?.identitySubjectId || !reference.sessionId) return false;
+  // Stable order: global account, factor, exact session. Select no credentials.
+  const accounts = await transaction.select({ id: authUsers.id }).from(authUsers)
+    .where(eq(authUsers.id, reference.identitySubjectId)).for("share");
+  if (accounts.length !== 1) return false;
+  const factors = await transaction.select({ id: authTwoFactors.id }).from(authTwoFactors)
+    .where(eq(authTwoFactors.userId, reference.identitySubjectId)).for("share");
+  if (factors.length !== 1) return false;
+  const sessions = await transaction.select({ id: authSessions.id }).from(authSessions)
+    .where(and(
+      eq(authSessions.id, reference.sessionId),
+      eq(authSessions.userId, reference.identitySubjectId),
+    )).for("share");
+  if (sessions.length !== 1) return false;
+  // Evaluate using a fresh database-clock query after all blocking waits.
+  return (await readMfaSessionProof(transaction, reference)) !== null;
 }

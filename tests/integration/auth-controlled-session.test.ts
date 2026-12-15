@@ -409,7 +409,7 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     expect(await session()).toBeNull();
     expect((await post("/two-factor/verify-totp", { code: code() }, true)).status).toBe(200);
     const completed = cookie();
-    const { readCurrentMfaSession } = await import("@/server/auth/auth");
+    const { readCurrentMfaSession, lockCurrentMfaSessionInTransaction } = await import("@/server/auth/auth");
     const preflight = (value = cookie()) => readCurrentMfaSession(new Headers({ cookie: value }));
     const live = await session(completed);
     expect(live).not.toBeNull();
@@ -430,7 +430,56 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     expect(await preflight(completed)).toBeNull();
     await db.update(schema.authUsers).set({ twoFactorEnabled: true })
       .where(eq(schema.authUsers.id, testUserId));
-    expect(await preflight(completed)).not.toBeNull();
+    const reference = await preflight(completed);
+    if (!reference) throw new Error("Expected a verified fixture session.");
+    const oldSession = await session(old);
+    if (!oldSession) throw new Error("Expected an older password-only fixture session.");
+
+    // The transaction primitive is fail-closed for the wrong identity, stale
+    // password sessions, missing sessions, and current account/factor changes.
+    const locked = (ref: typeof reference) =>
+      db.transaction(tx => lockCurrentMfaSessionInTransaction(tx, ref));
+    expect(await locked(reference)).toBe(true);
+    expect(await locked({ ...reference, identitySubjectId: randomUUID() })).toBe(false);
+    expect(await locked({ ...reference, sessionId: randomUUID() })).toBe(false);
+    expect(await locked({ ...reference, sessionId: oldSession.session.id })).toBe(false);
+
+    // A separate PostgreSQL connection cannot change any locked authority row
+    // while the consumer transaction owns its share locks.
+    const invalidator = await runtime.pool.connect();
+    try {
+      await db.transaction(async tx => {
+        expect(await lockCurrentMfaSessionInTransaction(tx, reference)).toBe(true);
+        for (const [statement, value] of [
+          ["UPDATE auth_users SET two_factor_enabled = false WHERE id = $1", testUserId],
+          ["UPDATE auth_two_factors SET verified = false WHERE user_id = $1", testUserId],
+          ["DELETE FROM auth_sessions WHERE id = $1", reference.sessionId],
+        ]) {
+          await invalidator.query("BEGIN");
+          try {
+            await invalidator.query("SET LOCAL lock_timeout = '200ms'");
+            await expect(invalidator.query(statement!, [value])).rejects.toMatchObject({ code: "55P03" });
+          } finally {
+            await invalidator.query("ROLLBACK");
+          }
+        }
+        expect(await lockCurrentMfaSessionInTransaction(tx, reference)).toBe(true);
+      });
+      // Invalidation can proceed after the consumer commits. Its committed
+      // state is then observed by the next consumer, with no cached permission.
+      await invalidator.query("UPDATE auth_two_factors SET verified = false WHERE user_id = $1", [testUserId]);
+      expect(await locked(reference)).toBe(false);
+      await invalidator.query("UPDATE auth_two_factors SET verified = true WHERE user_id = $1", [testUserId]);
+      // Force expiry on this synthetic session only; restore the original
+      // expiry for the subsequent replay and sign-out assertions.
+      const originalExpiry = await invalidator.query("SELECT expires_at FROM auth_sessions WHERE id = $1", [reference.sessionId]);
+      await invalidator.query("UPDATE auth_sessions SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1", [reference.sessionId]);
+      expect(await locked(reference)).toBe(false);
+      await invalidator.query("UPDATE auth_sessions SET expires_at = $2 WHERE id = $1", [reference.sessionId, originalExpiry.rows[0].expires_at]);
+      expect(await locked(reference)).toBe(true);
+    } finally {
+      invalidator.release();
+    }
     expect((await session())?.user.id).toBe(testUserId);
     expect(await proof()).toBeInstanceOf(Date);
     expect(await proof(old)).toBeNull();
@@ -448,6 +497,7 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     await auth.api.signOut({ headers: new Headers({ cookie: completed }) });
     expect(await session(completed)).toBeNull();
     expect(await preflight(completed)).toBeNull();
+    expect(await locked(reference)).toBe(false);
     // The rejected trusted-device request cannot
     // skip the next password+factor challenge.
     restore(completed);

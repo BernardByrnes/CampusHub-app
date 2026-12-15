@@ -88,6 +88,7 @@ export const APPROVED_GLOBAL_NON_TENANT_SURFACE_IDS = [
   "auth.persistence.two-factors",
   "global.auth.provider",
   "global.auth.mfa-session",
+  "global.auth.mfa-session-lock",
   "global.auth.route",
   "global.auth.sign-out",
 ] as const;
@@ -186,6 +187,11 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
     category: "infrastructure",
     implementationPath: "src/server/auth/auth.ts",
     operation: "readCurrentMfaSession",
+  },
+  "global.auth.mfa-session-lock": {
+    category: "infrastructure",
+    implementationPath: "src/server/auth/auth.ts",
+    operation: "lockCurrentMfaSessionInTransaction",
   },
   "global.auth.route": {
     category: "route",
@@ -3637,6 +3643,17 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: [],
     globalExemptionReason: "Global authentication preflight returns only server-owned identity and session IDs.",
     operation: "readCurrentMfaSession",
+  },
+  {
+    id: "global.auth.mfa-session-lock",
+    category: "infrastructure",
+    implementationPath: "src/server/auth/auth.ts",
+    surface: "lockCurrentMfaSessionInTransaction",
+    tenantScope: "GLOBAL_NON_TENANT",
+    isolationStrategy: "Locks global account, verified factor and exact session for fresh transaction-local MFA validation; no Tenant capability granted.",
+    requiredNegativeTestIds: [],
+    globalExemptionReason: "Global authentication facts only; Tenant authority must be checked separately.",
+    operation: "lockCurrentMfaSessionInTransaction",
   },
   {
     id: "global.auth.route",
