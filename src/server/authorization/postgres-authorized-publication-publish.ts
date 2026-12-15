@@ -18,6 +18,7 @@ import type { CampusHubDatabase } from "@/server/db/client";
 import {
   DrizzlePublicationRepository,
   type PublicationPublishAuditWriter,
+  type PublicationPublishPreparation,
 } from "@/server/repositories/publication-repository";
 import { PostgresCapabilityAuthorizer } from "./postgres-capability-authorizer";
 
@@ -142,6 +143,8 @@ export class PostgresAuthorizedPublicationPublishExecutor
         return { outcome: "DENIED", code: "PERMISSION_DENIED" };
       }
       return await this.dependencies.database.transaction(async (transaction) => {
+        const repository = new DrizzlePublicationRepository(this.dependencies.database);
+        const preparation: { result?: PublicationPublishPreparation } = {};
         const outcome = await new PostgresPrivilegedMutationAuthority().run(transaction, {
           request,
           capability: CAPABILITIES.PUBLICATION_PUBLISH,
@@ -159,16 +162,22 @@ export class PostgresAuthorizedPublicationPublishExecutor
             const verifier = this.dependencies.runtimeDatabaseAuthorityVerifier ?? verifyAuditRuntimeDatabaseAuthority;
             if (!(await verifier(transaction))) return "PERSISTENCE_FAILED";
             await this.dependencies.beforePublish?.();
+            preparation.result = await repository.preparePublicationPublishInTransaction(transaction, tenantId, publicationId, input);
+            if (!preparation.result.ok) return preparation.result.error === "RECONFIRM_REQUIRED" ? "NOT_READY" : preparation.result.error;
             return true;
           },
-          guardedMutation: ({ databaseTime, actorMembershipId }) =>
-            new DrizzlePublicationRepository(this.dependencies.database).publishPublicationInTransaction(
-              transaction, tenantId, publicationId, input, databaseTime, actorMembershipId, this.dependencies.auditEvents,
-            ),
+          guardedMutation: ({ databaseTime, actorMembershipId }) => {
+            if (!preparation.result?.ok) throw new Error("Missing locked publish preparation.");
+            return repository.publishPublicationInTransaction(
+              transaction, tenantId, publicationId, input, databaseTime, actorMembershipId, this.dependencies.auditEvents, preparation.result,
+            );
+          },
         });
         if (!outcome.ok) {
           if (outcome.code === "PERSISTENCE_FAILED") throw new Error("Publication publish failed; rolling back.");
-          return { outcome: "DENIED", code: outcome.code } as const;
+          const code = outcome.code === "NOT_READY" && preparation.result?.ok === false && preparation.result.error === "RECONFIRM_REQUIRED"
+            ? "RECONFIRM_REQUIRED" : outcome.code;
+          return { outcome: "DENIED", code } as const;
         }
         const mutation = outcome.value;
         if (!mutation.ok) {

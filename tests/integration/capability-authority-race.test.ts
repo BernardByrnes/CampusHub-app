@@ -1976,6 +1976,33 @@ describe("durable capability commit-time authorization", () => {
     });
   });
 
+  it("PUBLISH-AUTH-01b denies when the exact MFA session expires during audience preparation", async () => {
+    const fixture = await createFixture();
+    const publication = await createDraftPublication(fixture.tenant.id, { audienceMode: "entire_tenant" });
+    const expiry = new Date((await databaseNow()).getTime() + 1800);
+    await getDatabase().update(tables.authSessions).set({ expiresAt: expiry })
+      .where(eq(tables.authSessions.id, fixture.mfaSessionReference.sessionId));
+    const original = DrizzlePublicationRepository.prototype.preparePublicationPublishInTransaction;
+    const delayed = vi.spyOn(DrizzlePublicationRepository.prototype, "preparePublicationPublishInTransaction")
+      .mockImplementation(async function (this: InstanceType<typeof DrizzlePublicationRepository>, ...args) {
+        const result = await original.apply(this, args);
+        if (!result.ok) throw new Error("Expected valid audience preparation");
+        await waitUntilDatabaseTimeAtOrAfter(expiry);
+        return result;
+      });
+    try {
+      await expect(publishExecutor().publishAuthorizedPublication(
+        requestFor(fixture, "publication.publish"), fixture.tenant.id, publication.id,
+        { expectedVersion: 1, confirmedRecipientCount: 1 }, fixture.mfaSessionReference,
+      )).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+      expect(delayed).toHaveBeenCalledOnce();
+      await expect(publicationRow(publication.id)).resolves.toMatchObject({ version: 1, lifecycle: "draft" });
+      await expect(auditRowsForPublication(fixture.tenant.id, publication.id)).resolves.toHaveLength(0);
+    } finally {
+      delayed.mockRestore();
+    }
+  });
+
   it("PUBLISH-AUTH-02 denies after a committed revocation and preserves the draft", async () => {
     const fixture = await createFixture();
     const publication = await createDraftPublication(fixture.tenant.id, {

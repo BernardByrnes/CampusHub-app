@@ -1745,6 +1745,16 @@ export const tenantSurfaceRegistry = [
       "DrizzlePublicationRepository.updatePublicationDraftInTransaction",
   },
   {
+    id: "publication.repository.prepare-publish",
+    category: "repository",
+    implementationPath: "src/server/repositories/publication-repository.ts",
+    surface: "DrizzlePublicationRepository.preparePublicationPublishInTransaction",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Same-Tenant locked draft, version, audience confirmation and audit facts are resolved inside the caller transaction before the final authority clock.",
+    requiredNegativeTestIds: ["publication.publish"],
+    operation: "DrizzlePublicationRepository.preparePublicationPublishInTransaction",
+  },
+  {
     id: "publication.repository.atomic-publish",
     category: "repository",
     implementationPath: "src/server/repositories/publication-repository.ts",

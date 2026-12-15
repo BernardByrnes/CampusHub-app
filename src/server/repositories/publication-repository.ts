@@ -121,6 +121,10 @@ export type PublicationPublishMutationResult =
         | "PERSISTENCE_FAILED";
     }>;
 
+export type PublicationPublishPreparation =
+  | Readonly<{ ok: true; publication: Publication; auditFacts: PublicationPublishedAuditEventFacts }>
+  | Extract<PublicationPublishMutationResult, { ok: false }>;
+
 function toPublication(row: PublicationRow): Publication | null {
   const type = parsePublicationType(row.type);
   const priority = parsePublicationPriority(row.priority);
@@ -1219,28 +1223,18 @@ export class DrizzlePublicationRepository {
     }
   }
 
-  public async publishPublicationInTransaction(
+  /** Resolve the locked audience and audit facts before the final authority clock. */
+  public async preparePublicationPublishInTransaction(
     transaction: PublicationPublishDatabase,
     tenantId: string,
     publicationId: string,
     input: PublishPublicationInput,
-    occurredAt: Date,
-    actorMembershipId: string,
-    auditEvents: PublicationPublishAuditWriter,
-  ): Promise<PublicationPublishMutationResult> {
-    if (
-      !isUuid(tenantId) ||
-      !isUuid(publicationId) ||
-      !isUuid(actorMembershipId) ||
-      !isPositivePublicationVersion(input.expectedVersion) ||
-      !Number.isInteger(input.confirmedRecipientCount) ||
-      input.confirmedRecipientCount < 0 ||
-      !(occurredAt instanceof Date) ||
-      Number.isNaN(occurredAt.getTime())
-    ) {
+  ): Promise<PublicationPublishPreparation> {
+    if (!isUuid(tenantId) || !isUuid(publicationId) ||
+        !isPositivePublicationVersion(input.expectedVersion) ||
+        !Number.isInteger(input.confirmedRecipientCount) || input.confirmedRecipientCount < 0) {
       return { ok: false, error: "PERSISTENCE_FAILED" };
     }
-
     const snapshot = await readPublicationAudienceSnapshotForPublish(
       transaction,
       tenantId,
@@ -1255,15 +1249,6 @@ export class DrizzlePublicationRepository {
     }
 
     if (snapshot.publication.lifecycle !== "draft") {
-      return { ok: false, error: "INVALID_STATE" };
-    }
-
-    if (
-      !isPublicationExpiryValidAtPublish(
-        snapshot.publication.expiresAt,
-        occurredAt,
-      )
-    ) {
       return { ok: false, error: "INVALID_STATE" };
     }
 
@@ -1299,6 +1284,42 @@ export class DrizzlePublicationRepository {
     if (auditFacts === null) {
       return { ok: false, error: "NOT_READY" };
     }
+
+    return { ok: true, publication: snapshot.publication, auditFacts };
+  }
+
+  public async publishPublicationInTransaction(
+    transaction: PublicationPublishDatabase,
+    tenantId: string,
+    publicationId: string,
+    input: PublishPublicationInput,
+    occurredAt: Date,
+    actorMembershipId: string,
+    auditEvents: PublicationPublishAuditWriter,
+    prepared: Extract<PublicationPublishPreparation, { ok: true }>,
+  ): Promise<PublicationPublishMutationResult> {
+    if (
+      !isUuid(tenantId) ||
+      !isUuid(publicationId) ||
+      !isUuid(actorMembershipId) ||
+      !isPositivePublicationVersion(input.expectedVersion) ||
+      !Number.isInteger(input.confirmedRecipientCount) ||
+      input.confirmedRecipientCount < 0 ||
+      !(occurredAt instanceof Date) ||
+      Number.isNaN(occurredAt.getTime())
+    ) {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
+
+    if (prepared.publication.tenantId !== tenantId || prepared.publication.id !== publicationId ||
+        prepared.publication.version !== input.expectedVersion || prepared.publication.lifecycle !== "draft" ||
+        prepared.auditFacts.confirmedRecipientCount !== input.confirmedRecipientCount) {
+      return { ok: false, error: "PERSISTENCE_FAILED" };
+    }
+    if (!isPublicationExpiryValidAtPublish(prepared.publication.expiresAt, occurredAt)) {
+      return { ok: false, error: "INVALID_STATE" };
+    }
+    const auditFacts = prepared.auditFacts;
 
     const publishedRows = await transaction
       .update(publications)
