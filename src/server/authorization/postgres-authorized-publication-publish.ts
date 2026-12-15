@@ -8,6 +8,7 @@ import type {
 } from "@/application/content/publish-publication";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
 import type { PublishPublicationInput } from "@/domain/content/publication-publish";
+import { isPublication } from "@/domain/content/publication";
 import { isUuid } from "@/domain/identifiers/uuid";
 import type { CampusHubDatabase } from "@/server/db/client";
 import {
@@ -180,12 +181,24 @@ export class PostgresAuthorizedPublicationPublishExecutor
             actorMembershipId,
             this.dependencies.auditEvents,
           );
-        if (mutation.ok) {
-          await this.dependencies.afterPublishMutation?.();
+        if (!mutation.ok) {
+          // Persistence failures may be reported after a write.
+          if (mutation.error === "PERSISTENCE_FAILED") {
+            throw new Error("Publication persistence failed; rolling back.");
+          }
+          return { outcome: "DENIED", code: mutation.error } as const;
         }
-        return mutation.ok
-          ? ({ outcome: "PUBLISHED", publication: mutation.publication } as const)
-          : ({ outcome: "DENIED", code: mutation.error } as const);
+        // Validate the success contract before committing business and audit rows.
+        if (!isPublication(mutation.publication) ||
+            mutation.publication.tenantId !== tenantId ||
+            mutation.publication.id !== publicationId ||
+            mutation.publication.version !== input.expectedVersion + 1 ||
+            mutation.publication.lifecycle !== "published" ||
+            mutation.publication.publishAt === null) {
+          throw new Error("Invalid persisted Publication result; rolling back.");
+        }
+        await this.dependencies.afterPublishMutation?.();
+        return { outcome: "PUBLISHED", publication: mutation.publication } as const;
       });
     } catch {
       return { outcome: "DENIED", code: "PERSISTENCE_FAILED" };

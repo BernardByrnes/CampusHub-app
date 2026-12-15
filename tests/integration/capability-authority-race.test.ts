@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Pool, type PoolClient } from "pg";
 
 import type * as schema from "@/server/db/schema";
@@ -2144,6 +2144,37 @@ describe("durable capability commit-time authorization", () => {
       publishAt: null,
     });
     await expect(auditRowsForPublication(fixture.tenant.id, publication.id)).resolves.toHaveLength(0);
+  });
+
+  it.each(["denial", "wrong-version"] as const)("PUBLISH-ROLLBACK-03 rejects a bad post-write result (%s) without committing publication or audit", async mode => {
+    const fixture = await createFixture();
+    const publication = await createDraftPublication(fixture.tenant.id, {
+      audienceMode: "entire_tenant",
+    });
+    const original = DrizzlePublicationRepository.prototype.publishPublicationInTransaction;
+    const failure = vi.spyOn(DrizzlePublicationRepository.prototype, "publishPublicationInTransaction")
+      .mockImplementation(async function (this: InstanceType<typeof DrizzlePublicationRepository>, ...args) {
+        const result = await original.apply(this, args);
+        if (!result.ok) throw new Error("Expected test lifecycle update and audit append to succeed");
+        return mode === "denial"
+          ? { ok: false, error: "PERSISTENCE_FAILED" }
+          : { ok: true, publication: { ...result.publication, version: result.publication.version + 1 } };
+      });
+    try {
+      await expect(publishExecutor().publishAuthorizedPublication(
+        requestFor(fixture, "publication.publish"),
+        fixture.tenant.id,
+        publication.id,
+        { expectedVersion: 1, confirmedRecipientCount: 1 },
+      )).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
+      expect(failure).toHaveBeenCalledOnce();
+      await expect(publicationRow(publication.id)).resolves.toMatchObject({
+        version: 1, lifecycle: "draft", publishAt: null,
+      });
+      await expect(auditRowsForPublication(fixture.tenant.id, publication.id)).resolves.toHaveLength(0);
+    } finally {
+      failure.mockRestore();
+    }
   });
 
   it("A6-AUDIT-01 rejects UPDATE, DELETE, and TRUNCATE while retaining the event", async () => {
