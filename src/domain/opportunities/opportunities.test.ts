@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+  OPPORTUNITY_TYPES, parseOpportunityDraftInput, parseOpportunityApplicationUrl,
+  isOpportunityDeadlineOpen, opportunityDeadlineTreatment,
+} from "./opportunities";
+import { evaluateOpportunityVetting, type OpportunityVettingFacts } from "./opportunity-vetting";
+
+const scope = { tenantId: "00000000-0000-4000-8000-000000000001", opportunityId: "00000000-0000-4000-8000-000000000002", version: 1 };
+const now = new Date("2027-01-01T12:00:00Z");
+const deadline = new Date("2027-01-08T12:00:00Z");
+const form = {
+  type: "internship", title: " Summer internship ", description: "Engineering placement",
+  providerName: "Example Organisation", eligibility: "Final year students",
+  deadline, applicationMethod: "Apply through the provider's website",
+  applicationUrl: "https://example.org/apply", visibility: "MEMBERS",
+  audienceMode: "entire_tenant", audienceGroups: [],
+};
+function draft(overrides: Record<string, unknown> = {}) {
+  const parsed = parseOpportunityDraftInput({ ...form, ...overrides }, scope);
+  if (!parsed) throw new Error("Invalid test draft");
+  return parsed;
+}
+const facts: OpportunityVettingFacts = {
+  tenantId: scope.tenantId, opportunityId: scope.opportunityId,
+  checkedVersion: 1, checkedUrl: form.applicationUrl,
+  providerIdentity: "confirmed", paymentRequirement: "none", contactDetails: "confirmed",
+  awardingBody: "unknown", domainMismatch: false, redirect: false,
+  prohibitedDomain: false, prohibitedCategory: false, prohibitedBehaviour: false,
+};
+
+describe("Opportunity authoring and deadline contract", () => {
+  it.each(OPPORTUNITY_TYPES)("accepts the specified opportunity type %s", type => {
+    expect(draft({ type }).type).toBe(type);
+  });
+  it("normalizes text and copies mutable date and audience input", () => {
+    const input = { ...form, deadline: new Date(deadline) };
+    const parsed = parseOpportunityDraftInput(input, scope)!;
+    expect(parsed.title).toBe("Summer internship");
+    expect(parsed.deadline).not.toBe(input.deadline);
+    expect(parsed.audienceGroups).not.toBe(input.audienceGroups);
+  });
+  it.each(Object.keys(form))("requires %s", key => {
+    const missing: Record<string, unknown> = { ...form };
+    delete missing[key];
+    expect(parseOpportunityDraftInput(missing, scope)).toBeNull();
+  });
+  it.each(["tenantId", "opportunityId", "lifecycle", "vettingApproved", "version", "imageUrl"])("rejects extra authoring key %s", key => {
+    expect(parseOpportunityDraftInput({ ...form, [key]: "forged" }, scope)).toBeNull();
+  });
+  it.each([
+    { type: "job" }, { title: " " }, { deadline: new Date(NaN) }, { deadline: null },
+    { visibility: "UNKNOWN" }, { audienceMode: "targeted" }, { eligibility: "" },
+    { audienceGroups: [{ dimension: "academic_year", provenancePolicy: "allow_self_declared", academicYears: [4] }] },
+  ])("rejects malformed draft %j", override => {
+    expect(parseOpportunityDraftInput({ ...form, ...override }, scope)).toBeNull();
+  });
+  it("reuses the canonical audience dimensions and rejects duplicate groups", () => {
+    const group = { dimension: "academic_year", provenancePolicy: "allow_self_declared", academicYears: [4] };
+    expect(draft({ audienceMode: "targeted", audienceGroups: [group] }).audienceGroups).toEqual([group]);
+    expect(parseOpportunityDraftInput({ ...form, audienceMode: "targeted", audienceGroups: [group, group] }, scope)).toBeNull();
+    expect(parseOpportunityDraftInput(form, { ...scope, tenantId: "invalid" })).toBeNull();
+  });
+  it.each(["http://example.org", "javascript:alert(1)", "//example.org", "https://", "https://user:password@example.org", "https://example.org/ a", "https://example.org\\path", " https://example.org", "https://example.org\n/path"])("rejects unsafe or malformed HTTPS syntax %j", url => {
+    expect(parseOpportunityApplicationUrl(url)).toBeNull();
+  });
+  it("canonicalizes HTTPS without claiming the destination is legitimate", () => {
+    expect(parseOpportunityApplicationUrl("HTTPS://EXAMPLE.ORG/apply")).toBe("https://example.org/apply");
+  });
+  it("uses a strict deadline boundary", () => {
+    expect(isOpportunityDeadlineOpen(deadline, now)).toBe(true);
+    expect(isOpportunityDeadlineOpen(now, now)).toBe(false);
+    expect(isOpportunityDeadlineOpen(now, deadline)).toBe(false);
+    expect(isOpportunityDeadlineOpen(deadline, new Date(NaN))).toBe(false);
+  });
+  it("expires published opportunities at the deadline without exposing hidden states", () => {
+    expect(opportunityDeadlineTreatment("published", deadline, now)).toBe("active");
+    expect(opportunityDeadlineTreatment("published", deadline, deadline)).toBe("expired");
+    expect(opportunityDeadlineTreatment("expired", deadline, now)).toBe("expired");
+    for (const state of ["draft", "under_review", "suspended", "unpublished", "unknown"]) {
+      expect(opportunityDeadlineTreatment(state, now, deadline)).toBe("hidden");
+    }
+  });
+});
+
+describe("Opportunity vetting — non-overridable blocks and review", () => {
+  it("passes only current complete checks, not a publish authorization", () => {
+    expect(evaluateOpportunityVetting(draft(), scope, facts, now)).toEqual({ status: "CHECKS_PASSED" });
+  });
+  it.each([
+    [{ paymentRequirement: "required" }, "PAYMENT_REQUIRED"],
+    [{ prohibitedDomain: true }, "PROHIBITED_DOMAIN"],
+    [{ prohibitedCategory: true }, "PROHIBITED_CATEGORY"],
+    [{ prohibitedBehaviour: true }, "PROHIBITED_BEHAVIOUR"],
+  ] as const)("hard-blocks %j even with soft flags", (override, reason) => {
+    expect(evaluateOpportunityVetting(draft(), scope, { ...facts, ...override, domainMismatch: true }, now))
+      .toEqual({ status: "BLOCKED", reasons: [reason] });
+  });
+  it.each([
+    [{ providerIdentity: "weak" }, "WEAK_PROVIDER_EVIDENCE"],
+    [{ contactDetails: "unverifiable" }, "UNVERIFIABLE_CONTACT"],
+    [{ domainMismatch: true }, "DOMAIN_MISMATCH"],
+    [{ redirect: true }, "REDIRECT"],
+  ] as const)("requires review for %j", (override, reason) => {
+    expect(evaluateOpportunityVetting(draft(), scope, { ...facts, ...override }, now))
+      .toEqual({ status: "REVIEW_REQUIRED", reasons: [reason] });
+  });
+  it.each([
+    { paymentRequirement: "unknown" }, { prohibitedDomain: null }, { prohibitedCategory: null },
+    { prohibitedBehaviour: null }, { providerIdentity: "unknown" }, { contactDetails: "unknown" },
+    { checkedVersion: 2 }, { checkedUrl: "https://example.org/other" }, { tenantId: scope.opportunityId },
+    { opportunityId: scope.tenantId },
+  ] satisfies Partial<OpportunityVettingFacts>[])("fails closed for incomplete or stale facts %j", override => {
+    expect(evaluateOpportunityVetting(draft(), scope, { ...facts, ...override }, now).status).toBe("INCOMPLETE");
+  });
+  it("requires actual checks and a positive version", () => {
+    expect(evaluateOpportunityVetting(draft(), scope, null, now).status).toBe("INCOMPLETE");
+    expect(evaluateOpportunityVetting(draft(), { ...scope, version: 0 }, facts, now).status).toBe("INCOMPLETE");
+  });
+  it.each(["scholarship", "fellowship"])("requires an identifiable awarding body for %s", type => {
+    expect(evaluateOpportunityVetting(draft({ type }), scope, facts, now)).toMatchObject({ status: "INCOMPLETE", reasons: ["AWARDING_BODY_UNCONFIRMED"] });
+    expect(evaluateOpportunityVetting(draft({ type }), scope, { ...facts, awardingBody: "confirmed" }, now)).toEqual({ status: "CHECKS_PASSED" });
+  });
+  it("rechecks URL and deadline at publish time", () => {
+    expect(evaluateOpportunityVetting(draft(), scope, facts, deadline)).toMatchObject({ status: "BLOCKED", reasons: ["DEADLINE_NOT_OPEN"] });
+    expect(evaluateOpportunityVetting({ ...draft(), applicationUrl: "http://example.org" }, scope, facts, now)).toMatchObject({ status: "BLOCKED", reasons: ["INVALID_APPLICATION_URL"] });
+  });
+});
