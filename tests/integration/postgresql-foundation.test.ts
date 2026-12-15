@@ -34,6 +34,7 @@ import { TENANT_LIFECYCLE_STATUSES } from "@/domain/tenancy/tenant";
 import type { CampusHubDatabase } from "@/server/db/client";
 import { memberships } from "@/server/db/schema/membership";
 import type { MembershipRow, NewMembershipRow } from "@/server/db/schema/membership";
+import { authSessions, authTwoFactors, authUsers } from "@/server/db/schema/auth";
 import { guildTerms, roleGrants } from "@/server/db/schema/governance";
 import type {
   GuildTermRow,
@@ -46,7 +47,7 @@ import type {
   NewPublicationRow,
   PublicationRow,
 } from "@/server/db/schema/publication";
-import { tenants } from "@/server/db/schema/tenant";
+import { tenants, tenantModuleStates } from "@/server/db/schema/tenant";
 import type { NewTenantRow, TenantRow } from "@/server/db/schema/tenant";
 import type { Pool } from "pg";
 
@@ -163,6 +164,7 @@ let serverVersion = "";
 let currentDatabaseName = "";
 let sequence = 0;
 const syntheticTenantIds = new Set<string>();
+const syntheticAuthUserIds = new Set<string>();
 
 function getDatabase(): CampusHubDatabase {
   if (!databaseHandle) {
@@ -515,6 +517,44 @@ async function createRoleGrant(
   return row;
 }
 
+async function createSyntheticMfaSession(
+  identitySubjectId: string,
+): Promise<Readonly<{ identitySubjectId: string; sessionId: string }>> {
+  syntheticAuthUserIds.add(identitySubjectId);
+  await getDatabase().insert(authUsers).values({
+    id: identitySubjectId,
+    name: `Synthetic MFA fixture ${runPrefix}`,
+    email: `${identitySubjectId}@example.invalid`,
+    emailVerified: false,
+    twoFactorEnabled: true,
+  });
+  await getDatabase().insert(authTwoFactors).values({
+    id: randomUUID(),
+    userId: identitySubjectId,
+    secret: "synthetic-test-only-not-a-secret",
+    backupCodes: "[]",
+    verified: true,
+  });
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  const sessionRows = await getDatabase()
+    .insert(authSessions)
+    .values({
+      id: randomUUID(),
+      token: `synthetic-token-${randomUUID()}`,
+      userId: identitySubjectId,
+      createdAt,
+      updatedAt: createdAt,
+      mfaVerifiedAt: createdAt,
+      expiresAt: new Date("2099-01-01T00:00:00.000Z"),
+    })
+    .returning({ id: authSessions.id });
+  const sessionId = sessionRows[0]?.id;
+  if (sessionId === undefined) {
+    throw new Error("Synthetic MFA session insert returned no row.");
+  }
+  return { identitySubjectId, sessionId };
+}
+
 async function createPublication(
   tenantId: string,
   overrides: Partial<NewPublicationRow> = {},
@@ -747,6 +787,11 @@ afterAll(async () => {
       await databaseHandle
         .delete(publications)
         .where(inArray(publications.tenantId, [...syntheticTenantIds]));
+      await databaseHandle
+        .delete(tenantModuleStates)
+        .where(
+          inArray(tenantModuleStates.tenantId, [...syntheticTenantIds]),
+        );
     }
     await databaseHandle
       .delete(memberships)
@@ -754,6 +799,11 @@ afterAll(async () => {
     await databaseHandle
       .delete(tenants)
       .where(like(tenants.slug, `${runPrefix}%`));
+    if (syntheticAuthUserIds.size > 0) {
+      await databaseHandle
+        .delete(authUsers)
+        .where(inArray(authUsers.id, [...syntheticAuthUserIds]));
+    }
   } finally {
     await connectionPool?.end();
   }
@@ -1012,6 +1062,13 @@ describe("real Supabase PostgreSQL foundation", () => {
     });
     const termA = await createGuildTerm(tenantA.id);
     await createRoleGrant(tenantA.id, termA.id, membershipA.id);
+    await getDatabase().insert(tenantModuleStates).values({
+      tenantId: tenantA.id,
+      module: "publication",
+      enabled: true,
+      version: 1,
+    });
+    const mfaSessionReference = await createSyntheticMfaSession(identitySubjectId);
 
     const contextResolution = await getContextService().resolveRequestContext(
       { identitySubjectId },
@@ -1047,6 +1104,7 @@ describe("real Supabase PostgreSQL foundation", () => {
 
     const created = await service.createPublication({
       trustedContext: contextResolution.context,
+      mfaSessionReference,
       requestedTenantId: tenantA.id,
       publication: publicationInput,
     });
@@ -1077,6 +1135,7 @@ describe("real Supabase PostgreSQL foundation", () => {
     await expect(
       service.createPublication({
         trustedContext: contextResolution.context,
+        mfaSessionReference,
         requestedTenantId: tenantB.id,
         publication: {
           ...publicationInput,
@@ -1096,6 +1155,7 @@ describe("real Supabase PostgreSQL foundation", () => {
     await expect(
       service.createPublication({
         trustedContext: contextResolution.context,
+        mfaSessionReference,
         requestedTenantId: "banana",
         publication: publicationInput,
       }),

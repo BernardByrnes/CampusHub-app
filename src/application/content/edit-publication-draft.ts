@@ -9,6 +9,10 @@ import {
 } from "@/domain/authorization/capability-authorization";
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
 import {
+  parseMfaSessionReference,
+  type MfaSessionReference,
+} from "@/domain/authorization/mfa-session-reference";
+import {
   parseUpdatePublicationDraftInput,
   type UpdatePublicationDraftInput,
 } from "@/domain/content/publication-draft-edit";
@@ -19,6 +23,8 @@ import { parseTenantLifecycle } from "@/domain/tenancy/tenant";
 
 export type EditPublicationDraftCommand = Readonly<{
   trustedContext: TrustedRequestContext;
+  /** Server-owned exact MFA session reference; never accept this from a form. */
+  mfaSessionReference: MfaSessionReference;
   requestedTenantId: string;
   publicationId: string;
   edit: unknown;
@@ -62,6 +68,7 @@ export type AuthorizedPublicationDraftEditGateway = Readonly<{
     tenantId: string,
     publicationId: string,
     input: UpdatePublicationDraftInput,
+    mfaSessionReference: MfaSessionReference,
   ): Promise<AtomicPublicationDraftEditResult>;
 }>;
 
@@ -159,6 +166,17 @@ export class EditPublicationDraftService {
       return denied("TENANT_SCOPE_NOT_FOUND");
     }
 
+    const mfaSessionReference = parseMfaSessionReference(
+      input.mfaSessionReference,
+    );
+    if (
+      mfaSessionReference === null ||
+      mfaSessionReference.identitySubjectId !==
+        input.trustedContext.identitySubjectId
+    ) {
+      return denied("PERMISSION_DENIED");
+    }
+
     const authorizationRequest: CapabilityAuthorizationRequest = {
       actor: {
         identitySubjectId: input.trustedContext.identitySubjectId,
@@ -202,6 +220,7 @@ export class EditPublicationDraftService {
           input.requestedTenantId,
           input.publicationId,
           edit,
+          mfaSessionReference,
         );
       if (
         !isAtomicPublicationDraftEditResult(

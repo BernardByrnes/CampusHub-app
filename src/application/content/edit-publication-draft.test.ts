@@ -25,6 +25,11 @@ const trustedContext = {
   membershipStatus: "verified" as const,
 };
 
+const mfaSessionReference = {
+  identitySubjectId: trustedContext.identitySubjectId,
+  sessionId: "session-a",
+};
+
 const editInput: UpdatePublicationDraftInput = {
   expectedVersion: 1,
   type: "notice",
@@ -59,6 +64,7 @@ function command(
 ): EditPublicationDraftCommand {
   return {
     trustedContext,
+    mfaSessionReference,
     requestedTenantId: tenantAId,
     publicationId,
     edit: editInput,
@@ -122,7 +128,35 @@ describe("EditPublicationDraftService", () => {
       tenantAId,
       publicationId,
       editInput,
+      mfaSessionReference,
     );
+  });
+
+  it("fails closed without a valid server-owned MFA session reference matching the actor", async () => {
+    const invalidReferences: readonly unknown[] = [
+      undefined,
+      null,
+      {},
+      { identitySubjectId: trustedContext.identitySubjectId },
+      { identitySubjectId: trustedContext.identitySubjectId, sessionId: "" },
+      {
+        identitySubjectId: trustedContext.identitySubjectId,
+        sessionId: "session-a",
+        extra: "forged",
+      },
+      { identitySubjectId: "identity-b", sessionId: "session-a" },
+    ];
+    for (const invalidReference of invalidReferences) {
+      const { service, authorize, editAuthorizedPublication } = createService();
+      await expect(
+        service.editPublicationDraft({
+          ...command(),
+          mfaSessionReference: invalidReference as never,
+        }),
+      ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+      expect(authorize).not.toHaveBeenCalled();
+      expect(editAuthorizedPublication).not.toHaveBeenCalled();
+    }
   });
 
   it("rejects a Tenant mismatch before authorization or persistence", async () => {

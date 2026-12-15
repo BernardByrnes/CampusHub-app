@@ -1384,6 +1384,10 @@ async function publicationCreateProbe(): Promise<void> {
     assuranceLevel: "L2",
     membershipStatus: "verified",
   };
+  const mfaSessionReference = {
+    identitySubjectId: trustedContext.identitySubjectId,
+    sessionId: "fixture-session-a",
+  };
   const publicationInput: CreatePublicationDraftInput = {
     type: "news",
     title: "Tenant A create probe",
@@ -1401,6 +1405,7 @@ async function publicationCreateProbe(): Promise<void> {
   await expect(
     service.createPublication({
       trustedContext,
+      mfaSessionReference,
       requestedTenantId: tenantBId,
       publication: publicationInput,
     }),
@@ -1411,6 +1416,7 @@ async function publicationCreateProbe(): Promise<void> {
   await expect(
     service.createPublication({
       trustedContext,
+      mfaSessionReference,
       requestedTenantId: "banana",
       publication: publicationInput,
     }),
@@ -1420,6 +1426,7 @@ async function publicationCreateProbe(): Promise<void> {
   await expect(
     service.createPublication({
       trustedContext,
+      mfaSessionReference,
       requestedTenantId: tenantAId,
       publication: publicationInput,
     }),
@@ -1458,6 +1465,10 @@ async function publicationEditProbe(): Promise<void> {
     assuranceLevel: "L2",
     membershipStatus: "verified",
   };
+  const mfaSessionReference = {
+    identitySubjectId: trustedContext.identitySubjectId,
+    sessionId: "fixture-session-a",
+  };
   const editInput: UpdatePublicationDraftInput = {
     expectedVersion: 1,
     type: "notice",
@@ -1472,6 +1483,7 @@ async function publicationEditProbe(): Promise<void> {
   await expect(
     service.editPublicationDraft({
       trustedContext,
+      mfaSessionReference,
       requestedTenantId: tenantAId,
       publicationId: foreignPublicationId,
       edit: editInput,
@@ -1485,6 +1497,7 @@ async function publicationEditProbe(): Promise<void> {
   await expect(
     service.editPublicationDraft({
       trustedContext,
+      mfaSessionReference,
       requestedTenantId: tenantBId,
       publicationId: foreignPublicationId,
       edit: editInput,

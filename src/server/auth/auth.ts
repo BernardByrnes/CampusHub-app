@@ -6,6 +6,7 @@ import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 
+import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import { getServerEnv } from "@/server/config/env";
 import { db, type CampusHubDatabase } from "@/server/db/client";
 import {
@@ -139,9 +140,9 @@ export function getAuth(): AuthInstance | null {
  * Never use this result as a capability grant or a transaction write permit.
  * Factor reset/replacement remains closed until its invalidation protocol is reviewed.
  */
-export async function readCurrentMfaSession(requestHeaders: Headers): Promise<
-  Readonly<{ identitySubjectId: string; sessionId: string }> | null
-> {
+export async function readCurrentMfaSession(
+  requestHeaders: Headers,
+): Promise<MfaSessionReference | null> {
   try {
     const auth = getAuth();
     if (!auth) return null;
@@ -157,8 +158,7 @@ export async function readCurrentMfaSession(requestHeaders: Headers): Promise<
   }
 }
 
-type MfaSessionReference = Readonly<{ identitySubjectId: string; sessionId: string }>;
-type AuthTransaction = Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
+type MfaTransaction = Pick<CampusHubDatabase, "select">;
 
 async function readMfaSessionProof(
   database: Pick<CampusHubDatabase, "select">,
@@ -191,7 +191,7 @@ async function readMfaSessionProof(
  * Factor replacement/reset remains closed; this is not a capability decision.
  */
 export async function lockCurrentMfaSessionInTransaction(
-  transaction: AuthTransaction,
+  transaction: MfaTransaction,
   reference: MfaSessionReference,
 ): Promise<boolean> {
   if (!getAuth() || !reference?.identitySubjectId || !reference.sessionId) return false;

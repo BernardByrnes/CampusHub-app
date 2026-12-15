@@ -1506,7 +1506,7 @@ export const tenantSurfaceRegistry = [
       "PostgresCapabilityAuthorizer.authorizePublicationCreateInTransaction",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "Commit-time Publication authority locks the exact Tenant, Membership, active Guild Term, and current valid RoleGrant in stable order before the same transaction inserts the Publication.",
+      "Commit-time Publication authority uses the shared PMAFB boundary to lock the exact Tenant, explicit enabled Publication module state, Membership, active Guild Term, canonical current RoleGrant, and exact MFA session using fresh PostgreSQL time before the same transaction inserts the Publication.",
     requiredNegativeTestIds: ["publication.create"],
     operation:
       "PostgresCapabilityAuthorizer.authorizePublicationCreateInTransaction",
@@ -1520,7 +1520,7 @@ export const tenantSurfaceRegistry = [
       "PostgresCapabilityAuthorizer.authorizePublicationEditInTransaction",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "Commit-time draft-edit authority locks Tenant, Membership, active Guild Term, RoleGrant(publication.edit), and the exact Publication before a fresh authority check and version-guarded update.",
+      "Commit-time draft-edit authority uses the shared PMAFB boundary to lock Tenant, explicit enabled Publication module state, Membership, active Guild Term, canonical RoleGrant(publication.edit), exact MFA session, and the exact Publication before fresh database-clock authority validation and version-guarded update.",
     requiredNegativeTestIds: ["publication.edit"],
     operation:
       "PostgresCapabilityAuthorizer.authorizePublicationEditInTransaction",
@@ -1561,7 +1561,7 @@ export const tenantSurfaceRegistry = [
       "PostgresAuthorizedPublicationCreateExecutor.createAuthorizedPublication",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "The authorization decision and Publication INSERT share one PostgreSQL transaction; a preflight allowed result cannot authorize a later mutation.",
+      "The shared PMAFB authority decision, explicit Publication module state, exact MFA session validation, and Publication INSERT share one PostgreSQL transaction; a preflight allowed result cannot authorize a later mutation.",
     requiredNegativeTestIds: ["publication.create"],
     operation:
       "PostgresAuthorizedPublicationCreateExecutor.createAuthorizedPublication",
@@ -1575,7 +1575,7 @@ export const tenantSurfaceRegistry = [
       "PostgresAuthorizedPublicationDraftEditExecutor.editAuthorizedPublication",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "Preflight is advisory; the authorization decision, exact Publication lock, and version-guarded draft UPDATE share one PostgreSQL transaction.",
+      "Preflight is advisory; the shared PMAFB authority decision, explicit Publication module state, exact MFA session validation, exact Publication lock, and version-guarded draft UPDATE share one PostgreSQL transaction.",
     requiredNegativeTestIds: ["publication.edit"],
     operation:
       "PostgresAuthorizedPublicationDraftEditExecutor.editAuthorizedPublication",

@@ -9,6 +9,10 @@ import {
 } from "@/domain/authorization/capability-authorization";
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
 import {
+  parseMfaSessionReference,
+  type MfaSessionReference,
+} from "@/domain/authorization/mfa-session-reference";
+import {
   parseCreatePublicationDraftInput,
   type CanonicalPublicationDraftInput,
 } from "@/domain/content/publication-draft";
@@ -19,6 +23,8 @@ import { isPublication, type Publication } from "@/domain/content/publication";
 
 export type CreatePublicationCommand = Readonly<{
   trustedContext: TrustedRequestContext;
+  /** Server-owned exact MFA session reference; never accept this from a form. */
+  mfaSessionReference: MfaSessionReference;
   requestedTenantId: string;
   publication: unknown;
 }>;
@@ -54,6 +60,7 @@ export type AuthorizedPublicationCreateGateway = Readonly<{
     request: CapabilityAuthorizationRequest,
     tenantId: string,
     input: CanonicalPublicationDraftInput,
+    mfaSessionReference: MfaSessionReference,
   ): Promise<AtomicPublicationCreateResult>;
 }>;
 
@@ -143,6 +150,17 @@ export class CreatePublicationService {
       return denied("TENANT_SCOPE_NOT_FOUND");
     }
 
+    const mfaSessionReference = parseMfaSessionReference(
+      input.mfaSessionReference,
+    );
+    if (
+      mfaSessionReference === null ||
+      mfaSessionReference.identitySubjectId !==
+        input.trustedContext.identitySubjectId
+    ) {
+      return denied("PERMISSION_DENIED");
+    }
+
     const authorizationRequest: CapabilityAuthorizationRequest = {
       actor: {
         identitySubjectId: input.trustedContext.identitySubjectId,
@@ -185,6 +203,7 @@ export class CreatePublicationService {
           authorizationRequest,
           input.requestedTenantId,
           draft,
+          mfaSessionReference,
         );
       if (!isAtomicPublicationCreateResult(result, input.requestedTenantId)) {
         return denied("PERSISTENCE_FAILED");

@@ -19,8 +19,12 @@ import type { PublicationPublishAuditWriter } from "@/server/repositories/public
 
 const NOW = new Date("2026-09-05T12:00:00.000Z");
 const TERM_START = new Date("2026-01-01T00:00:00.000Z");
-const TERM_END = new Date("2026-12-31T23:59:59.000Z");
-const GRANT_END = new Date("2026-12-01T00:00:00.000Z");
+// The ordinary create/edit gateway uses the changing PostgreSQL clock, so
+// baseline authority rows must remain current if the wall clock is past NOW.
+const TERM_END = new Date("2099-01-01T00:00:00.000Z");
+const GRANT_END = new Date("2098-12-01T00:00:00.000Z");
+const MFA_CREATED_AT = new Date("2026-01-01T00:00:00.000Z");
+const MFA_EXPIRES_AT = new Date("2099-01-01T00:00:00.000Z");
 const ONE_SECOND_AFTER_NOW = new Date("2026-09-05T12:00:01.000Z");
 const TWO_SECONDS_AFTER_NOW = new Date("2026-09-05T12:00:02.000Z");
 const POSTGRES_LOCK_WAIT_TIMEOUT_MS = 5_000;
@@ -54,6 +58,28 @@ function loadIntegrationEnvironment(): void {
 
 loadIntegrationEnvironment();
 
+if (process.env.NODE_ENV === "production") {
+  throw new Error("Engineering MFA integration environment is disabled in production.");
+}
+const mutableIntegrationEnvironment = process.env as Record<
+  string,
+  string | undefined
+>;
+mutableIntegrationEnvironment.CAMPUSHUB_AUTH_ENGINEERING_MODE = "true";
+if (
+  !mutableIntegrationEnvironment.CAMPUSHUB_AUTH_URL ||
+  mutableIntegrationEnvironment.CAMPUSHUB_AUTH_URL.trim().length === 0
+) {
+  mutableIntegrationEnvironment.CAMPUSHUB_AUTH_URL = "http://localhost:3000";
+}
+if (
+  !mutableIntegrationEnvironment.CAMPUSHUB_AUTH_SECRET ||
+  mutableIntegrationEnvironment.CAMPUSHUB_AUTH_SECRET.trim().length < 32
+) {
+  mutableIntegrationEnvironment.CAMPUSHUB_AUTH_SECRET =
+    randomUUID() + randomUUID();
+}
+
 let database: CampusHubDatabase | undefined;
 let pool: Pool | undefined;
 let tables: typeof schema;
@@ -64,6 +90,7 @@ let AuthorizedPublicationPublishExecutor: typeof PostgresAuthorizedPublicationPu
 let DrizzlePublicationRepository: typeof import("@/server/repositories/publication-repository").DrizzlePublicationRepository;
 let CreatePublicationService: typeof import("@/application/content/create-publication").CreatePublicationService;
 const syntheticTenantIds = new Set<string>();
+const syntheticAuthUserIds = new Set<string>();
 let sequence = 0;
 const integrationAuditKey = new Uint8Array(
   Buffer.from("campushub-integration-audit-key-2026-09-09"),
@@ -470,6 +497,45 @@ async function createFixture() {
     throw new Error("Membership fixture insert returned no row.");
   }
 
+  await db.insert(tables.tenantModuleStates).values({
+    tenantId: tenant.id,
+    module: "publication",
+    enabled: true,
+    version: 1,
+  });
+
+  syntheticAuthUserIds.add(membership.identitySubjectId);
+  await db.insert(tables.authUsers).values({
+    id: membership.identitySubjectId,
+    name: "Synthetic capability race MFA user",
+    email: `${membership.identitySubjectId}@example.invalid`,
+    emailVerified: false,
+    twoFactorEnabled: true,
+  });
+  await db.insert(tables.authTwoFactors).values({
+    id: randomUUID(),
+    userId: membership.identitySubjectId,
+    secret: "synthetic-test-only-not-a-secret",
+    backupCodes: "[]",
+    verified: true,
+  });
+  const authSessionRows = await db
+    .insert(tables.authSessions)
+    .values({
+      id: randomUUID(),
+      token: `synthetic-token-${randomUUID()}`,
+      userId: membership.identitySubjectId,
+      createdAt: MFA_CREATED_AT,
+      updatedAt: MFA_CREATED_AT,
+      mfaVerifiedAt: MFA_CREATED_AT,
+      expiresAt: MFA_EXPIRES_AT,
+    })
+    .returning({ id: tables.authSessions.id });
+  const authSessionId = authSessionRows[0]?.id;
+  if (authSessionId === undefined) {
+    throw new Error("Synthetic MFA session fixture insert returned no row.");
+  }
+
   const termRows = await db
     .insert(tables.guildTerms)
     .values({
@@ -539,7 +605,18 @@ async function createFixture() {
     throw new Error("Publication publish Role Grant fixture insert returned no row.");
   }
 
-  return { tenant, membership, term, grant, editGrant, publishGrant };
+  return {
+    tenant,
+    membership,
+    term,
+    grant,
+    editGrant,
+    publishGrant,
+    mfaSessionReference: {
+      identitySubjectId: membership.identitySubjectId,
+      sessionId: authSessionId,
+    },
+  };
 }
 
 function requestFor(
@@ -996,6 +1073,34 @@ async function waitForPublicationLockQueue(
   );
 }
 
+async function databaseNow(): Promise<Date> {
+  const result = await getDatabase().execute(
+    sql`select clock_timestamp() as database_time`,
+  );
+  const raw = (result.rows[0] as { database_time?: unknown } | undefined)
+    ?.database_time;
+  const parsed =
+    raw instanceof Date
+      ? raw
+      : typeof raw === "string" || typeof raw === "number"
+        ? new Date(raw)
+        : null;
+  if (parsed === null || Number.isNaN(parsed.getTime())) {
+    throw new Error("PostgreSQL clock_timestamp() was unavailable.");
+  }
+  return parsed;
+}
+
+async function waitUntilDatabaseTimeAtOrAfter(target: Date): Promise<void> {
+  const deadline = Date.now() + POSTGRES_LOCK_WAIT_TIMEOUT_MS;
+  while ((await databaseNow()).getTime() < target.getTime()) {
+    if (Date.now() > deadline) {
+      throw new Error("Timed out waiting for PostgreSQL clock expiry.");
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  }
+}
+
 async function publicationCount(tenantId: string): Promise<number> {
   const result = await getDatabase().execute(sql`
     select count(*)::int as count
@@ -1142,8 +1247,18 @@ afterAll(async () => {
       .delete(tables.memberships)
       .where(inArray(tables.memberships.tenantId, [...syntheticTenantIds]));
     await database
+      .delete(tables.tenantModuleStates)
+      .where(
+        inArray(tables.tenantModuleStates.tenantId, [...syntheticTenantIds]),
+      );
+    await database
       .delete(tables.tenants)
       .where(inArray(tables.tenants.id, [...syntheticTenantIds]));
+  }
+  if (database !== undefined && syntheticAuthUserIds.size > 0) {
+    await database
+      .delete(tables.authUsers)
+      .where(inArray(tables.authUsers.id, [...syntheticAuthUserIds]));
   }
   await pool?.end();
 });
@@ -1535,7 +1650,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(fixture, "publication.edit"),
         fixture.tenant.id,
         publication.id,
-        publicationEditInput(1, "stale-after-publish"),
+        publicationEditInput(1, "stale-after-publish"), fixture.mfaSessionReference,
       );
       const editWaiter = await waitForAuthorityLockWaiterBlockedByBackend(
         publishBackendPid,
@@ -1588,7 +1703,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(fixture, "publication.edit"),
         fixture.tenant.id,
         publication.id,
-        publicationEditInput(1, "edit-wins-before-publish"),
+        publicationEditInput(1, "edit-wins-before-publish"), fixture.mfaSessionReference,
       );
       await Promise.race([
         editIsLocked,
@@ -2927,7 +3042,7 @@ describe("durable capability commit-time authorization", () => {
       mutation = executor().createAuthorizedPublication(
         request,
         fixture.tenant.id,
-        publicationInput("revocation-wins"),
+        publicationInput("revocation-wins"), fixture.mfaSessionReference,
       );
       await revocationClient.query("commit");
       revocationCommitted = true;
@@ -2969,7 +3084,7 @@ describe("durable capability commit-time authorization", () => {
       }).createAuthorizedPublication(
         request,
         fixture.tenant.id,
-        publicationInput("create-wins"),
+        publicationInput("create-wins"), fixture.mfaSessionReference,
       );
       await Promise.race([
         authorityIsLocked,
@@ -3012,7 +3127,7 @@ describe("durable capability commit-time authorization", () => {
       executor().createAuthorizedPublication(
         request,
         fixture.tenant.id,
-        publicationInput("post-revocation"),
+        publicationInput("post-revocation"), fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({
       outcome: "DENIED",
@@ -3043,7 +3158,7 @@ describe("durable capability commit-time authorization", () => {
       mutation = executor().createAuthorizedPublication(
         request,
         fixture.tenant.id,
-        publicationInput("term-closure"),
+        publicationInput("term-closure"), fixture.mfaSessionReference,
       );
       await closureClient.query("commit");
       closureCommitted = true;
@@ -3063,23 +3178,27 @@ describe("durable capability commit-time authorization", () => {
 
   it("AUTH-TIME-01 denies when a grant expires after locks but before the final check", async () => {
     const fixture = await createFixture();
+    const expiry = new Date((await databaseNow()).getTime() + 1500);
     await getDatabase()
       .update(tables.roleGrants)
-      .set({ expiresAt: ONE_SECOND_AFTER_NOW })
+      .set({ expiresAt: expiry })
       .where(eq(tables.roleGrants.id, fixture.grant.id));
 
-    let authorityWasLockedAt: Date | undefined;
+    let hookStartedAt: Date | undefined;
     const result = await executor(async () => {
-      authorityWasLockedAt = capabilityNow;
-      capabilityNow = TWO_SECONDS_AFTER_NOW;
+      hookStartedAt = await databaseNow();
+      await waitUntilDatabaseTimeAtOrAfter(expiry);
     }).createAuthorizedPublication(
       requestFor(fixture),
       fixture.tenant.id,
-      publicationInput("grant-expiry-freshness"),
+      publicationInput("grant-expiry-freshness"), fixture.mfaSessionReference,
     );
 
-    expect(authorityWasLockedAt).toEqual(NOW);
-    expect(capabilityNow).toEqual(TWO_SECONDS_AFTER_NOW);
+    expect(hookStartedAt).toBeInstanceOf(Date);
+    expect(hookStartedAt!.getTime()).toBeLessThan(expiry.getTime());
+    expect((await databaseNow()).getTime()).toBeGreaterThanOrEqual(
+      expiry.getTime(),
+    );
     expect(result).toEqual({
       outcome: "DENIED",
       code: "PERMISSION_DENIED",
@@ -3089,26 +3208,28 @@ describe("durable capability commit-time authorization", () => {
 
   it("denies natural Guild Term expiry without a status update", async () => {
     const fixture = await createFixture();
+    const expiry = new Date((await databaseNow()).getTime() + 1500);
     await getDatabase()
       .update(tables.guildTerms)
-      .set({ endsAt: ONE_SECOND_AFTER_NOW })
+      .set({ endsAt: expiry })
       .where(eq(tables.guildTerms.id, fixture.term.id));
     await getDatabase()
       .update(tables.roleGrants)
-      .set({ expiresAt: ONE_SECOND_AFTER_NOW })
+      .set({ expiresAt: expiry })
       .where(eq(tables.roleGrants.id, fixture.grant.id));
 
-    let authorityWasLockedAt: Date | undefined;
+    let hookStartedAt: Date | undefined;
     const result = await executor(async () => {
-      authorityWasLockedAt = capabilityNow;
-      capabilityNow = TWO_SECONDS_AFTER_NOW;
+      hookStartedAt = await databaseNow();
+      await waitUntilDatabaseTimeAtOrAfter(expiry);
     }).createAuthorizedPublication(
       requestFor(fixture),
       fixture.tenant.id,
-      publicationInput("term-expiry-freshness"),
+      publicationInput("term-expiry-freshness"), fixture.mfaSessionReference,
     );
 
-    expect(authorityWasLockedAt).toEqual(NOW);
+    expect(hookStartedAt).toBeInstanceOf(Date);
+    expect(hookStartedAt!.getTime()).toBeLessThan(expiry.getTime());
     expect(result).toEqual({
       outcome: "DENIED",
       code: "PERMISSION_DENIED",
@@ -3119,7 +3240,7 @@ describe("durable capability commit-time authorization", () => {
       .where(eq(tables.guildTerms.id, fixture.term.id));
     expect(termAfter[0]).toEqual({
       status: "active",
-      endsAt: ONE_SECOND_AFTER_NOW,
+      endsAt: expiry,
     });
     await expect(publicationCount(fixture.tenant.id)).resolves.toBe(0);
   });
@@ -3129,7 +3250,7 @@ describe("durable capability commit-time authorization", () => {
     const result = await executor().createAuthorizedPublication(
       requestFor(fixture),
       fixture.tenant.id,
-      publicationInput("draft-defaults"),
+      publicationInput("draft-defaults"), fixture.mfaSessionReference,
     );
 
     expect(result).toMatchObject({
@@ -3158,7 +3279,7 @@ describe("durable capability commit-time authorization", () => {
         priority: "priority",
         visibility: "PUBLIC",
         expiresAt,
-      },
+      }, fixture.mfaSessionReference,
     );
 
     expect(result).toMatchObject({
@@ -3191,7 +3312,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(fixture, "publication.edit"),
         fixture.tenant.id,
         publication.id,
-        input,
+        input, fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({
       outcome: "UPDATED",
@@ -3235,7 +3356,7 @@ describe("durable capability commit-time authorization", () => {
         request,
         fixtureA.tenant.id,
         randomUUID(),
-        publicationEditInput(1, "missing"),
+        publicationEditInput(1, "missing"), fixtureA.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "NOT_FOUND" });
     await expect(
@@ -3243,7 +3364,7 @@ describe("durable capability commit-time authorization", () => {
         request,
         fixtureA.tenant.id,
         foreignPublication.id,
-        publicationEditInput(1, "foreign"),
+        publicationEditInput(1, "foreign"), fixtureA.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "NOT_FOUND" });
     await expect(publicationRow(foreignPublication.id)).resolves.toMatchObject({
@@ -3264,7 +3385,7 @@ describe("durable capability commit-time authorization", () => {
         request,
         fixture.tenant.id,
         publication.id,
-        first,
+        first, fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({ outcome: "UPDATED", publication: { version: 2 } });
     await expect(
@@ -3272,7 +3393,7 @@ describe("durable capability commit-time authorization", () => {
         request,
         fixture.tenant.id,
         publication.id,
-        stale,
+        stale, fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "VERSION_CONFLICT" });
     await expect(publicationRow(publication.id)).resolves.toMatchObject({
@@ -3294,7 +3415,7 @@ describe("durable capability commit-time authorization", () => {
           requestFor(fixture, "publication.edit"),
           fixture.tenant.id,
           publication.id,
-          publicationEditInput(1, lifecycle),
+          publicationEditInput(1, lifecycle), fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_STATE" });
       await expect(publicationRow(publication.id)).resolves.toMatchObject({
@@ -3317,7 +3438,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(revoked, "publication.edit"),
         revoked.tenant.id,
         revokedPublication.id,
-        publicationEditInput(1, "revoked"),
+        publicationEditInput(1, "revoked"), revoked.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
 
@@ -3332,7 +3453,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(expired, "publication.edit"),
         expired.tenant.id,
         expiredPublication.id,
-        publicationEditInput(1, "expired-grant"),
+        publicationEditInput(1, "expired-grant"), expired.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
 
@@ -3347,7 +3468,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(closed, "publication.edit"),
         closed.tenant.id,
         closedPublication.id,
-        publicationEditInput(1, "closed-term"),
+        publicationEditInput(1, "closed-term"), closed.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
 
@@ -3362,7 +3483,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(onlyCreate, "publication.edit"),
         onlyCreate.tenant.id,
         onlyCreatePublication.id,
-        publicationEditInput(1, "create-only"),
+        publicationEditInput(1, "create-only"), onlyCreate.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
 
@@ -3389,7 +3510,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(onlyPublish, "publication.edit"),
         onlyPublish.tenant.id,
         onlyPublishPublication.id,
-        publicationEditInput(1, "publish-only"),
+        publicationEditInput(1, "publish-only"), onlyPublish.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
   });
@@ -3397,26 +3518,31 @@ describe("durable capability commit-time authorization", () => {
   it("EDIT-AUTH-07 denies natural term and grant expiry after the Publication lock", async () => {
     const fixture = await createFixture();
     const publication = await createDraftPublication(fixture.tenant.id);
+    const expiry = new Date((await databaseNow()).getTime() + 1500);
     await getDatabase()
       .update(tables.guildTerms)
-      .set({ endsAt: ONE_SECOND_AFTER_NOW })
+      .set({ endsAt: expiry })
       .where(eq(tables.guildTerms.id, fixture.term.id));
     await getDatabase()
       .update(tables.roleGrants)
-      .set({ expiresAt: ONE_SECOND_AFTER_NOW })
+      .set({ expiresAt: expiry })
       .where(eq(tables.roleGrants.id, fixture.editGrant.id));
 
     let publicationWasLocked = false;
+    let hookStartedAt: Date | undefined;
     const result = await editExecutor(async () => {
       publicationWasLocked = true;
-      capabilityNow = TWO_SECONDS_AFTER_NOW;
+      hookStartedAt = await databaseNow();
+      await waitUntilDatabaseTimeAtOrAfter(expiry);
     }).editAuthorizedPublication(
       requestFor(fixture, "publication.edit"),
       fixture.tenant.id,
       publication.id,
-      publicationEditInput(1, "natural-expiry"),
+      publicationEditInput(1, "natural-expiry"), fixture.mfaSessionReference,
     );
     expect(publicationWasLocked).toBe(true);
+    expect(hookStartedAt).toBeInstanceOf(Date);
+    expect(hookStartedAt!.getTime()).toBeLessThan(expiry.getTime());
     expect(result).toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
     await expect(publicationRow(publication.id)).resolves.toMatchObject({
       version: 1,
@@ -3446,7 +3572,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(fixture, "publication.edit"),
         fixture.tenant.id,
         publication.id,
-        publicationEditInput(1, "editor-a"),
+        publicationEditInput(1, "editor-a"), fixture.mfaSessionReference,
       );
       await Promise.race([
         firstIsLocked,
@@ -3459,7 +3585,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(fixture, "publication.edit"),
         fixture.tenant.id,
         publication.id,
-        publicationEditInput(1, "editor-b"),
+        publicationEditInput(1, "editor-b"), fixture.mfaSessionReference,
       );
       const secondEditor = await waitForAuthorityLockWaiterBlockedByBackend(
         firstEditorBackendPid,
@@ -3508,7 +3634,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(fixture, "publication.edit"),
         fixture.tenant.id,
         publication.id,
-        publicationEditInput(1, "metadata-wins"),
+        publicationEditInput(1, "metadata-wins"), fixture.mfaSessionReference,
       );
       await Promise.race([
         editIsLocked,
@@ -3588,7 +3714,7 @@ describe("durable capability commit-time authorization", () => {
         requestFor(fixture, "publication.edit"),
         fixture.tenant.id,
         publication.id,
-        publicationEditInput(1, "stale-after-audience"),
+        publicationEditInput(1, "stale-after-audience"), fixture.mfaSessionReference,
       );
       await waitForPublicationLockQueue(
         lockHolderBackendPid,
@@ -3665,6 +3791,7 @@ describe("durable capability commit-time authorization", () => {
           assuranceLevel: fixture.membership.assuranceLevel,
           membershipStatus: fixture.membership.lifecycle,
         },
+        mfaSessionReference: fixture.mfaSessionReference,
         requestedTenantId: fixture.tenant.id,
         publication: publicationInput("stale-preflight"),
       }),
@@ -3703,7 +3830,7 @@ describe("durable capability commit-time authorization", () => {
       executor().createAuthorizedPublication(
         requestFor(fixture),
         fixture.tenant.id,
-        publicationInput("historical-valid"),
+        publicationInput("historical-valid"), fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({ outcome: "CREATED" });
   });
@@ -3712,7 +3839,7 @@ describe("durable capability commit-time authorization", () => {
     const fixture = await createFixture();
     await getDatabase()
       .update(tables.roleGrants)
-      .set({ expiresAt: new Date("2027-01-01T00:00:00.000Z") })
+      .set({ expiresAt: new Date("2100-01-01T00:00:00.000Z") })
       .where(eq(tables.roleGrants.id, fixture.grant.id));
 
     await expect(
@@ -3722,7 +3849,7 @@ describe("durable capability commit-time authorization", () => {
       executor().createAuthorizedPublication(
         requestFor(fixture),
         fixture.tenant.id,
-        publicationInput("term-bound"),
+        publicationInput("term-bound"), fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({
       outcome: "DENIED",

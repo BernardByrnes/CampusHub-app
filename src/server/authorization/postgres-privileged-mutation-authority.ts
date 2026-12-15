@@ -3,14 +3,18 @@ import "server-only";
 import { and, asc, eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
-import type { Capability, CapabilityModuleScope } from "@/domain/authorization/capability";
+import { CAPABILITIES, type Capability, type CapabilityModuleScope } from "@/domain/authorization/capability";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
+import {
+  parseMfaSessionReference,
+  type MfaSessionReference,
+} from "@/domain/authorization/mfa-session-reference";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { tenantHasFullFunctionality } from "@/domain/tenancy/tenant";
 import type { CampusHubDatabase } from "@/server/db/client";
 import { memberships } from "@/server/db/schema/membership";
 import { guildTerms, roleGrants } from "@/server/db/schema/governance";
-import { tenants } from "@/server/db/schema/tenant";
+import { tenants, tenantModuleStates } from "@/server/db/schema/tenant";
 
 export type PrivilegedMutationTransactionDatabase = Pick<
   CampusHubDatabase,
@@ -44,6 +48,12 @@ export type PrivilegedMutationAuthorityOptions<T> = Readonly<{
   capability: Capability;
   moduleScope: CapabilityModuleScope;
   resource: string;
+  /**
+   * Mandatory for Publication create/edit, regardless of caller. When
+   * supplied, it must match the actor and pass the transaction-local MFA
+   * proof. Existing Event/Organiser callers retain their previous contract.
+   */
+  mfaSessionReference?: MfaSessionReference;
   prepareResource: () => Promise<true | PrivilegedMutationDenied["code"]>;
   beforeFinalClockCheck?: () => Promise<void>;
   guardedMutation: (input: Readonly<{ databaseTime: Date; actorMembershipId: string }>) => Promise<T>;
@@ -57,6 +67,20 @@ type AuthorityFacts = Readonly<{
 
 function isValidDate(value: unknown): value is Date {
   return value instanceof Date && !Number.isNaN(value.getTime());
+}
+
+async function lockMfaSession(
+  database: PrivilegedMutationTransactionDatabase,
+  reference: MfaSessionReference,
+): Promise<boolean> {
+  try {
+    const { lockCurrentMfaSessionInTransaction } = await import(
+      "@/server/auth/auth"
+    );
+    return await lockCurrentMfaSessionInTransaction(database, reference);
+  } catch {
+    return false;
+  }
 }
 
 async function databaseClock(
@@ -128,11 +152,38 @@ export class PostgresPrivilegedMutationAuthority {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
 
+      const publicationDraft =
+        options.capability === CAPABILITIES.PUBLICATION_CREATE ||
+        options.capability === CAPABILITIES.PUBLICATION_EDIT;
+      // Draft callers cannot weaken this authority by omitting a security flag
+      // or supplying a different module/resource.
+      if (publicationDraft &&
+          (options.moduleScope !== "publication" || options.resource !== "publication")) {
+        return { ok: false, code: "PERMISSION_DENIED" };
+      }
+      const parsedMfaReference =
+        options.mfaSessionReference === undefined
+          ? null
+          : parseMfaSessionReference(options.mfaSessionReference);
+      if (
+        (publicationDraft && parsedMfaReference === null) ||
+        (options.mfaSessionReference !== undefined &&
+          (parsedMfaReference === null ||
+            parsedMfaReference.identitySubjectId !==
+              options.request.actor.identitySubjectId))
+      ) {
+        return { ok: false, code: "PERMISSION_DENIED" };
+      }
+      const mfaReference = parsedMfaReference;
+      const requireEnabledModuleState = publicationDraft;
+
       const initialAuthority = await this.lockAndReadAuthority(
         database,
         options.request,
         options.capability,
         options.moduleScope,
+        requireEnabledModuleState,
+        mfaReference,
       );
       if (initialAuthority === null) {
         return { ok: false, code: "PERMISSION_DENIED" };
@@ -148,6 +199,8 @@ export class PostgresPrivilegedMutationAuthority {
         options.request,
         options.capability,
         options.moduleScope,
+        requireEnabledModuleState,
+        mfaReference,
       );
       if (
         finalAuthority === null ||
@@ -157,7 +210,7 @@ export class PostgresPrivilegedMutationAuthority {
       }
 
       await options.beforeFinalClockCheck?.();
-      const finalTime = await databaseClock(database);
+      let finalTime = await databaseClock(database);
       if (finalTime === null) {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
@@ -167,6 +220,22 @@ export class PostgresPrivilegedMutationAuthority {
       );
       if (finalTime.getTime() >= earliestApplicableExpiry) {
         return { ok: false, code: "PERMISSION_DENIED" };
+      }
+      if (mfaReference !== null) {
+        // Repeat the exact-session MFA proof after the finalization hook and
+        // then re-read the database clock so both the session and grant/term
+        // expiries are current immediately before the guarded mutation.
+        if (!(await lockMfaSession(database, mfaReference))) {
+          return { ok: false, code: "PERMISSION_DENIED" };
+        }
+        const postMfaTime = await databaseClock(database);
+        if (postMfaTime === null) {
+          return { ok: false, code: "PERMISSION_DENIED" };
+        }
+        if (postMfaTime.getTime() >= earliestApplicableExpiry) {
+          return { ok: false, code: "PERMISSION_DENIED" };
+        }
+        finalTime = postMfaTime;
       }
 
       let value: T;
@@ -194,9 +263,10 @@ export class PostgresPrivilegedMutationAuthority {
     request: CapabilityAuthorizationRequest,
     capability: Capability,
     moduleScope: CapabilityModuleScope,
+    requireEnabledModuleState: boolean,
+    mfaReference: MfaSessionReference | null,
   ): Promise<AuthorityFacts | null> {
-    const databaseTime = await databaseClock(database);
-    if (databaseTime === null || request.actor.membershipId === undefined) {
+    if (request.actor.membershipId === undefined) {
       return null;
     }
 
@@ -213,6 +283,32 @@ export class PostgresPrivilegedMutationAuthority {
       !tenantHasFullFunctionality(tenant.status)
     ) {
       return null;
+    }
+
+    // Canonical authority order after Tenant: module state, Membership,
+    // Guild Term, applicable grants, then assurance/MFA rows.
+    if (requireEnabledModuleState) {
+      const moduleStateRows = await database
+        .select()
+        .from(tenantModuleStates)
+        .where(
+          and(
+            eq(tenantModuleStates.tenantId, tenant.id),
+            eq(tenantModuleStates.module, moduleScope),
+          ),
+        )
+        .for("share")
+        .limit(1);
+      const moduleState = moduleStateRows[0];
+      if (
+        moduleState === undefined ||
+        moduleState.tenantId !== tenant.id ||
+        moduleState.module !== moduleScope ||
+        moduleState.enabled !== true ||
+        moduleState.version < 1
+      ) {
+        return null;
+      }
     }
 
     const membershipRows = await database
@@ -233,6 +329,12 @@ export class PostgresPrivilegedMutationAuthority {
       membership.identitySubjectId !== request.actor.identitySubjectId ||
       membership.lifecycle !== "verified"
     ) {
+      return null;
+    }
+
+    // Fresh database clock after Tenant/module/Membership lock waits.
+    const databaseTime = await databaseClock(database);
+    if (databaseTime === null) {
       return null;
     }
 
@@ -279,6 +381,13 @@ export class PostgresPrivilegedMutationAuthority {
         grant.expiresAt <= term.endsAt,
     );
     if (validGrants.length !== 1) {
+      return null;
+    }
+
+    if (
+      mfaReference !== null &&
+      !(await lockMfaSession(database, mfaReference))
+    ) {
       return null;
     }
 

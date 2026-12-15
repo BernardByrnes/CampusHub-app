@@ -25,6 +25,11 @@ const trustedContext = {
   membershipStatus: "verified" as const,
 };
 
+const mfaSessionReference = {
+  identitySubjectId: trustedContext.identitySubjectId,
+  sessionId: "session-a",
+};
+
 const publicationInput: CreatePublicationDraftInput = {
   type: "news",
   title: "Tenant A notice",
@@ -62,6 +67,7 @@ function command(
 ): CreatePublicationCommand {
   return {
     trustedContext,
+    mfaSessionReference,
     requestedTenantId: tenantAId,
     publication: publicationInput,
     ...overrides,
@@ -131,6 +137,33 @@ describe("CreatePublicationService", () => {
     expect(second.createAuthorizedPublication).not.toHaveBeenCalled();
   });
 
+  it("fails closed without a valid server-owned MFA session reference matching the actor", async () => {
+    const invalidReferences: readonly unknown[] = [
+      undefined,
+      null,
+      {},
+      { identitySubjectId: trustedContext.identitySubjectId },
+      { identitySubjectId: trustedContext.identitySubjectId, sessionId: " " },
+      {
+        identitySubjectId: trustedContext.identitySubjectId,
+        sessionId: "session-a",
+        extra: "forged",
+      },
+      { identitySubjectId: "identity-b", sessionId: "session-a" },
+    ];
+    for (const invalidReference of invalidReferences) {
+      const { service, authorize, createAuthorizedPublication } = createService();
+      await expect(
+        service.createPublication({
+          ...command(),
+          mfaSessionReference: invalidReference as never,
+        }),
+      ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+      expect(authorize).not.toHaveBeenCalled();
+      expect(createAuthorizedPublication).not.toHaveBeenCalled();
+    }
+  });
+
   it("AUTH-01 denies when publication.create authorization is denied", async () => {
     const { service, createAuthorizedPublication } = createService(publication, {
       authorize: vi.fn<CapabilityAuthorizer["authorize"]>(async () => ({
@@ -159,6 +192,7 @@ describe("CreatePublicationService", () => {
       }),
       tenantAId,
       canonicalPublicationInput,
+      mfaSessionReference,
     );
   });
 
@@ -179,6 +213,7 @@ describe("CreatePublicationService", () => {
       expect.anything(),
       tenantAId,
       explicitInput,
+      mfaSessionReference,
     );
   });
 

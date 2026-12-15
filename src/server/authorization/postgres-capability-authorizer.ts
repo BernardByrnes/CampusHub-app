@@ -19,6 +19,7 @@ import {
   type CapabilityAuthorizationRequest,
   type CapabilityAuthorizer,
 } from "@/domain/authorization/capability-authorization";
+import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { parseMembershipLifecycle } from "@/domain/membership/membership";
 import { tenantHasFullFunctionality } from "@/domain/tenancy/tenant";
@@ -29,6 +30,7 @@ import { publications } from "@/server/db/schema/publication";
 import { tenants } from "@/server/db/schema/tenant";
 import type { GuildTermAuthorizationReader } from "@/server/repositories/guild-term-repository";
 import type { RoleGrantAuthorizationReader } from "@/server/repositories/role-grant-repository";
+import { PostgresPrivilegedMutationAuthority } from "./postgres-privileged-mutation-authority";
 
 export type CapabilityClock = Readonly<{
   now(): Date;
@@ -42,7 +44,10 @@ export type PostgresCapabilityAuthorizerDependencies = Readonly<{
   clock?: CapabilityClock;
 }>;
 
-type CapabilityTransactionDatabase = Pick<CampusHubDatabase, "select">;
+type CapabilityTransactionDatabase = Pick<
+  CampusHubDatabase,
+  "select" | "execute"
+>;
 
 type SupportedPublicationCapability =
   | typeof CAPABILITIES.PUBLICATION_CREATE
@@ -461,47 +466,98 @@ export class PostgresCapabilityAuthorizer implements CapabilityAuthorizer {
   }
 
   /**
-   * Authoritative commit-time check for Publication creation. The caller must
-   * invoke this with the transaction that will perform the Publication INSERT.
-   * Locks are acquired in Tenant, Membership, GuildTerm, RoleGrant order so
-   * authority-invalidating updates serialize with the mutation.
+   * Authoritative commit-time check for ordinary Publication creation. The
+   * caller must invoke this with the transaction that will perform the
+   * Publication INSERT. The shared PMAFB boundary requires the explicit
+   * Publication module row and server-owned exact MFA session reference.
    */
   public async authorizePublicationCreateInTransaction(
     database: CapabilityTransactionDatabase,
     request: CapabilityAuthorizationRequest,
+    mfaSessionReference: MfaSessionReference,
     beforeFinalCheck?: () => Promise<void>,
   ): Promise<Readonly<{ allowed: true }> | Readonly<{ allowed: false }>> {
-    const decision = await this.authorizePublicationMutationInTransaction(
+    const outcome = await new PostgresPrivilegedMutationAuthority().run(
       database,
-      request,
-      CAPABILITIES.PUBLICATION_CREATE,
-      { beforeFinalCheck },
+      {
+        request,
+        capability: CAPABILITIES.PUBLICATION_CREATE,
+        moduleScope: "publication",
+        resource: "publication",
+        mfaSessionReference,
+        prepareResource: async () => {
+          await beforeFinalCheck?.();
+          return true;
+        },
+        guardedMutation: async () => true,
+      },
     );
-    return decision.allowed ? decision : { allowed: false };
+    return outcome.ok ? { allowed: true } : { allowed: false };
   }
 
   /**
-   * Authoritative commit-time check for a draft Publication edit. The exact
-   * Tenant-bound Publication is locked after the authority rows and before
-   * the final fresh time check.
+   * Authoritative commit-time check for an ordinary draft Publication edit.
+   * The exact Tenant-bound Publication is locked after the shared authority
+   * rows and MFA session, and before the final fresh database-time check.
    */
   public async authorizePublicationEditInTransaction(
     database: CapabilityTransactionDatabase,
     request: CapabilityAuthorizationRequest,
+    mfaSessionReference: MfaSessionReference,
     publicationId: string,
     expectedVersion: number,
     beforeFinalCheck?: () => Promise<void>,
   ): Promise<PublicationEditTransactionDecision> {
-    return this.authorizePublicationMutationInTransaction(
+    if (!isUuid(publicationId) || !isPositiveVersion(expectedVersion)) {
+      return { allowed: false, code: "PERMISSION_DENIED" };
+    }
+    const outcome = await new PostgresPrivilegedMutationAuthority().run(
       database,
-      request,
-      CAPABILITIES.PUBLICATION_EDIT,
       {
-        publicationId,
-        expectedVersion,
-        beforeFinalCheck,
+        request,
+        capability: CAPABILITIES.PUBLICATION_EDIT,
+        moduleScope: "publication",
+        resource: "publication",
+        mfaSessionReference,
+        prepareResource: async () => {
+          const publicationRows = await database
+            .select()
+            .from(publications)
+            .where(
+              and(
+                eq(publications.tenantId, request.scope.tenantId),
+                eq(publications.id, publicationId),
+              ),
+            )
+            .for("update")
+            .limit(1);
+          const publication = publicationRows[0];
+          if (publication === undefined) {
+            return "NOT_FOUND";
+          }
+          if (publication.version !== expectedVersion) {
+            return "VERSION_CONFLICT";
+          }
+          if (publication.lifecycle !== "draft") {
+            return "INVALID_STATE";
+          }
+          await beforeFinalCheck?.();
+          return true;
+        },
+        guardedMutation: async () => true,
       },
     );
+    if (outcome.ok) {
+      return { allowed: true };
+    }
+    switch (outcome.code) {
+      case "NOT_FOUND":
+      case "VERSION_CONFLICT":
+      case "INVALID_STATE":
+        return { allowed: false, code: outcome.code };
+      default:
+        return { allowed: false, code: "PERMISSION_DENIED" };
+    }
   }
 
   /**
