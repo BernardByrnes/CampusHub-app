@@ -409,6 +409,28 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     expect(await session()).toBeNull();
     expect((await post("/two-factor/verify-totp", { code: code() }, true)).status).toBe(200);
     const completed = cookie();
+    const { readCurrentMfaSession } = await import("@/server/auth/auth");
+    const preflight = (value = cookie()) => readCurrentMfaSession(new Headers({ cookie: value }));
+    const live = await session(completed);
+    expect(live).not.toBeNull();
+    expect(await preflight(completed)).toEqual({
+      identitySubjectId: testUserId, sessionId: live!.session.id,
+    });
+    expect(await preflight(old)).toBeNull();
+    expect(await preflight("")).toBeNull();
+    // A verified-login timestamp alone is not sufficient: the current account
+    // and verified factor must also exist and be enabled.
+    await db.update(schema.authTwoFactors).set({ verified: false })
+      .where(eq(schema.authTwoFactors.userId, testUserId));
+    expect(await preflight(completed)).toBeNull();
+    await db.update(schema.authTwoFactors).set({ verified: true })
+      .where(eq(schema.authTwoFactors.userId, testUserId));
+    await db.update(schema.authUsers).set({ twoFactorEnabled: false })
+      .where(eq(schema.authUsers.id, testUserId));
+    expect(await preflight(completed)).toBeNull();
+    await db.update(schema.authUsers).set({ twoFactorEnabled: true })
+      .where(eq(schema.authUsers.id, testUserId));
+    expect(await preflight(completed)).not.toBeNull();
     expect((await session())?.user.id).toBe(testUserId);
     expect(await proof()).toBeInstanceOf(Date);
     expect(await proof(old)).toBeNull();
@@ -425,6 +447,7 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     expect(await session()).toBeNull();
     await auth.api.signOut({ headers: new Headers({ cookie: completed }) });
     expect(await session(completed)).toBeNull();
+    expect(await preflight(completed)).toBeNull();
     // The rejected trusted-device request cannot
     // skip the next password+factor challenge.
     restore(completed);

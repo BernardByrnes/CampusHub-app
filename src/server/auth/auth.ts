@@ -4,6 +4,7 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
 
 import { getServerEnv } from "@/server/config/env";
 import { db } from "@/server/db/client";
@@ -132,3 +133,44 @@ export function getAuth(): AuthInstance | null {
   return authInstance;
 }
 
+
+/**
+ * Read-only MFA login preflight for the current server-authenticated session.
+ * Never use this result as a capability grant or a transaction write permit.
+ * Factor reset/replacement remains closed until its invalidation protocol is reviewed.
+ */
+export async function readCurrentMfaSession(requestHeaders: Headers): Promise<
+  Readonly<{ identitySubjectId: string; sessionId: string }> | null
+> {
+  try {
+    const auth = getAuth();
+    if (!auth) return null;
+    const current = await auth.api.getSession({
+      headers: requestHeaders,
+      query: { disableCookieCache: true },
+    });
+    if (!current) return null;
+
+    // Fetch only identity/session IDs, never credentials or tokens. Use the
+    // exact session established by the provider and the database's current time.
+    const now = sql<Date>`clock_timestamp()`;
+    const [verified] = await db
+      .select({ identitySubjectId: authUsers.id, sessionId: authSessions.id })
+      .from(authSessions)
+      .innerJoin(authUsers, eq(authSessions.userId, authUsers.id))
+      .innerJoin(authTwoFactors, eq(authTwoFactors.userId, authUsers.id))
+      .where(and(
+        eq(authSessions.id, current.session.id),
+        eq(authUsers.id, current.user.id),
+        eq(authUsers.twoFactorEnabled, true),
+        eq(authTwoFactors.verified, true),
+        eq(authSessions.mfaVerifiedAt, authSessions.createdAt),
+        lte(authSessions.mfaVerifiedAt, now),
+        gt(authSessions.expiresAt, now),
+      ))
+      .limit(1);
+    return verified ?? null;
+  } catch {
+    return null;
+  }
+}
