@@ -307,6 +307,14 @@ describe("CreatePublicationService", () => {
     expect(malformed.createAuthorizedPublication).not.toHaveBeenCalled();
   });
 
+  it("does not expose a different Tenant's publication returned by the create gateway", async () => {
+    const { service } = createService({ ...publication, tenantId: tenantBId });
+    await expect(service.createPublication(command())).resolves.toEqual({
+      outcome: "DENIED",
+      code: "PERSISTENCE_FAILED",
+    });
+  });
+
   it("AUTH-10 preserves persistence failure after affirmative authorization", async () => {
     const nullResult = createService(null);
     await expect(nullResult.service.createPublication(command())).resolves.toEqual({

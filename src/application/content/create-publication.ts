@@ -91,6 +91,7 @@ function denied(code: CreatePublicationDenialCode): CreatePublicationResult {
 
 function isAtomicPublicationCreateResult(
   value: unknown,
+  tenantId: string,
 ): value is AtomicPublicationCreateResult {
   if (!isRecord(value) || (value.outcome !== "CREATED" && value.outcome !== "DENIED")) {
     return false;
@@ -99,6 +100,7 @@ function isAtomicPublicationCreateResult(
   if (value.outcome === "CREATED") {
     return (
       isPublication(value.publication) &&
+      value.publication.tenantId === tenantId &&
       value.publication.version === 1 &&
       value.publication.lifecycle === "draft" &&
       value.publication.publishAt === null
@@ -184,7 +186,7 @@ export class CreatePublicationService {
           input.requestedTenantId,
           draft,
         );
-      if (!isAtomicPublicationCreateResult(result)) {
+      if (!isAtomicPublicationCreateResult(result, input.requestedTenantId)) {
         return denied("PERSISTENCE_FAILED");
       }
 
