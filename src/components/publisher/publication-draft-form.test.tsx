@@ -88,7 +88,7 @@ describe("ordinary publication draft input", () => {
 });
 
 describe("PublicationDraftForm presentation", () => {
-  const action = () => {};
+  const action = async () => "idle" as const;
   it("shows both types in a single ordinary draft editor without publish or authority fields", () => {
     const html = renderToStaticMarkup(<PublicationDraftForm authorOfficeLabel="Library Office" action={action} />);
     for (const text of ["New publication", "Notice", "News", "Save draft", "Entire university", "Library Office"])
@@ -99,7 +99,7 @@ describe("PublicationDraftForm presentation", () => {
   });
 
   it("shows the saved draft fields, version and accessible error", () => {
-    const html = renderToStaticMarkup(<PublicationDraftForm authorOfficeLabel="Library Office" draft={draft} action={action} errorMessage="This draft has changed. Reload before editing." />);
+    const html = renderToStaticMarkup(<PublicationDraftForm authorOfficeLabel="Library Office" draft={draft} action={action} initialState="conflict" />);
     expect(html).toContain("Edit publication");
     expect(html).toContain(draft.title);
     expect(html).toContain(draft.body);
@@ -107,6 +107,8 @@ describe("PublicationDraftForm presentation", () => {
     expect(html).toContain('value="3"');
     expect(html).toContain('role="alert"');
     expect(html).toContain('aria-describedby="publication-draft-error"');
+    expect(html).toContain("Your unsaved text is still here");
+    expect(html).toMatch(/<button[^>]*disabled/);
   });
 
   it("renders no form for an ineligible draft", () => {

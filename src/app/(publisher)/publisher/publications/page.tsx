@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { PublicationDraftForm } from "@/components/publisher/publication-draft-form";
+import { PublicationDraftForm, type DraftEditorState } from "@/components/publisher/publication-draft-form";
 import { PublicationManagementPage, PublicationManagementUnavailable } from "@/components/publisher/publication-management-page";
 import { getServerEnv } from "@/server/config/env";
 import { isUuid } from "@/domain/identifiers/uuid";
@@ -45,22 +45,24 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   const publicationId = draftId;
   const tenantSlug = selectedTenant;
 
-  async function save(form: FormData) {
+  async function save(_previous: DraftEditorState, form: FormData): Promise<DraftEditorState> {
     "use server";
     if (!isIsolatedEngineeringWorkspace() ||
         (await cookies()).get("campushub-selected-tenant")?.value !== tenantSlug) redirect("/publisher/publications");
     const { saveOrdinaryPublicationDraft } = await import("@/server/publications/save-ordinary-publication-draft");
     const outcome = await saveOrdinaryPublicationDraft(await headers(), tenantSlug, { kind: "edit", publicationId }, form);
     if (outcome.outcome === "UPDATED") redirect("/publisher/publications");
-    const error = outcome.outcome === "DENIED" && outcome.code === "VERSION_CONFLICT" ? "conflict" : "failed";
-    redirect(`/publisher/publications?draft=${encodeURIComponent(publicationId)}&error=${error}`);
+    if (outcome.outcome !== "DENIED") return "failed";
+    if (outcome.code === "VERSION_CONFLICT") return "conflict";
+    if (outcome.code === "INVALID_INPUT") return "invalid";
+    if (outcome.code === "PERSISTENCE_FAILED") return "failed";
+    // Lost authority or a non-editable resource: leave the private editor.
+    redirect("/publisher/publications");
+
   }
 
-  const errorMessage = params?.error === "conflict"
-    ? "This draft has changed. Review the current saved version before editing again."
-    : params?.error === "failed" ? "Your changes were not saved. Review the draft and try again." : undefined;
   return <main className="mx-auto max-w-4xl px-4 pt-6">
     <Link href="/publisher/publications" className="inline-flex min-h-12 items-center text-sm font-semibold underline">Back to publications</Link>
-    <PublicationDraftForm authorOfficeLabel={result.draft.authorOfficeLabel} draft={result.draft} action={save} errorMessage={errorMessage} />
+    <PublicationDraftForm key={`${tenantSlug}:${publicationId}`} authorOfficeLabel={result.draft.authorOfficeLabel} draft={result.draft} action={save} />
   </main>;
 }

@@ -1,18 +1,39 @@
-import type { Publication } from "@/domain/content/publication";
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import type { Publication, PublicationType } from "@/domain/content/publication";
 import { isOrdinaryEditableDraft } from "./publication-draft-fields";
+
+export type DraftEditorState = "idle" | "conflict" | "failed" | "invalid";
 
 type PublicationDraftFormProps = Readonly<{
   /** Supplied by an authorized server parent; never accepted as a form field. */
   authorOfficeLabel: string;
   draft?: Publication;
-  action: (form: FormData) => void | Promise<void>;
-  errorMessage?: string;
+  action: (previous: DraftEditorState, form: FormData) => Promise<DraftEditorState>;
+  initialState?: DraftEditorState;
 }>;
 
 const fieldClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
 
 /** Presentation only. The calling server action must authorize every mutation. */
-export function PublicationDraftForm({ authorOfficeLabel, draft, action, errorMessage }: PublicationDraftFormProps) {
+export function PublicationDraftForm({ authorOfficeLabel, draft, action, initialState = "idle" }: PublicationDraftFormProps) {
+  const [state, formAction, pending] = useActionState(action, initialState);
+  // Controlled fields survive the form reset after a returned action result.
+  // Keep the original version even if the server re-renders newer props.
+  const [type, setType] = useState<PublicationType>(draft?.type ?? "notice");
+  const [title, setTitle] = useState(draft?.title ?? "");
+  const [body, setBody] = useState(draft?.body ?? "");
+  const [expectedVersion] = useState(draft?.version);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const conflict = state === "conflict";
+  const errorMessage = conflict
+    ? "This draft has changed. Your unsaved text is still here. Copy it before reopening the current saved version; it has not been applied."
+    : state === "invalid" ? "Check the publication type, title and body. Your text has been retained."
+    : state === "failed" ? "Your changes were not saved. Your text has been retained; try again." : undefined;
+  useEffect(() => {
+    if (errorMessage) errorRef.current?.focus();
+  }, [errorMessage]);
   if (draft && !isOrdinaryEditableDraft(draft)) {
     return <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
       This publication is not available in the ordinary draft editor.
@@ -30,30 +51,30 @@ export function PublicationDraftForm({ authorOfficeLabel, draft, action, errorMe
           Write a campus notice or news story. Saving a draft does not publish it to students.
         </p>
       </header>
-      <form action={action} aria-describedby={errorMessage ? "publication-draft-error" : undefined}
+      <form action={formAction} aria-busy={pending} aria-describedby={errorMessage ? "publication-draft-error" : undefined}
         className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-          {draft && <input type="hidden" name="expectedVersion" value={draft.version} />}
+          {expectedVersion !== undefined && <input type="hidden" name="expectedVersion" value={expectedVersion} />}
           <label className="grid gap-2 text-sm font-semibold">
             Publication type
-            <select name="type" defaultValue={draft?.type ?? "notice"} required className={fieldClass}>
+            <select name="type" value={type} onChange={event => setType(event.target.value as PublicationType)} disabled={pending} required className={fieldClass}>
               <option value="notice">Notice</option>
               <option value="news">News</option>
             </select>
           </label>
           <label className="grid gap-2 text-sm font-semibold">
             Title
-            <input name="title" defaultValue={draft?.title ?? ""} required className={fieldClass} />
+            <input name="title" value={title} onChange={event => setTitle(event.target.value)} readOnly={pending} required className={fieldClass} />
           </label>
           <label className="grid gap-2 text-sm font-semibold">
             Body
-            <textarea name="body" rows={10} defaultValue={draft?.body ?? ""} required
+            <textarea name="body" rows={10} value={body} onChange={event => setBody(event.target.value)} readOnly={pending} required
               className={fieldClass + " min-h-48 resize-y leading-7"} />
           </label>
-          {errorMessage && <p id="publication-draft-error" role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{errorMessage}</p>}
+          {errorMessage && <p ref={errorRef} id="publication-draft-error" role="alert" tabIndex={-1} className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{errorMessage}</p>}
           <div className="flex justify-end border-t border-slate-200 pt-4">
-            <button type="submit" className="min-h-12 w-full rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 sm:w-auto">
-              Save draft
+            <button type="submit" disabled={pending || conflict} className="disabled:cursor-not-allowed disabled:opacity-50 min-h-12 w-full rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 sm:w-auto">
+              {pending ? "Saving draft…" : "Save draft"}
             </button>
           </div>
         </div>
@@ -65,7 +86,7 @@ export function PublicationDraftForm({ authorOfficeLabel, draft, action, errorMe
             <div><dt className="text-slate-600">Visibility</dt><dd className="mt-1 font-medium">Members</dd></div>
             <div><dt className="text-slate-600">Audience</dt><dd className="mt-1 font-medium">Entire university</dd></div>
             <div><dt className="text-slate-600">Priority</dt><dd className="mt-1 font-medium">Standard</dd></div>
-            {draft && <div><dt className="text-slate-600">Version</dt><dd className="mt-1 font-medium">{draft.version}</dd></div>}
+            {expectedVersion !== undefined && <div><dt className="text-slate-600">Editing version</dt><dd className="mt-1 font-medium">{expectedVersion}</dd></div>}
           </dl>
           <p className="mt-5 border-t border-slate-200 pt-4 text-xs leading-5 text-slate-600">
             Audience targeting and publishing are separate from this draft step.

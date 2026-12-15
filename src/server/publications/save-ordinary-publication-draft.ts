@@ -3,7 +3,7 @@ import "server-only";
 import { CreatePublicationService, type CreatePublicationResult } from "@/application/content/create-publication";
 import { EditPublicationDraftService, type EditPublicationDraftResult } from "@/application/content/edit-publication-draft";
 import { createOrdinaryPublicationInput, editOrdinaryPublicationInput } from "@/components/publisher/publication-draft-fields";
-import { CAPABILITIES } from "@/domain/authorization/capability";
+import { readOrdinaryPublicationDrafts } from "./read-ordinary-publication-drafts";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { readCurrentMfaSession } from "@/server/auth/auth";
@@ -14,7 +14,7 @@ import { createRequestContextResolver } from "@/server/context/create-request-co
 import { db } from "@/server/db/client";
 import { DrizzleGuildTermRepository } from "@/server/repositories/guild-term-repository";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
-import { DrizzlePublicationRepository } from "@/server/repositories/publication-repository";
+
 import { DrizzleRoleGrantRepository } from "@/server/repositories/role-grant-repository";
 import { DrizzleTenantRepository } from "@/server/repositories/tenant-repository";
 
@@ -76,28 +76,14 @@ export async function saveOrdinaryPublicationDraft(
     if (target.kind !== "edit" || !isUuid(target.publicationId)) {
       return { outcome: "DENIED", code: "INVALID_INPUT" };
     }
-    // Require the specific edit grant before loading unpublished content.
-    // The atomic gateway rechecks every mutable authority before writing.
-    const preflight = await authorizer.authorize({
-      actor: {
-        identitySubjectId: context.identitySubjectId,
-        tenantId: context.tenantId,
-        membershipId: context.membershipId,
-      },
-      context: {
-        tenantStatus: context.tenantStatus,
-        membershipStatus: context.membershipStatus,
-        assuranceLevel: context.assuranceLevel,
-      },
-      capability: CAPABILITIES.PUBLICATION_EDIT,
-      scope: { tenantId: context.tenantId, module: "publication", resource: "publication" },
-    });
-    if (!preflight.allowed) return { outcome: "DENIED", code: "PERMISSION_DENIED" };
-
-    const current = await new DrizzlePublicationRepository().findPublicationByIdForTenant(
-      context.tenantId, target.publicationId,
-    );
-    if (!current) return { outcome: "DENIED", code: "NOT_FOUND" };
+    // Reuse the protected reader: missing module/MFA/grant authority must
+    // deny before inspecting unpublished content or its current version.
+    const loaded = await readOrdinaryPublicationDrafts(requestHeaders, tenantSlug, target.publicationId);
+    if (loaded.status === "DENIED") return { outcome: "DENIED", code: "PERMISSION_DENIED" };
+    if (loaded.status !== "FOUND" || loaded.draft.tenantId !== context.tenantId) {
+      return { outcome: "DENIED", code: "NOT_FOUND" };
+    }
+    const current = loaded.draft;
     const edit = editOrdinaryPublicationInput(form, current);
     if (!edit) return { outcome: "DENIED", code: "INVALID_INPUT" };
     // Reject both stale and future versions against the exact ordinary draft

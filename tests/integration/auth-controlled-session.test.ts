@@ -520,6 +520,9 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       expect(listed).toMatchObject({ status: "LIST", drafts: [{ id: created.publication.id, version: 2 }], hasMore: false });
       if (listed.status === "LIST") expect(listed.drafts[0]).not.toHaveProperty("body");
       await db.update(schema.tenantModuleStates).set({ enabled: false }).where(eq(schema.tenantModuleStates.tenantId, tenantId));
+      // Even an invalid or stale submitted version must not inspect the draft
+      // or disclose its existence after module authority is lost.
+      expect(await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, editTarget, form("Disabled module", 1))).toEqual(draftDenied);
       expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug)).toEqual({ status: "DENIED" });
     } finally {
       await db.delete(schema.publications).where(eq(schema.publications.tenantId, tenantId));

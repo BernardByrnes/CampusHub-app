@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Publication } from "@/domain/content/publication";
 import PublisherPublicationsRoute from "./page";
+import type { DraftEditorState } from "@/components/publisher/publication-draft-form";
 
 const target = "postgresql://localhost:55435/campushub_auth_test";
 const state = vi.hoisted(() => ({
@@ -84,30 +85,40 @@ describe("isolated ordinary Publisher route", () => {
   async function getSave() {
     state.read.mockResolvedValue({ status: "FOUND", draft });
     const page = await PublisherPublicationsRoute({ searchParams: Promise.resolve({ draft: draft.id }) });
-    const children = page.props.children as ReactElement<{ action: (form: FormData) => Promise<void> }>[];
+    const children = page.props.children as ReactElement<{ action: (previous: DraftEditorState, form: FormData) => Promise<DraftEditorState> }>[];
     return children[1]!.props.action;
   }
   it("rechecks selected Tenant on save and denies a changed selection", async () => {
     const action = await getSave();
     state.selectedTenant = "other-campus";
-    await expect(action(new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
+    await expect(action("idle", new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
     expect(state.save).not.toHaveBeenCalled();
   });
   it("rechecks isolated environment on save", async () => {
     const action = await getSave();
     state.env.NODE_ENV = "production";
-    await expect(action(new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
+    await expect(action("idle", new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
     expect(state.save).not.toHaveBeenCalled();
   });
   it("forwards form only with server-bound target and current headers", async () => {
     const action = await getSave();
     const form = new FormData();
-    await expect(action(form)).rejects.toThrow("REDIRECT:/publisher/publications");
+    await expect(action("idle", form)).rejects.toThrow("REDIRECT:/publisher/publications");
     expect(state.save).toHaveBeenCalledExactlyOnceWith(state.headers, "test-campus", { kind: "edit", publicationId: draft.id }, form);
+  });
+  it.each(["INVALID_INPUT", "PERSISTENCE_FAILED"] as const)("returns a recoverable state for %s without redirect", async code => {
+    const action = await getSave();
+    state.save.mockResolvedValue({ outcome: "DENIED", code });
+    await expect(action("idle", new FormData())).resolves.toBe(code === "INVALID_INPUT" ? "invalid" : "failed");
+  });
+  it.each(["PERMISSION_DENIED", "NOT_FOUND", "INVALID_STATE"] as const)("leaves editor after %s", async code => {
+    const action = await getSave();
+    state.save.mockResolvedValue({ outcome: "DENIED", code });
+    await expect(action("failed", new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
   });
   it("reports stale conflict rather than pretending save succeeded", async () => {
     const action = await getSave();
     state.save.mockResolvedValue({ outcome: "DENIED", code: "VERSION_CONFLICT" });
-    await expect(action(new FormData())).rejects.toThrow("error=conflict");
+    await expect(action("idle", new FormData())).resolves.toBe("conflict");
   });
 });
