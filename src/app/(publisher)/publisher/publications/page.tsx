@@ -38,9 +38,11 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   const params = await searchParams;
   const draftId = params?.draft;
   if (draftId !== undefined && (typeof draftId !== "string" || !isUuid(draftId))) return <PublicationManagementUnavailable />;
+  const afterId = params?.after;
+  if (afterId !== undefined && (typeof afterId !== "string" || !isUuid(afterId) || draftId !== undefined)) return <PublicationManagementUnavailable />;
   const { readOrdinaryPublicationDrafts } = await import("@/server/publications/read-ordinary-publication-drafts");
-  const result = await readOrdinaryPublicationDrafts(await headers(), selectedTenant, draftId);
-  if (result.status === "LIST") return <PublicationManagementPage drafts={result.drafts} hasMore={result.hasMore} />;
+  const result = await readOrdinaryPublicationDrafts(await headers(), selectedTenant, draftId, afterId);
+  if (result.status === "LIST") return <PublicationManagementPage drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} />;
   if (result.status !== "FOUND" || draftId === undefined) return <PublicationManagementUnavailable />;
   const publicationId = draftId;
   const tenantSlug = selectedTenant;

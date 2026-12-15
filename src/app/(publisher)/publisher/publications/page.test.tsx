@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.stubEnv("CAMPUSHUB_AUTH_TEST_INTEGRATION", "1");
   vi.stubEnv("CAMPUSHUB_AUTH_TEST_DATABASE_URL", target);
   state.selectedTenant = "test-campus";
-  state.read.mockReset().mockResolvedValue({ status: "LIST", drafts: [], hasMore: false });
+  state.read.mockReset().mockResolvedValue({ status: "LIST", drafts: [], nextAfterId: null });
   state.save.mockReset().mockResolvedValue({ outcome: "UPDATED", publication: draft });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -69,13 +69,25 @@ describe("isolated ordinary Publisher route", () => {
   it("renders authorized list with links and explicit cap, not body", async () => {
     const { body: _body, ...summary } = draft;
     void _body;
-    state.read.mockResolvedValue({ status: "LIST", drafts: [summary], hasMore: true });
+    state.read.mockResolvedValue({ status: "LIST", drafts: [summary], nextAfterId: draft.id });
     const html = renderToStaticMarkup(await PublisherPublicationsRoute({}));
-    expect(state.read).toHaveBeenCalledWith(state.headers, "test-campus", undefined);
+    expect(state.read).toHaveBeenCalledWith(state.headers, "test-campus", undefined, undefined);
     expect(html).toContain(draft.title);
     expect(html).toContain("Edit draft");
-    expect(html).toContain("latest 50");
+    expect(html).toContain("Older drafts");
+    expect(html).toContain(`after=${draft.id}`);
     expect(html).not.toContain(draft.body);
+  });
+  it("passes only a valid older-page identifier and links back to latest", async () => {
+    const html = renderToStaticMarkup(await PublisherPublicationsRoute({ searchParams: Promise.resolve({ after: draft.id }) }));
+    expect(state.read).toHaveBeenCalledWith(state.headers, "test-campus", undefined, draft.id);
+    expect(html).toContain("Latest drafts");
+    expect(html).toContain("No older drafts on this page");
+  });
+  it.each([{ after: "bad" }, { after: [draft.id] }, { after: draft.id, draft: draft.id }])("denies malformed or ambiguous pagination: %j", async params => {
+    const page = await PublisherPublicationsRoute({ searchParams: Promise.resolve(params) });
+    expect(renderToStaticMarkup(page)).toContain("Publications unavailable");
+    expect(state.read).not.toHaveBeenCalled();
   });
   it("denies unavailable detail without disclosing content", async () => {
     state.read.mockResolvedValue({ status: "NOT_FOUND" });

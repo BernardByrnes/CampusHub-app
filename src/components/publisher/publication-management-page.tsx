@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { OrdinaryDraftSummary } from "@/server/publications/read-ordinary-publication-drafts";
 
-export function PublicationManagementPage({ drafts, hasMore }: {
+export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage }: {
   drafts: OrdinaryDraftSummary[];
-  hasMore: boolean;
+  nextAfterId: string | null;
+  isOlderPage: boolean;
 }) {
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
@@ -16,12 +17,12 @@ export function PublicationManagementPage({ drafts, hasMore }: {
       <section aria-labelledby="drafts-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 id="drafts-heading" className="text-xl font-semibold">Drafts</h2>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium text-slate-700">{drafts.length}{hasMore ? "+" : ""} shown</span>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium text-slate-700">{drafts.length}{nextAfterId ? "+" : ""} shown</span>
         </div>
         {drafts.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-8">
-            <h3 className="font-semibold">No ordinary drafts yet</h3>
-            <p className="mt-2 text-sm text-slate-600">Notices and news that are ready for this draft editor will appear here.</p>
+            <h3 className="font-semibold">{isOlderPage ? "No older drafts on this page" : "No ordinary drafts yet"}</h3>
+            <p className="mt-2 text-sm text-slate-600">{isOlderPage ? "Drafts may have changed. Return to the latest drafts to continue." : "Notices and news that are ready for this draft editor will appear here."}</p>
           </div>
         ) : (
           <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
@@ -40,7 +41,10 @@ export function PublicationManagementPage({ drafts, hasMore }: {
             ))}
           </ul>
         )}
-        {hasMore && <p className="mt-3 text-sm text-slate-600">Showing the latest 50 ordinary drafts. Older drafts are not included in this engineering view.</p>}
+        {(isOlderPage || nextAfterId) && <nav aria-label="Draft pages" className="mt-4 flex flex-wrap gap-3">
+          {isOlderPage && <Link href="/publisher/publications" className="inline-flex min-h-12 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2">Latest drafts</Link>}
+          {nextAfterId && <Link href={`/publisher/publications?after=${encodeURIComponent(nextAfterId)}`} className="inline-flex min-h-12 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2">Older drafts</Link>}
+        </nav>}
         <p className="mt-6 rounded-xl border border-slate-200 p-4 text-sm leading-6 text-slate-600">New draft creation requires approved office attribution. Publishing, scheduling and audience targeting are not available in this engineering view.</p>
       </section>
     </main>

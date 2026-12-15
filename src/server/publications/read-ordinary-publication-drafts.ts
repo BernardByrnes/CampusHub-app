@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { CAPABILITIES } from "@/domain/authorization/capability";
 import { isPublication, type Publication } from "@/domain/content/publication";
 import { isUuid } from "@/domain/identifiers/uuid";
@@ -13,7 +13,7 @@ import { publications } from "@/server/db/schema/publication";
 
 export type OrdinaryDraftSummary = Pick<Publication, "id" | "title" | "type" | "authorOfficeLabel" | "updatedAt" | "version">;
 type DraftReadResult =
-  | Readonly<{ status: "LIST"; drafts: OrdinaryDraftSummary[]; hasMore: boolean }>
+  | Readonly<{ status: "LIST"; drafts: OrdinaryDraftSummary[]; nextAfterId: string | null }>
   | Readonly<{ status: "FOUND"; draft: Publication }>
   | Readonly<{ status: "DENIED" | "NOT_FOUND" }>;
 
@@ -26,10 +26,12 @@ export async function readOrdinaryPublicationDrafts(
   requestHeaders: Headers,
   tenantSlug: string,
   publicationId?: string,
+  afterId?: string,
 ): Promise<DraftReadResult> {
   try {
     if (!isValidTenantSlug(tenantSlug) ||
-        (publicationId !== undefined && !isUuid(publicationId))) return { status: "DENIED" };
+        (publicationId !== undefined && !isUuid(publicationId)) ||
+        (afterId !== undefined && (!isUuid(afterId) || publicationId !== undefined))) return { status: "DENIED" };
     const reference = await readCurrentMfaSession(requestHeaders);
     if (!reference) return { status: "DENIED" };
     const resolved = await createRequestContextResolver().resolve(
@@ -66,13 +68,22 @@ export async function readOrdinaryPublicationDrafts(
               .where(and(ordinary, eq(publications.id, publicationId))).limit(1);
             return isPublication(row) ? { status: "FOUND", draft: row } : { status: "NOT_FOUND" };
           }
+          // The cursor is only an ordinary same-Tenant row ID. Resolve its
+          // sort key in PostgreSQL, preserving full timestamp precision.
+          // An unavailable cursor yields an empty page, never wider scope.
+          const older = afterId === undefined ? undefined : sql`
+            (${publications.updatedAt}, ${publications.id}) <
+            (select ${publications.updatedAt}, ${publications.id}
+             from ${publications}
+             where ${and(ordinary, eq(publications.id, afterId))})
+          `;
           const rows = await tx.select({
             id: publications.id, title: publications.title, type: publications.type,
             authorOfficeLabel: publications.authorOfficeLabel, updatedAt: publications.updatedAt,
             version: publications.version,
-          }).from(publications).where(ordinary)
+          }).from(publications).where(and(ordinary, older))
             .orderBy(desc(publications.updatedAt), desc(publications.id)).limit(51);
-          return { status: "LIST", drafts: rows.slice(0, 50), hasMore: rows.length > 50 };
+          return { status: "LIST", drafts: rows.slice(0, 50), nextAfterId: rows.length > 50 ? rows[49]!.id : null };
         },
       });
       return result.ok ? result.value : { status: "DENIED" };

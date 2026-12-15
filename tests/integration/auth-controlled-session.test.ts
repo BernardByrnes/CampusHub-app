@@ -517,8 +517,31 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       }).returning({ id: schema.publications.id });
       expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, priority!.id)).toEqual({ status: "NOT_FOUND" });
       const listed = await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug);
-      expect(listed).toMatchObject({ status: "LIST", drafts: [{ id: created.publication.id, version: 2 }], hasMore: false });
+      expect(listed).toMatchObject({ status: "LIST", drafts: [{ id: created.publication.id, version: 2 }], nextAfterId: null });
       if (listed.status === "LIST") expect(listed.drafts[0]).not.toHaveProperty("body");
+
+      // 52 ordinary drafts, deliberately sharing a sort timestamp, test
+      // deterministic UUID tie-breaking and all pages without duplications.
+      await db.insert(schema.publications).values(Array.from({ length: 51 }, (_, index) => ({
+        tenantId, type: "notice" as const, title: "Paging fixture " + index,
+        body: "Synthetic", priority: "standard" as const,
+        visibility: "MEMBERS" as const, audienceMode: "entire_tenant" as const,
+        authorOfficeLabel: "Synthetic Communications Office", updatedAt: now,
+      })));
+      const first = await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug);
+      expect(first.status).toBe("LIST");
+      if (first.status !== "LIST") throw new Error("Expected first draft page");
+      expect(first.drafts).toHaveLength(50);
+      expect(first.nextAfterId).toBe(first.drafts[49]!.id);
+      const second = await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, undefined, first.nextAfterId!);
+      expect(second.status).toBe("LIST");
+      if (second.status !== "LIST") throw new Error("Expected second draft page");
+      expect(second.drafts).toHaveLength(2);
+      expect(second.nextAfterId).toBeNull();
+      expect(new Set([...first.drafts, ...second.drafts].map(row => row.id)).size).toBe(52);
+      expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, undefined, priority!.id)).toEqual({ status: "LIST", drafts: [], nextAfterId: null });
+      expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, undefined, randomUUID())).toEqual({ status: "LIST", drafts: [], nextAfterId: null });
+      expect(await readOrdinaryPublicationDrafts(headersFor(old), testTenantSlug, undefined, first.nextAfterId!)).toEqual({ status: "DENIED" });
       await db.update(schema.tenantModuleStates).set({ enabled: false }).where(eq(schema.tenantModuleStates.tenantId, tenantId));
       // Even an invalid or stale submitted version must not inspect the draft
       // or disclose its existence after module authority is lost.
