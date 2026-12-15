@@ -13,12 +13,28 @@ export function SignInForm() {
   const router = useRouter();
   const [requestPending, setRequestPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [navigationPending, startNavigation] = useTransition();
   const pending = requestPending || navigationPending;
   const focusedSubmitterRef = useRef<HTMLElement | null>(null);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
+  const focusCodeRef = useRef(false);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const focusEmailRef = useRef(false);
 
   useEffect(() => {
-    if (pending || error === null) return;
+    if (pending) return;
+    if (focusCodeRef.current && mfaRequired) {
+      focusCodeRef.current = false;
+      codeInputRef.current?.focus();
+      return;
+    }
+    if (focusEmailRef.current && !mfaRequired) {
+      focusEmailRef.current = false;
+      emailInputRef.current?.focus();
+      return;
+    }
+    if (error === null) return;
 
     const submitter = focusedSubmitterRef.current;
     focusedSubmitterRef.current = null;
@@ -28,7 +44,7 @@ export function SignInForm() {
     ) {
       submitter.focus();
     }
-  }, [error, pending]);
+  }, [error, pending, mfaRequired]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,14 +60,14 @@ export function SignInForm() {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), signInRequestTimeoutMs);
     try {
-      const response = await fetch("/api/auth/sign-in/email", {
+      const response = await fetch(mfaRequired ? "/api/auth/two-factor/verify-totp" : "/api/auth/sign-in/email", {
         method: "POST",
         credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({
+        body: JSON.stringify(mfaRequired ? { code: form.get("code") } : {
           email: form.get("email"),
           password: form.get("password"),
           rememberMe: false,
@@ -75,7 +91,7 @@ export function SignInForm() {
         setError(
           response.status === 408 || response.status >= 500
             ? authContent.signIn.retryMessage
-            : authContent.signIn.errorMessage,
+            : mfaRequired ? authContent.signIn.mfaErrorMessage : authContent.signIn.errorMessage,
         );
         return;
       }
@@ -90,6 +106,26 @@ export function SignInForm() {
         return;
       }
 
+      const result: unknown = await response.json();
+      if (typeof result !== "object" || result === null) {
+        setError(authContent.signIn.retryMessage);
+        return;
+      }
+      if ("twoFactorRedirect" in result && result.twoFactorRedirect === true) {
+        if (mfaRequired || !("twoFactorMethods" in result) ||
+            !Array.isArray(result.twoFactorMethods) || !result.twoFactorMethods.includes("totp")) {
+          setError(authContent.signIn.retryMessage);
+          return;
+        }
+        focusCodeRef.current = true;
+        setMfaRequired(true);
+        return;
+      }
+      if (!("user" in result) || typeof result.user !== "object" || result.user === null ||
+          !("id" in result.user) || typeof result.user.id !== "string") {
+        setError(authContent.signIn.retryMessage);
+        return;
+      }
       startNavigation(() => {
         router.replace("/select-university");
         router.refresh();
@@ -102,6 +138,8 @@ export function SignInForm() {
     }
   }
 
+  const submitLabel = mfaRequired ? authContent.signIn.mfaSubmitLabel : authContent.signIn.submitLabel;
+  const pendingLabel = mfaRequired ? authContent.signIn.mfaPendingLabel : authContent.signIn.pendingLabel;
   const detailsErrorId =
     error === authContent.signIn.errorMessage ? signInErrorId : undefined;
 
@@ -112,30 +150,55 @@ export function SignInForm() {
       method="post"
       onSubmit={submit}
     >
-      <label className="grid gap-2 text-sm font-medium text-slate-800">
-        {authContent.signIn.emailLabel}
-        <input
-          autoComplete="username"
-          className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
-          aria-describedby={detailsErrorId}
-          name="email"
-          readOnly={pending}
-          required
-          type="email"
-        />
-      </label>
-      <label className="grid gap-2 text-sm font-medium text-slate-800">
-        {authContent.signIn.passwordLabel}
-        <input
-          autoComplete="current-password"
-          className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
-          aria-describedby={detailsErrorId}
-          name="password"
-          readOnly={pending}
-          required
-          type="password"
-        />
-      </label>
+      {mfaRequired ? (
+        <>
+          <p className="text-sm text-slate-700">{authContent.signIn.mfaInstruction}</p>
+          <label className="grid gap-2 text-sm font-medium text-slate-800">
+            {authContent.signIn.mfaCodeLabel}
+            <input
+              ref={codeInputRef}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+              aria-describedby={error ? signInErrorId : undefined}
+              name="code"
+              readOnly={pending}
+              required
+              type="text"
+            />
+          </label>
+        </>
+      ) : (
+        <>
+          <label className="grid gap-2 text-sm font-medium text-slate-800">
+            {authContent.signIn.emailLabel}
+            <input
+              ref={emailInputRef}
+              autoComplete="username"
+              className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+              aria-describedby={detailsErrorId}
+              name="email"
+              readOnly={pending}
+              required
+              type="email"
+            />
+          </label>
+          <label className="grid gap-2 text-sm font-medium text-slate-800">
+            {authContent.signIn.passwordLabel}
+            <input
+              autoComplete="current-password"
+              className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+              aria-describedby={detailsErrorId}
+              name="password"
+              readOnly={pending}
+              required
+              type="password"
+            />
+          </label>
+        </>
+      )}
       {error ? (
         <p className="text-sm text-red-800" id={signInErrorId} role="alert">
           {error}
@@ -146,10 +209,15 @@ export function SignInForm() {
         disabled={pending}
         type="submit"
       >
-        {pending ? authContent.signIn.pendingLabel : authContent.signIn.submitLabel}
+        {pending ? pendingLabel : submitLabel}
       </button>
+      {mfaRequired && !pending ? (
+        <button type="button" onClick={() => { focusEmailRef.current = true; setError(null); setMfaRequired(false); }} className="flex min-h-12 items-center justify-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">
+          {authContent.signIn.mfaRestartLabel}
+        </button>
+      ) : null}
       <p className="sr-only" role="status">
-        {pending ? authContent.signIn.pendingLabel : null}
+        {pending ? pendingLabel : null}
       </p>
     </form>
   );

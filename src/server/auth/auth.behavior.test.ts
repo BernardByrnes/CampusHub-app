@@ -41,6 +41,7 @@ async function createAuthFixture() {
     account: [],
     session: [],
     verification: [],
+    twoFactor: [],
   };
 
   const { getAuth } = await import("./auth");

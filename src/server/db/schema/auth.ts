@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -18,6 +19,7 @@ export const authUsers = pgTable(
     name: text("name").notNull(),
     email: text("email").notNull(),
     emailVerified: boolean("email_verified").notNull().default(false),
+    twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     image: text("image"),
     createdAt: authTimestamp("created_at").notNull().defaultNow(),
     updatedAt: authTimestamp("updated_at").notNull().defaultNow(),
@@ -31,6 +33,7 @@ export const authSessions = pgTable(
     id: text("id").primaryKey(),
     expiresAt: authTimestamp("expires_at").notNull(),
     token: text("token").notNull(),
+    mfaVerifiedAt: authTimestamp("mfa_verified_at"),
     createdAt: authTimestamp("created_at").notNull().defaultNow(),
     updatedAt: authTimestamp("updated_at").notNull().defaultNow(),
     ipAddress: text("ip_address"),
@@ -88,3 +91,18 @@ export const authVerifications = pgTable(
   ],
 );
 
+
+/** Global MFA credentials. Better Auth encrypts secret and recovery codes. */
+export const authTwoFactors = pgTable(
+  "auth_two_factors",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => authUsers.id, { onDelete: "cascade" }),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    verified: boolean("verified").notNull().default(false),
+    failedVerificationCount: integer("failed_verification_count").notNull().default(0),
+    lockedUntil: authTimestamp("locked_until"),
+  },
+  (table) => [uniqueIndex("auth_two_factors_user_id_unique").on(table.userId)],
+);

@@ -85,6 +85,7 @@ export const APPROVED_GLOBAL_NON_TENANT_SURFACE_IDS = [
   "auth.persistence.sessions",
   "auth.persistence.accounts",
   "auth.persistence.verifications",
+  "auth.persistence.two-factors",
   "global.auth.provider",
   "global.auth.route",
   "global.auth.sign-out",
@@ -129,7 +130,7 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
   },
   "global.migrations": {
     category: "migration",
-    implementationPath: "drizzle/0022_auth_01_global_auth_tables.sql",
+    implementationPath: "drizzle/0023_auth_mfa_foundation.sql",
   },
   "fixtures.services.factory": {
     category: "infrastructure",
@@ -168,6 +169,10 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
     implementationPath: "src/server/db/schema/auth.ts",
   },
   "auth.persistence.verifications": {
+    category: "model",
+    implementationPath: "src/server/db/schema/auth.ts",
+  },
+  "auth.persistence.two-factors": {
     category: "model",
     implementationPath: "src/server/db/schema/auth.ts",
   },
@@ -536,6 +541,11 @@ export const REVIEWED_NON_CALLABLE_EXPORT_CONTRACTS = [
   {
     implementationPath: "src/server/db/schema/auth.ts",
     exportName: "authVerifications",
+    expectedAstForm: "CallExpression",
+  },
+  {
+    implementationPath: "src/server/db/schema/auth.ts",
+    exportName: "authTwoFactors",
     expectedAstForm: "CallExpression",
   },  {
     implementationPath: "src/server/config/env-schema.ts",
@@ -3121,8 +3131,8 @@ export const tenantSurfaceRegistry = [
   {
     id: "global.migrations",
     category: "migration",
-    implementationPath: "drizzle/0022_auth_01_global_auth_tables.sql",
-    surface: "Reviewed Drizzle migration history through 0022",
+    implementationPath: "drizzle/0023_auth_mfa_foundation.sql",
+    surface: "Drizzle migration history through 0023",
     tenantScope: "GLOBAL_NON_TENANT",
     isolationStrategy: "Migration files change schema ownership constraints and do not serve runtime resource data.",
     requiredNegativeTestIds: [],
@@ -3151,8 +3161,9 @@ export const tenantSurfaceRegistry = [
       "drizzle/0020_warm_jackpot.sql",
       "drizzle/0021_tense_moonstone.sql",
       "drizzle/0022_auth_01_global_auth_tables.sql",
+      "drizzle/0023_auth_mfa_foundation.sql",
     ],
-    migrationHead: "drizzle/0022_auth_01_global_auth_tables.sql",
+    migrationHead: "drizzle/0023_auth_mfa_foundation.sql",
   },
   {
     id: "organisers.persistence",
@@ -3587,6 +3598,17 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: [],
     globalExemptionReason: "The table stores Better Auth verification tokens only.",
     databaseObjectName: "auth_verifications",
+  },
+  {
+    id: "auth.persistence.two-factors",
+    category: "model",
+    implementationPath: "src/server/db/schema/auth.ts",
+    surface: "auth_two_factors",
+    tenantScope: "GLOBAL_NON_TENANT",
+    isolationStrategy: "MFA secrets and recovery data belong only to global authentication; never to Tenant authority or Membership.",
+    requiredNegativeTestIds: [],
+    globalExemptionReason: "Better Auth global MFA credential records contain no Tenant ownership.",
+    databaseObjectName: "auth_two_factors",
   },
   {
     id: "global.auth.provider",

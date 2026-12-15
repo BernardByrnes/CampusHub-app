@@ -162,6 +162,13 @@
       "when": 1794688543718,
       "tag": "0022_auth_01_global_auth_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797292961423,
+      "tag": "0023_auth_mfa_foundation",
+      "breakpoints": true
     }
   ]
 }

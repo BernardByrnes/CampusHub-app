@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -147,7 +147,8 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
         "to_regclass('public.auth_users') AS auth_users, " +
         "to_regclass('public.auth_accounts') AS auth_accounts, " +
         "to_regclass('public.auth_sessions') AS auth_sessions, " +
-        "to_regclass('public.auth_verifications') AS auth_verifications",
+        "to_regclass('public.auth_verifications') AS auth_verifications, " +
+          "to_regclass('public.auth_two_factors') AS auth_two_factors",
     ));
     const tableStatus = tables.rows[0] as Record<string, unknown> | undefined;
     if (
@@ -307,6 +308,130 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       query: { disableCookieCache: true },
     });
     expect(revoked).toBeNull();
+  });
+
+  it("binds MFA login proof only to a new session after a verified challenge", async () => {
+    if (!runtime?.auth) throw new Error("The isolated Auth fixture was not initialized.");
+    const { auth, db, schema } = runtime;
+    const jar = new Map<string, string>();
+    const cookie = () => [...jar].map(([name, value]) => name + "=" + value).join("; ");
+    function restore(value: string) {
+      jar.clear();
+      for (const pair of value.split("; ")) {
+        const equals = pair.indexOf("=");
+        if (equals > 0) jar.set(pair.slice(0, equals), pair.slice(equals + 1));
+      }
+    }
+    async function post(path: string, body: Record<string, unknown>, publicRoute = false) {
+      const handler = publicRoute ? runtime!.postAuth : auth!.handler;
+      const response = await handler(new Request(testBaseURL + "/api/auth" + path, {
+        method: "POST",
+        headers: { origin: testBaseURL, "content-type": "application/json", cookie: cookie() },
+        body: JSON.stringify(body),
+      }));
+      for (const line of response.headers.getSetCookie()) {
+        const pair = line.split(";")[0]!;
+        const equals = pair.indexOf("=");
+        const name = pair.slice(0, equals);
+        const value = pair.slice(equals + 1);
+        if (!value || /max-age=0(?:;|$)/i.test(line)) jar.delete(name);
+        else jar.set(name, value);
+      }
+      return response;
+    }
+    const signIn = () => post("/sign-in/email", {
+      email: testEmail, password: testPassword, rememberMe: false,
+    });
+    const session = (value = cookie()) => auth!.api.getSession({
+      headers: new Headers({ cookie: value }), query: { disableCookieCache: true },
+    });
+    async function proof(value = cookie()) {
+      const active = await session(value);
+      if (!active) return null;
+      const [row] = await db.select({ proof: schema.authSessions.mfaVerifiedAt })
+        .from(schema.authSessions).where(eq(schema.authSessions.id, active.session.id));
+      return row?.proof ?? null;
+    }
+    // Two independent password sessions before enrollment.
+    expect((await signIn()).status).toBe(200);
+    const old = cookie();
+    expect(await proof(old)).toBeNull();
+    jar.clear();
+    expect((await signIn()).status).toBe(200);
+    const enrolling = cookie();
+
+    // Enrollment remains an internal synthetic fixture operation.
+    // The public Next route only accepts a login challenge code.
+    const enrollment = await post("/two-factor/enable", { password: testPassword, method: "totp" });
+    expect(enrollment.status).toBe(200);
+    const setup = await enrollment.json() as { totpURI: string; backupCodes: string[] };
+    expect(setup.backupCodes.length).toBeGreaterThan(0);
+    const [pendingFactor] = await db.select({ verified: schema.authTwoFactors.verified })
+      .from(schema.authTwoFactors).where(eq(schema.authTwoFactors.userId, testUserId));
+    expect(pendingFactor?.verified).toBe(false);
+    const secret = new URL(setup.totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("Fixture TOTP secret missing.");
+    // RFC 6238 test-side code generation; never log the secret or code.
+    const bytes: number[] = [];
+    let bits = 0;
+    let acc = 0;
+    for (const char of secret.replace(/=+$/, "").toUpperCase()) {
+      const digit = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(char);
+      if (digit < 0) throw new Error("Invalid fixture Base32.");
+      acc = (acc << 5) | digit; bits += 5;
+      if (bits >= 8) { bits -= 8; bytes.push((acc >> bits) & 255); }
+    }
+    const code = () => {
+      const counter = Buffer.alloc(8);
+      counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+      const hash = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+      const offset = hash[hash.length - 1]! & 15;
+      return ((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, "0");
+    };
+    expect((await post("/two-factor/verify-totp", { code: code(), trustDevice: false })).status).toBe(200);
+    expect(await session(enrolling)).toBeNull();
+    expect(await proof()).toBeNull(); // Enrollment rotation is not login MFA.
+    expect((await session(old))?.user.twoFactorEnabled).toBe(true);
+    expect(await proof(old)).toBeNull();
+
+    jar.clear();
+    const challenge = await signIn();
+    expect(challenge.status).toBe(200);
+    expect(await challenge.json()).toMatchObject({ twoFactorRedirect: true });
+    expect(await session()).toBeNull();
+    const challengeCookie = cookie();
+    const correct = code();
+    expect((await post("/two-factor/verify-totp", {
+      code: correct === "000000" ? "111111" : "000000", trustDevice: false,
+    })).status).toBe(401);
+    expect(await session()).toBeNull();
+    expect((await post("/two-factor/verify-totp", { code: code(), trustDevice: true }, true)).status).toBe(400);
+    expect(await session()).toBeNull();
+    expect((await post("/two-factor/verify-totp", { code: code() }, true)).status).toBe(200);
+    const completed = cookie();
+    expect((await session())?.user.id).toBe(testUserId);
+    expect(await proof()).toBeInstanceOf(Date);
+    expect(await proof(old)).toBeNull();
+    // Replay via server API bypasses HTTP rate limits, not challenge validation.
+    restore(challengeCookie);
+    let denied = false;
+    try {
+      await auth.api.verifyTOTP({
+        headers: new Headers({ cookie: cookie() }),
+        body: { code: code(), trustDevice: false },
+      });
+    } catch { denied = true; }
+    expect(denied).toBe(true);
+    expect(await session()).toBeNull();
+    await auth.api.signOut({ headers: new Headers({ cookie: completed }) });
+    expect(await session(completed)).toBeNull();
+    // The rejected trusted-device request cannot
+    // skip the next password+factor challenge.
+    restore(completed);
+    const signInAgain = await signIn();
+    expect(signInAgain.status).toBe(200);
+    expect(await signInAgain.json()).toMatchObject({ twoFactorRedirect: true });
+    expect(await session()).toBeNull();
   });
 });
 

@@ -25,7 +25,7 @@ describe("public Auth route allowlist", () => {
     state.handlerCalls = 0;
   });
 
-  it("exposes only POST and accepts only the email sign-in path", async () => {
+  it("exposes only POST and accepts controlled sign-in and blocks other provider routes", async () => {
     expect("GET" in route).toBe(false);
 
     const allowed = await route.POST(
@@ -44,6 +44,9 @@ describe("public Auth route allowlist", () => {
       "/api/auth/sign-out",
       "/api/auth/request-password-reset",
       "/api/auth/sign-in/social",
+      "/api/auth/two-factor/enable",
+      "/api/auth/two-factor/disable",
+      "/api/auth/two-factor/verify-backup-code",
     ]) {
       const blocked = await route.POST(
         new Request("http://localhost:3000" + pathname, { method: "POST" }),
@@ -52,6 +55,21 @@ describe("public Auth route allowlist", () => {
       expect(blocked.headers.get("cache-control")).toContain("no-store");
     }
 
+    expect(state.handlerCalls).toBe(1);
+  });
+
+  it("allows only a six-digit code at the TOTP endpoint", async () => {
+    const verify = (body: unknown) => route.POST(new Request(
+      "http://localhost:3000/api/auth/two-factor/verify-totp",
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    ));
+    for (const body of [null, {}, { code: "12345" }, { code: "123456", trustDevice: true }, { code: 123456 }]) {
+      expect((await verify(body)).status).toBe(400);
+    }
+    expect(state.handlerCalls).toBe(0);
+    const allowed = await verify({ code: "123456" });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("cache-control")).toContain("no-store");
     expect(state.handlerCalls).toBe(1);
   });
 

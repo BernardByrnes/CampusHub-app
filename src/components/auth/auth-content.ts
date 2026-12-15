@@ -7,6 +7,12 @@ export type AuthContent = Readonly<{
     unavailableMessage: string;
     emailLabel: string;
     passwordLabel: string;
+    mfaInstruction: string;
+    mfaCodeLabel: string;
+    mfaErrorMessage: string;
+    mfaSubmitLabel: string;
+    mfaPendingLabel: string;
+    mfaRestartLabel: string;
     submitLabel: string;
     pendingLabel: string;
     errorMessage: string;
@@ -39,6 +45,12 @@ export const authContent = {
       "CampusHub authentication is not enabled in this environment.",
     emailLabel: "Email",
     passwordLabel: "Password",
+    mfaInstruction: "Enter the six-digit code from your authenticator app.",
+    mfaCodeLabel: "Authentication code",
+    mfaErrorMessage: "We couldn’t verify the code. Try again or start a new sign-in.",
+    mfaSubmitLabel: "Verify code",
+    mfaPendingLabel: "Verifying…",
+    mfaRestartLabel: "Start again",
     submitLabel: "Sign in",
     pendingLabel: "Signing in…",
     errorMessage: "We couldn’t sign you in. Check your details and try again.",

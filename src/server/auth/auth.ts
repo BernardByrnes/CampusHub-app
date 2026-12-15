@@ -3,6 +3,7 @@ import "server-only";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
+import { twoFactor } from "better-auth/plugins";
 
 import { getServerEnv } from "@/server/config/env";
 import { db } from "@/server/db/client";
@@ -11,6 +12,7 @@ import {
   authSessions,
   authUsers,
   authVerifications,
+  authTwoFactors,
 } from "@/server/db/schema";
 
 const AUTH_SESSION_MAX_AGE_SECONDS = 3600;
@@ -30,6 +32,7 @@ function createAuth(baseURL: string, secret: string) {
         session: authSessions,
         account: authAccounts,
         verification: authVerifications,
+        twoFactor: authTwoFactors,
       },
     }),
     emailAndPassword: {
@@ -42,13 +45,23 @@ function createAuth(baseURL: string, secret: string) {
       expiresIn: AUTH_SESSION_MAX_AGE_SECONDS,
       disableSessionRefresh: true,
       cookieCache: { enabled: false },
+      additionalFields: {
+        mfaVerifiedAt: { type: "date", required: false, input: false, returned: false },
+      },
     },
     databaseHooks: {
       session: {
         create: {
-          before: async (session) => ({
+          before: async (session, context) => ({
             data: {
               ...session,
+              // Only a successful unauthenticated TOTP challenge creates login proof.
+              // Enrollment rotation is not login.
+              mfaVerifiedAt:
+                context?.path === "/two-factor/verify-totp" &&
+                context.context.session === null
+                  ? session.createdAt
+                  : null,
               expiresAt: new Date(
                 Math.min(
                   session.expiresAt.getTime(),
@@ -80,7 +93,10 @@ function createAuth(baseURL: string, secret: string) {
         secure: useSecureCookies,
       },
     },
-    plugins: [nextCookies()],
+    plugins: [
+      twoFactor({ skipVerificationOnEnable: false, trustDeviceMaxAge: 0 }),
+      nextCookies(),
+    ],
   });
 }
 

@@ -191,7 +191,7 @@ The current ID-bearing Tenant-owned models are `memberships`, `publications`,
 `event_rsvp_idempotency`, `audit_events`, `xp_ledger_entries`,
 `xp_source_claims`, and `xp_event_rsvp_source_claims`, with `tenants` as their
 Tenant root. `publicationAudienceCriteria.academicYear` is an ordinary numeric
-audience attribute, not an entity identifier. The four current global Auth tables contain only Better Auth account, credential, session, and verification fields. They have no Tenant, Membership, assurance, lifecycle, campus profile, or behavioral extensions. OAuth and MFA are not enabled.
+audience attribute, not an entity identifier. The global Auth tables contain only Better Auth account, credential, session, verification, and MFA credential fields. The engineering-only MFA candidate adds `auth_two_factors.id` and `user_id` (unique Global User FK), account enrollment state and a server-owned session `mfa_verified_at` timestamp. These are global security facts, not Tenant authority or Membership assurance. MFA credentials and recovery codes are encrypted by the provider; none may be projected into Tenant resources, analytics, or audit payloads. OAuth and production Auth remain disabled.
 
 ## Future identifier classes
 

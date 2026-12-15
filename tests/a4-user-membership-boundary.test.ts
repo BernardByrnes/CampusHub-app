@@ -249,6 +249,7 @@ describe("A4 User/Membership boundary", () => {
       "audit_events",
       "auth_accounts",
       "auth_sessions",
+      "auth_two_factors",
       "auth_users",
       "auth_verifications",
       "campuses",
@@ -280,11 +281,12 @@ describe("A4 User/Membership boundary", () => {
     ]);
 
     const globalIdentityTableConfigs = currentTableConfigs.filter((config) =>
-      /^(?:auth_)?(?:global_)?(?:users?|accounts?|sessions?|verifications?)$/i.test(config.name),
+      /^(?:auth_)?(?:global_)?(?:users?|accounts?|sessions?|verifications?|two_factors)$/i.test(config.name),
     );
     expect(globalIdentityTableConfigs.map((config) => config.name).sort()).toEqual([
       "auth_accounts",
       "auth_sessions",
+      "auth_two_factors",
       "auth_users",
       "auth_verifications",
     ]);

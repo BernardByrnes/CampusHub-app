@@ -63,11 +63,11 @@ function renderCurrentForm(): string {
 
 type SignInSubmit = (event: FormEvent<HTMLFormElement>) => Promise<void>;
 
-function prepareSubmit(submitter: HTMLElement | null = null): {
+function prepareSubmit(submitter: HTMLElement | null = null, mfaRequired = false): {
   event: FormEvent<HTMLFormElement>;
   submit: SignInSubmit;
 } {
-  hookState.values = [false, null];
+  hookState.values = [false, null, mfaRequired];
   hookState.cursor = 0;
   hookState.refs = [];
   hookState.refCursor = 0;
@@ -83,6 +83,7 @@ function prepareSubmit(submitter: HTMLElement | null = null): {
   const formData = new FormData();
   formData.set("email", "student@example.edu");
   formData.set("password", "synthetic-password");
+  formData.set("code", "123456");
   vi.stubGlobal(
     "FormData",
     vi.fn(function SyntheticFormData() {
@@ -262,7 +263,7 @@ describe("SignInForm English copy", () => {
     await submit(event);
 
     expect(event.preventDefault).toHaveBeenCalledOnce();
-    expect(hookState.values).toEqual([false, expectedMessage]);
+    expect(hookState.values).toEqual([false, expectedMessage, false]);
     const html = renderCurrentForm();
     expectAssociatedAlert(html, expectedMessage);
     expectFieldsReferenceAlert(html, false);
@@ -291,7 +292,7 @@ describe("SignInForm English copy", () => {
       await completion;
 
       expect(event.preventDefault).toHaveBeenCalledOnce();
-      expect(hookState.values).toEqual([false, retryMessage]);
+      expect(hookState.values).toEqual([false, retryMessage, false]);
       const html = renderCurrentForm();
       expectAssociatedAlert(html, retryMessage);
       expectFieldsReferenceAlert(html, false);
@@ -311,7 +312,7 @@ describe("SignInForm English copy", () => {
 
     await submit(event);
 
-    expect(hookState.values).toEqual([false, retryMessage]);
+    expect(hookState.values).toEqual([false, retryMessage, false]);
     const html = renderCurrentForm();
     expectAssociatedAlert(html, retryMessage);
     expect(html).not.toContain("private network details");
@@ -328,7 +329,7 @@ describe("SignInForm English copy", () => {
 
     await submit(event);
 
-    expect(hookState.values).toEqual([false, errorMessage]);
+    expect(hookState.values).toEqual([false, errorMessage, false]);
     const html = renderCurrentForm();
     expectAssociatedAlert(html, errorMessage);
     expectFieldsReferenceAlert(html, true);
@@ -375,7 +376,7 @@ describe("SignInForm English copy", () => {
     await completion;
 
     expect(requestSignal?.aborted).toBe(true);
-    expect(hookState.values).toEqual([false, retryMessage]);
+    expect(hookState.values).toEqual([false, retryMessage, false]);
     const html = renderCurrentForm();
     expectAssociatedAlert(html, retryMessage);
     expect(statusText(html)).toBe("");
@@ -409,7 +410,7 @@ describe("SignInForm English copy", () => {
 
       await submit(event);
 
-      expect(hookState.values).toEqual([false, retryMessage]);
+      expect(hookState.values).toEqual([false, retryMessage, false]);
       const html = renderCurrentForm();
       expectAssociatedAlert(html, retryMessage);
       expectFieldsReferenceAlert(html, false);
@@ -428,7 +429,7 @@ describe("SignInForm English copy", () => {
     const fetchStub = vi.fn<typeof fetch>().mockImplementation((_input, init) => {
       requestSignal = init?.signal ?? undefined;
       return Promise.resolve(
-        new Response(null, {
+        new Response(JSON.stringify({ user: { id: "fixture" } }), {
           status: 200,
           headers: { "Content-Type": "application/json; charset=utf-8" },
         }),
@@ -444,7 +445,7 @@ describe("SignInForm English copy", () => {
     expect(requestSignal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(requestSignal?.aborted).toBe(false);
-    expect(hookState.values).toEqual([false, null]);
+    expect(hookState.values).toEqual([false, null, false]);
     expect(hookState.router.replace).toHaveBeenCalledExactlyOnceWith(
       "/select-university",
     );
@@ -455,7 +456,7 @@ describe("SignInForm English copy", () => {
     const fetchStub = vi
       .fn<typeof fetch>()
       .mockResolvedValue(
-        new Response(null, {
+        new Response(JSON.stringify({ user: { id: "fixture" } }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
@@ -465,7 +466,7 @@ describe("SignInForm English copy", () => {
 
     await submit(event);
 
-    expect(hookState.values).toEqual([false, null]);
+    expect(hookState.values).toEqual([false, null, false]);
     expect(transitionState.starts).toBe(1);
     expect(transitionState.pending).toBe(true);
     const navigationPendingHtml = renderCurrentForm();
@@ -483,6 +484,40 @@ describe("SignInForm English copy", () => {
     expect(statusText(settledHtml)).toBe("");
     expectSignInFieldsReadOnly(settledHtml, false);
     expect(settledHtml).not.toContain('disabled=""');
+  });
+
+  it("shows a code challenge without navigating on password-only MFA response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      twoFactorRedirect: true, twoFactorMethods: ["totp"],
+    })));
+    const { event, submit } = prepareSubmit();
+    await submit(event);
+    expect(hookState.values).toEqual([false, null, true]);
+    expect(hookState.router.replace).not.toHaveBeenCalled();
+    const html = renderCurrentForm();
+    expect(html).toContain('name="code"');
+    expect(html).toContain('autoComplete="one-time-code"');
+    expect(html).toContain("Verify code");
+    expect(html).not.toContain('name="password"');
+  });
+
+  it("submits only the code and navigates only after successful challenge", async () => {
+    const fetchStub = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ user: { id: "fixture" } }));
+    vi.stubGlobal("fetch", fetchStub);
+    const { event, submit } = prepareSubmit(null, true);
+    await submit(event);
+    expect(fetchStub.mock.calls[0]?.[0]).toBe("/api/auth/two-factor/verify-totp");
+    expect(JSON.parse(String(fetchStub.mock.calls[0]?.[1]?.body))).toEqual({ code: "123456" });
+    expect(hookState.router.replace).toHaveBeenCalledExactlyOnceWith("/select-university");
+  });
+
+  it("keeps failed verification in the challenge state", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+    const { event, submit } = prepareSubmit(null, true);
+    await submit(event);
+    expect(hookState.values[2]).toBe(true);
+    expect(renderCurrentForm()).toContain("We couldn’t verify the code");
+    expect(hookState.router.replace).not.toHaveBeenCalled();
   });
 
   it("restores the focused submit button after failure only when focus fell to the body", async () => {
