@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Publication } from "@/domain/content/publication";
+import PublisherPublicationsRoute from "./page";
+
+const target = "postgresql://localhost:55435/campushub_auth_test";
+const state = vi.hoisted(() => ({
+  env: {} as Record<string, unknown>,
+  selectedTenant: "test-campus" as string | undefined,
+  read: vi.fn(),
+  save: vi.fn(),
+  headers: new Headers(),
+}));
+vi.mock("next/server", () => ({ connection: async () => undefined }));
+vi.mock("next/headers", () => ({
+  headers: async () => state.headers,
+  cookies: async () => ({ get: () => state.selectedTenant ? { value: state.selectedTenant } : undefined }),
+}));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error("REDIRECT:" + url); } }));
+vi.mock("@/server/config/env", () => ({ getServerEnv: () => state.env }));
+vi.mock("@/server/publications/read-ordinary-publication-drafts", () => ({ readOrdinaryPublicationDrafts: state.read }));
+vi.mock("@/server/publications/save-ordinary-publication-draft", () => ({ saveOrdinaryPublicationDraft: state.save }));
+
+const draft: Publication = {
+  id: "00000000-0000-4000-8000-000000000011",
+  tenantId: "00000000-0000-4000-8000-000000000001",
+  title: "Library opening hours", body: "Synthetic body", type: "notice",
+  version: 1, authorOfficeLabel: "Synthetic Office", priority: "standard",
+  visibility: "MEMBERS", audienceMode: "entire_tenant", lifecycle: "draft",
+  publishAt: null, expiresAt: null, createdAt: new Date(), updatedAt: new Date(),
+};
+
+beforeEach(() => {
+  state.env = { NODE_ENV: "development", CAMPUSHUB_AUTH_ENGINEERING_MODE: true,
+    CAMPUSHUB_AUTH_URL: "http://localhost:3100", DATABASE_URL: target };
+  vi.stubEnv("CAMPUSHUB_AUTH_TEST_INTEGRATION", "1");
+  vi.stubEnv("CAMPUSHUB_AUTH_TEST_DATABASE_URL", target);
+  state.selectedTenant = "test-campus";
+  state.read.mockReset().mockResolvedValue({ status: "LIST", drafts: [], hasMore: false });
+  state.save.mockReset().mockResolvedValue({ outcome: "UPDATED", publication: draft });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("isolated ordinary Publisher route", () => {
+  it.each([
+    { NODE_ENV: "production" },
+    { CAMPUSHUB_AUTH_ENGINEERING_MODE: false },
+    { DATABASE_URL: "postgresql://localhost:55435/campushub" },
+    { CAMPUSHUB_AUTH_URL: "https://example.invalid" },
+  ])("denies nonengineering configuration before reading drafts: %j", async override => {
+    Object.assign(state.env, override);
+    expect(renderToStaticMarkup(await PublisherPublicationsRoute({}))).toContain("Publications unavailable");
+    expect(state.read).not.toHaveBeenCalled();
+  });
+  it("requires explicit isolated integration opt-in", async () => {
+    vi.stubEnv("CAMPUSHUB_AUTH_TEST_INTEGRATION", "0");
+    expect(renderToStaticMarkup(await PublisherPublicationsRoute({}))).toContain("Publications unavailable");
+    expect(state.read).not.toHaveBeenCalled();
+  });
+  it("requires selected Tenant and valid draft identifier", async () => {
+    state.selectedTenant = undefined;
+    await PublisherPublicationsRoute({});
+    state.selectedTenant = "test-campus";
+    await PublisherPublicationsRoute({ searchParams: Promise.resolve({ draft: ["a", "b"] }) });
+    expect(state.read).not.toHaveBeenCalled();
+  });
+  it("renders authorized list with links and explicit cap, not body", async () => {
+    const { body: _body, ...summary } = draft;
+    void _body;
+    state.read.mockResolvedValue({ status: "LIST", drafts: [summary], hasMore: true });
+    const html = renderToStaticMarkup(await PublisherPublicationsRoute({}));
+    expect(state.read).toHaveBeenCalledWith(state.headers, "test-campus", undefined);
+    expect(html).toContain(draft.title);
+    expect(html).toContain("Edit draft");
+    expect(html).toContain("latest 50");
+    expect(html).not.toContain(draft.body);
+  });
+  it("denies unavailable detail without disclosing content", async () => {
+    state.read.mockResolvedValue({ status: "NOT_FOUND" });
+    expect(renderToStaticMarkup(await PublisherPublicationsRoute({ searchParams: Promise.resolve({ draft: draft.id }) }))).toContain("Publications unavailable");
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  async function getSave() {
+    state.read.mockResolvedValue({ status: "FOUND", draft });
+    const page = await PublisherPublicationsRoute({ searchParams: Promise.resolve({ draft: draft.id }) });
+    const children = page.props.children as ReactElement<{ action: (form: FormData) => Promise<void> }>[];
+    return children[1]!.props.action;
+  }
+  it("rechecks selected Tenant on save and denies a changed selection", async () => {
+    const action = await getSave();
+    state.selectedTenant = "other-campus";
+    await expect(action(new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("rechecks isolated environment on save", async () => {
+    const action = await getSave();
+    state.env.NODE_ENV = "production";
+    await expect(action(new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("forwards form only with server-bound target and current headers", async () => {
+    const action = await getSave();
+    const form = new FormData();
+    await expect(action(form)).rejects.toThrow("REDIRECT:/publisher/publications");
+    expect(state.save).toHaveBeenCalledExactlyOnceWith(state.headers, "test-campus", { kind: "edit", publicationId: draft.id }, form);
+  });
+  it("reports stale conflict rather than pretending save succeeded", async () => {
+    const action = await getSave();
+    state.save.mockResolvedValue({ outcome: "DENIED", code: "VERSION_CONFLICT" });
+    await expect(action(new FormData())).rejects.toThrow("error=conflict");
+  });
+});

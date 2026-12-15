@@ -447,6 +447,7 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     // Exercise the actual form-to-database composition using the provider's
     // signed session cookie, rather than a fabricated session reference.
     const { saveOrdinaryPublicationDraft } = await import("@/server/publications/save-ordinary-publication-draft");
+    const { readOrdinaryPublicationDrafts } = await import("@/server/publications/read-ordinary-publication-drafts");
     const tenantId = testTenantId!;
     const membershipId = testMembershipId!;
     const form = (title: string, version?: number) => {
@@ -462,6 +463,7 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     const validHeaders = headersFor(completed);
     const draftDenied = { outcome: "DENIED", code: "PERMISSION_DENIED" };
     expect(await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, createTarget, form("No grant"))).toEqual(draftDenied);
+    expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug)).toEqual({ status: "DENIED" });
     // These are explicit, isolated engineering fixtures, not role-provisioning
     // functionality or defaults for real tenants.
     const clock = await db.execute(sql`select clock_timestamp() as now`);
@@ -501,6 +503,24 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       const rows = await db.select().from(schema.publications).where(eq(schema.publications.tenantId, tenantId));
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ version: 2, title: "Edited from actual MFA session" });
+      expect(await readOrdinaryPublicationDrafts(headersFor(old), testTenantSlug)).toEqual({ status: "DENIED" });
+      expect(await readOrdinaryPublicationDrafts(validHeaders, "missing-tenant-" + randomUUID())).toEqual({ status: "DENIED" });
+      expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, randomUUID())).toEqual({ status: "NOT_FOUND" });
+      expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, created.publication.id)).toMatchObject({
+        status: "FOUND", draft: { id: created.publication.id, version: 2, title: "Edited from actual MFA session" },
+      });
+      // Nonordinary drafts are not discoverable in this restricted view.
+      const [priority] = await db.insert(schema.publications).values({
+        tenantId, type: "notice", title: "Restricted priority fixture", body: "Synthetic",
+        priority: "priority", visibility: "MEMBERS", audienceMode: "entire_tenant",
+        authorOfficeLabel: "Synthetic Communications Office",
+      }).returning({ id: schema.publications.id });
+      expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, priority!.id)).toEqual({ status: "NOT_FOUND" });
+      const listed = await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug);
+      expect(listed).toMatchObject({ status: "LIST", drafts: [{ id: created.publication.id, version: 2 }], hasMore: false });
+      if (listed.status === "LIST") expect(listed.drafts[0]).not.toHaveProperty("body");
+      await db.update(schema.tenantModuleStates).set({ enabled: false }).where(eq(schema.tenantModuleStates.tenantId, tenantId));
+      expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug)).toEqual({ status: "DENIED" });
     } finally {
       await db.delete(schema.publications).where(eq(schema.publications.tenantId, tenantId));
       await db.delete(schema.roleGrants).where(eq(schema.roleGrants.guildTermId, termId));
