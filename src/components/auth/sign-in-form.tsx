@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, type FormEvent, useEffect, useRef, useState, useTransition } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -151,7 +151,7 @@ export function SignInForm() {
       onSubmit={submit}
     >
       {mfaRequired ? (
-        <>
+        <Fragment key="verification-code">
           <p className="text-sm text-slate-700">{authContent.signIn.mfaInstruction}</p>
           <label className="grid gap-2 text-sm font-medium text-slate-800">
             {authContent.signIn.mfaCodeLabel}
@@ -169,9 +169,9 @@ export function SignInForm() {
               type="text"
             />
           </label>
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="password-credentials">
           <label className="grid gap-2 text-sm font-medium text-slate-800">
             {authContent.signIn.emailLabel}
             <input
@@ -197,7 +197,7 @@ export function SignInForm() {
               type="password"
             />
           </label>
-        </>
+        </Fragment>
       )}
       {error ? (
         <p className="text-sm text-red-800" id={signInErrorId} role="alert">

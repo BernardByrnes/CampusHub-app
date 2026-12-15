@@ -1,4 +1,4 @@
-import { createElement, type FormEvent, type FormHTMLAttributes } from "react";
+import { createElement, Fragment, isValidElement, type FormEvent, type FormHTMLAttributes } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -484,6 +484,26 @@ describe("SignInForm English copy", () => {
     expect(statusText(settledHtml)).toBe("");
     expectSignInFieldsReadOnly(settledHtml, false);
     expect(settledHtml).not.toContain('disabled=""');
+  });
+
+  it("remounts credential fields on both password and MFA stage transitions", () => {
+    function stage(required: boolean) {
+      hookState.values = [false, null, required];
+      hookState.cursor = 0;
+      hookState.refCursor = 0;
+      const children: unknown = SignInForm().props.children;
+      if (!Array.isArray(children) || !isValidElement(children[0])) {
+        throw new Error("Missing credential-stage element");
+      }
+      expect(children[0].type).toBe(Fragment);
+      return children[0].key;
+    }
+    const password = stage(false);
+    const challenge = stage(true);
+    expect(password).not.toBeNull();
+    expect(challenge).not.toBeNull();
+    expect(challenge).not.toBe(password);
+    expect(stage(false)).toBe(password);
   });
 
   it("shows a code challenge without navigating on password-only MFA response", async () => {
