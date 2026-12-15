@@ -49,7 +49,7 @@ export type PrivilegedMutationAuthorityOptions<T> = Readonly<{
   moduleScope: CapabilityModuleScope;
   resource: string;
   /**
-   * Mandatory for Publication create/edit, regardless of caller. When
+   * Mandatory for Publication create/edit/publish, regardless of caller. When
    * supplied, it must match the actor and pass the transaction-local MFA
    * proof. Existing Event/Organiser callers retain their previous contract.
    */
@@ -152,12 +152,13 @@ export class PostgresPrivilegedMutationAuthority {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
 
-      const publicationDraft =
+      const publicationMutation =
         options.capability === CAPABILITIES.PUBLICATION_CREATE ||
-        options.capability === CAPABILITIES.PUBLICATION_EDIT;
+        options.capability === CAPABILITIES.PUBLICATION_EDIT ||
+          options.capability === CAPABILITIES.PUBLICATION_PUBLISH;
       // Draft callers cannot weaken this authority by omitting a security flag
       // or supplying a different module/resource.
-      if (publicationDraft &&
+      if (publicationMutation &&
           (options.moduleScope !== "publication" || options.resource !== "publication")) {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
@@ -166,7 +167,7 @@ export class PostgresPrivilegedMutationAuthority {
           ? null
           : parseMfaSessionReference(options.mfaSessionReference);
       if (
-        (publicationDraft && parsedMfaReference === null) ||
+        (publicationMutation && parsedMfaReference === null) ||
         (options.mfaSessionReference !== undefined &&
           (parsedMfaReference === null ||
             parsedMfaReference.identitySubjectId !==
@@ -175,7 +176,7 @@ export class PostgresPrivilegedMutationAuthority {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
       const mfaReference = parsedMfaReference;
-      const requireEnabledModuleState = publicationDraft;
+      const requireEnabledModuleState = publicationMutation;
 
       const initialAuthority = await this.lockAndReadAuthority(
         database,

@@ -7,6 +7,7 @@ import {
   type CapabilityAuthorizationRequest,
   type CapabilityAuthorizer,
 } from "@/domain/authorization/capability-authorization";
+import { parseMfaSessionReference, type MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
 import {
   parsePublishPublicationInput,
@@ -19,6 +20,7 @@ import { parseTenantLifecycle } from "@/domain/tenancy/tenant";
 
 export type PublishPublicationCommand = Readonly<{
   trustedContext: TrustedRequestContext;
+  mfaSessionReference: MfaSessionReference;
   requestedTenantId: string;
   publicationId: string;
   publish: unknown;
@@ -66,6 +68,7 @@ export type AuthorizedPublicationPublishGateway = Readonly<{
     tenantId: string,
     publicationId: string,
     input: PublishPublicationInput,
+    mfaSessionReference: MfaSessionReference,
   ): Promise<AtomicPublicationPublishResult>;
 }>;
 
@@ -168,6 +171,11 @@ export class PublishPublicationService {
       return denied("TENANT_SCOPE_NOT_FOUND");
     }
 
+    const mfaSessionReference = parseMfaSessionReference(input.mfaSessionReference);
+    if (!mfaSessionReference || mfaSessionReference.identitySubjectId !== input.trustedContext.identitySubjectId) {
+      return denied("PERMISSION_DENIED");
+    }
+
     const authorizationRequest: CapabilityAuthorizationRequest = {
       actor: {
         identitySubjectId: input.trustedContext.identitySubjectId,
@@ -211,6 +219,7 @@ export class PublishPublicationService {
           input.requestedTenantId,
           input.publicationId,
           publish,
+          mfaSessionReference,
         );
       if (
         !isAtomicPublicationPublishResult(

@@ -24,6 +24,8 @@ const trustedContext = {
   membershipStatus: "verified" as const,
 };
 
+const mfaSessionReference = { identitySubjectId: trustedContext.identitySubjectId, sessionId: "verified-session" };
+
 const publishInput = {
   expectedVersion: 1,
   confirmedRecipientCount: 12,
@@ -52,6 +54,7 @@ function command(
 ): PublishPublicationCommand {
   return {
     trustedContext,
+    mfaSessionReference,
     requestedTenantId: tenantAId,
     publicationId,
     publish: publishInput,
@@ -115,7 +118,15 @@ describe("PublishPublicationService", () => {
       tenantAId,
       publicationId,
       publishInput,
+      mfaSessionReference,
     );
+  });
+
+  it.each([undefined, { identitySubjectId: "other-user", sessionId: "verified-session" }, { ...mfaSessionReference, extra: true }])("denies missing, mismatched or malformed MFA reference: %j", async reference => {
+    const { service, authorize, publishAuthorizedPublication } = createService();
+    await expect(service.publishPublication(command({ mfaSessionReference: reference as typeof mfaSessionReference }))).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(publishAuthorizedPublication).not.toHaveBeenCalled();
   });
 
   it("rejects a Tenant mismatch before authorization or persistence", async () => {

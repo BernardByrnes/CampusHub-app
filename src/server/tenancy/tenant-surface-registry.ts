@@ -1526,20 +1526,6 @@ export const tenantSurfaceRegistry = [
       "PostgresCapabilityAuthorizer.authorizePublicationEditInTransaction",
   },
   {
-    id: "capability.authorization.atomic-publication-publish",
-    category: "application_service",
-    implementationPath:
-      "src/server/authorization/postgres-capability-authorizer.ts",
-    surface:
-      "PostgresCapabilityAuthorizer.authorizePublicationPublishInTransaction",
-    tenantScope: "TENANT_SCOPED",
-    isolationStrategy:
-      "Commit-time manual-publish authority locks Tenant, Membership, active Guild Term, RoleGrant(publication.publish), and the exact draft Publication before a fresh authority check and version-guarded lifecycle transition.",
-    requiredNegativeTestIds: ["publication.publish"],
-    operation:
-      "PostgresCapabilityAuthorizer.authorizePublicationPublishInTransaction",
-  },
-  {
     id: "capability.authorization.atomic-sports-manage",
     category: "application_service",
     implementationPath:
@@ -1589,7 +1575,7 @@ export const tenantSurfaceRegistry = [
       "PostgresAuthorizedPublicationPublishExecutor.publishAuthorizedPublication",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "Preflight is advisory; authorization, exact Publication lock, audience readiness/confirmation, and lifecycle UPDATE share one PostgreSQL transaction.",
+      "Preflight is advisory; shared mandatory MFA and enabled module authority, exact Publication lock, fresh database clock, audience confirmation, lifecycle UPDATE and audit append share one PostgreSQL transaction.",
     requiredNegativeTestIds: ["publication.publish"],
     operation:
       "PostgresAuthorizedPublicationPublishExecutor.publishAuthorizedPublication",

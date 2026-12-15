@@ -25,8 +25,6 @@ const TERM_END = new Date("2099-01-01T00:00:00.000Z");
 const GRANT_END = new Date("2098-12-01T00:00:00.000Z");
 const MFA_CREATED_AT = new Date("2026-01-01T00:00:00.000Z");
 const MFA_EXPIRES_AT = new Date("2099-01-01T00:00:00.000Z");
-const ONE_SECOND_AFTER_NOW = new Date("2026-09-05T12:00:01.000Z");
-const TWO_SECONDS_AFTER_NOW = new Date("2026-09-05T12:00:02.000Z");
 const POSTGRES_LOCK_WAIT_TIMEOUT_MS = 5_000;
 const POSTGRES_LOCK_POLL_DELAY_MS = 25;
 
@@ -300,6 +298,11 @@ async function createRestrictedRuntimeDatabase(
         .map((name) => `"${name}"`)
         .join(", ")} to ${quotedRole}`,
     );
+    // Isolated test roles require row-lock privileges, not factor secrets.
+    await adminPool.query(`grant select, update (id) on "tenant_module_states" to ${quotedRole}`);
+    await adminPool.query(`grant select (id, two_factor_enabled), update (id) on "auth_users" to ${quotedRole}`);
+    await adminPool.query(`grant select (id, user_id, verified), update (id) on "auth_two_factors" to ${quotedRole}`);
+    await adminPool.query(`grant select (id, user_id, mfa_verified_at, created_at, expires_at), update (id) on "auth_sessions" to ${quotedRole}`);
     await adminPool.query(`grant select, insert on "audit_events" to ${quotedRole}`);
     if (options.auditOwnerMembership === "set") {
       await grantMembership("campushub_audit_owner", roleName, "set");
@@ -1274,12 +1277,14 @@ describe("durable capability commit-time authorization", () => {
       audienceMode: "entire_tenant",
     });
 
+    const beforePublish = await databaseNow();
     await expect(
       publishExecutor().publishAuthorizedPublication(
         requestFor(fixture, "publication.publish"),
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({
       outcome: "PUBLISHED",
@@ -1288,15 +1293,20 @@ describe("durable capability commit-time authorization", () => {
         tenantId: fixture.tenant.id,
         version: 2,
         lifecycle: "published",
-        publishAt: NOW,
+        publishAt: expect.any(Date),
       },
     });
 
     await expect(publicationRow(publication.id)).resolves.toMatchObject({
       version: 2,
       lifecycle: "published",
-      publishAt: NOW,
+      publishAt: expect.any(Date),
     });
+    const persisted = await publicationRow(publication.id);
+    if (!persisted?.publishAt) throw new Error("Expected persisted publish timestamp.");
+    const afterPublish = await databaseNow();
+    expect(persisted.publishAt!.getTime()).toBeGreaterThanOrEqual(beforePublish.getTime());
+    expect(persisted.publishAt!.getTime()).toBeLessThanOrEqual(afterPublish.getTime());
     const auditRows = await auditRowsForPublication(
       fixture.tenant.id,
       publication.id,
@@ -1310,7 +1320,7 @@ describe("durable capability commit-time authorization", () => {
       resourceType: "publication",
       resourceId: publication.id,
       resourceVersion: 2,
-      occurredAt: NOW,
+      occurredAt: persisted.publishAt,
       previousHash: "0".repeat(64),
       keyVersion: 1,
       integrityFormatVersion: 1,
@@ -1337,6 +1347,37 @@ describe("durable capability commit-time authorization", () => {
     ).resolves.toBe(true);
   });
 
+  it("PUBLISH-MFA-01 requires current exact MFA and an enabled Publication module", async () => {
+    const fixture = await createFixture();
+    const publication = await createDraftPublication(fixture.tenant.id, { audienceMode: "entire_tenant" });
+    const executor = publishExecutor();
+    const request = requestFor(fixture, "publication.publish");
+    const input = { expectedVersion: 1, confirmedRecipientCount: 1 };
+    const deny = async (reference: typeof fixture.mfaSessionReference) => {
+      await expect(executor.publishAuthorizedPublication(
+        request, fixture.tenant.id, publication.id, input, reference,
+      )).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+      await expect(publicationRow(publication.id)).resolves.toMatchObject({
+        version: 1, lifecycle: "draft", publishAt: null,
+      });
+      await expect(auditRowsForPublication(fixture.tenant.id, publication.id)).resolves.toHaveLength(0);
+    };
+    await deny(undefined as unknown as typeof fixture.mfaSessionReference);
+    await deny({ ...fixture.mfaSessionReference, sessionId: randomUUID() });
+    await deny({ ...fixture.mfaSessionReference, identitySubjectId: "wrong-user" });
+    await getDatabase().update(tables.authSessions).set({ mfaVerifiedAt: null })
+      .where(eq(tables.authSessions.id, fixture.mfaSessionReference.sessionId));
+    await deny(fixture.mfaSessionReference);
+    await getDatabase().update(tables.authSessions).set({ mfaVerifiedAt: MFA_CREATED_AT })
+      .where(eq(tables.authSessions.id, fixture.mfaSessionReference.sessionId));
+    await getDatabase().update(tables.tenantModuleStates).set({ enabled: false })
+      .where(eq(tables.tenantModuleStates.tenantId, fixture.tenant.id));
+    await deny(fixture.mfaSessionReference);
+    await getDatabase().delete(tables.tenantModuleStates)
+      .where(eq(tables.tenantModuleStates.tenantId, fixture.tenant.id));
+    await deny(fixture.mfaSessionReference);
+  });
+
   it("PUBLISH-02 fails closed for every Priority Publication even when both grants exist", async () => {
     const fixture = await createFixture();
     await getDatabase().insert(tables.roleGrants).values({
@@ -1360,6 +1401,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
 
@@ -1399,6 +1441,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 0 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({
       outcome: "PUBLISHED",
@@ -1445,6 +1488,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           publication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_STATE" });
 
@@ -1459,7 +1503,7 @@ describe("durable capability commit-time authorization", () => {
 
   it("PUBLISH-03 accepts a future expiry without rewriting it", async () => {
     const fixture = await createFixture();
-    const futureExpiry = new Date("2026-12-31T23:59:59.999Z");
+    const futureExpiry = new Date((await databaseNow()).getTime() + 86_400_000);
     const publication = await createDraftPublication(fixture.tenant.id, {
       audienceMode: "entire_tenant",
       expiresAt: futureExpiry,
@@ -1471,13 +1515,14 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({
       outcome: "PUBLISHED",
       publication: {
         version: 2,
         lifecycle: "published",
-        publishAt: NOW,
+        publishAt: expect.any(Date),
         expiresAt: futureExpiry,
       },
     });
@@ -1485,7 +1530,7 @@ describe("durable capability commit-time authorization", () => {
     await expect(publicationRow(publication.id)).resolves.toMatchObject({
       version: 2,
       lifecycle: "published",
-      publishAt: NOW,
+      publishAt: expect.any(Date),
       expiresAt: futureExpiry,
     });
   });
@@ -1502,6 +1547,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 2, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "VERSION_CONFLICT" });
 
@@ -1523,6 +1569,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 0 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "RECONFIRM_REQUIRED" });
 
@@ -1545,12 +1592,14 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
       publishExecutor().publishAuthorizedPublication(
         request,
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ]);
 
@@ -1582,6 +1631,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       );
       await waitForPublicationLockWaiterBlockedByBackend(
         await backendPid(holder),
@@ -1637,6 +1687,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       );
       await Promise.race([
         publishIsLocked,
@@ -1718,6 +1769,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       );
       const publishWaiter = await waitForAuthorityLockWaiterBlockedByBackend(
         editBackendPid,
@@ -1778,6 +1830,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       );
       await Promise.race([
         publishIsLocked,
@@ -1857,6 +1910,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       );
       await waitForPublicationLockQueue(
         lockHolderBackendPid,
@@ -1896,20 +1950,25 @@ describe("durable capability commit-time authorization", () => {
     const publication = await createDraftPublication(fixture.tenant.id, {
       audienceMode: "entire_tenant",
     });
+    const grantExpiry = new Date((await databaseNow()).getTime() + 1500);
     await getDatabase()
       .update(tables.roleGrants)
-      .set({ expiresAt: ONE_SECOND_AFTER_NOW })
+      .set({ expiresAt: grantExpiry })
       .where(eq(tables.roleGrants.id, fixture.publishGrant.id));
 
+    let reachedFinalCheck = false;
     const result = await publishExecutor(async () => {
-      capabilityNow = TWO_SECONDS_AFTER_NOW;
+      reachedFinalCheck = true;
+      await waitUntilDatabaseTimeAtOrAfter(grantExpiry);
     }).publishAuthorizedPublication(
       requestFor(fixture, "publication.publish"),
       fixture.tenant.id,
       publication.id,
       { expectedVersion: 1, confirmedRecipientCount: 1 },
+      fixture.mfaSessionReference,
     );
 
+    expect(reachedFinalCheck).toBe(true);
     expect(result).toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
     await expect(publicationRow(publication.id)).resolves.toMatchObject({
       version: 1,
@@ -1933,6 +1992,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
     await expect(publicationRow(publication.id)).resolves.toMatchObject({
@@ -1970,6 +2030,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       );
       await waitForAuthorityLockWaiterBlockedByBackend(revocationBackendPid);
       await revocationClient.query("commit");
@@ -2022,6 +2083,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       );
       await Promise.race([
         publishIsLocked,
@@ -2083,6 +2145,7 @@ describe("durable capability commit-time authorization", () => {
         fixtureA.tenant.id,
         foreignPublication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixtureA.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "NOT_FOUND" });
     await expect(publicationRow(foreignPublication.id)).resolves.toMatchObject({
@@ -2108,6 +2171,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
 
@@ -2136,6 +2200,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
     await expect(publicationRow(publication.id)).resolves.toMatchObject({
@@ -2166,6 +2231,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       )).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
       expect(failure).toHaveBeenCalledOnce();
       await expect(publicationRow(publication.id)).resolves.toMatchObject({
@@ -2188,6 +2254,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({ outcome: "PUBLISHED" });
     const auditRows = await auditRowsForPublication(
@@ -2271,6 +2338,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({ outcome: "PUBLISHED" });
     await getDatabase()
@@ -2297,6 +2365,7 @@ describe("durable capability commit-time authorization", () => {
         fixture.tenant.id,
         publication.id,
         { expectedVersion: 1, confirmedRecipientCount: 1 },
+        fixture.mfaSessionReference,
       ),
     ).resolves.toMatchObject({ outcome: "PUBLISHED" });
 
@@ -2318,7 +2387,7 @@ describe("durable capability commit-time authorization", () => {
       resourceType: "publication",
       resourceId: publication.id,
       resourceVersion: 2,
-      occurredAt: new Date(NOW.getTime() + 1000),
+      occurredAt: new Date(validRow.occurredAt.getTime() + 1000),
       eventFacts: validRow.eventFacts,
       previousHash: validRow.currentHash,
       currentHash: "f".repeat(64),
@@ -2425,6 +2494,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           publication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
       await expect(publicationRow(publication.id)).resolves.toMatchObject({
@@ -2455,6 +2525,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           restrictedPublication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toMatchObject({
         outcome: "PUBLISHED",
@@ -2499,6 +2570,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           adminPublication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
       await expect(publicationRow(adminPublication.id)).resolves.toMatchObject({
@@ -2548,6 +2620,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           ownerPublication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
       await expect(publicationRow(ownerPublication.id)).resolves.toMatchObject({
@@ -2606,6 +2679,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           dangerousUpdatePublication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
       await expect(
@@ -2666,6 +2740,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           dangerousSchemaPublication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
       await expect(
@@ -2766,6 +2841,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           benignPublication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toMatchObject({
         outcome: "PUBLISHED",
@@ -2828,6 +2904,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           publication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toEqual({ outcome: "DENIED", code: "PERSISTENCE_FAILED" });
       await expect(publicationRow(publication.id)).resolves.toMatchObject({
@@ -3031,6 +3108,7 @@ describe("durable capability commit-time authorization", () => {
           fixture.tenant.id,
           benignPublication.id,
           { expectedVersion: 1, confirmedRecipientCount: 1 },
+          fixture.mfaSessionReference,
         ),
       ).resolves.toMatchObject({
         outcome: "PUBLISHED",

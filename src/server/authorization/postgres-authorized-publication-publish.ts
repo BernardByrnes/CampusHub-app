@@ -1,12 +1,16 @@
 import "server-only";
 
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type {
   AtomicPublicationPublishResult,
   AuthorizedPublicationPublishGateway,
 } from "@/application/content/publish-publication";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
+import { CAPABILITIES } from "@/domain/authorization/capability";
+import { parseMfaSessionReference, type MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
+import { publications } from "@/server/db/schema/publication";
+import { PostgresPrivilegedMutationAuthority } from "./postgres-privileged-mutation-authority";
 import type { PublishPublicationInput } from "@/domain/content/publication-publish";
 import { isPublication } from "@/domain/content/publication";
 import { isUuid } from "@/domain/identifiers/uuid";
@@ -118,6 +122,7 @@ export class PostgresAuthorizedPublicationPublishExecutor
     tenantId: string,
     publicationId: string,
     input: PublishPublicationInput,
+    mfaSessionReference: MfaSessionReference,
   ): Promise<AtomicPublicationPublishResult> {
     try {
       if (
@@ -132,55 +137,40 @@ export class PostgresAuthorizedPublicationPublishExecutor
         return { outcome: "DENIED", code: "PERMISSION_DENIED" };
       }
 
+      const reference = parseMfaSessionReference(mfaSessionReference);
+      if (!reference || reference.identitySubjectId !== request.actor.identitySubjectId) {
+        return { outcome: "DENIED", code: "PERMISSION_DENIED" };
+      }
       return await this.dependencies.database.transaction(async (transaction) => {
-        const actorMembershipId = request.actor.membershipId;
-        if (!isUuid(actorMembershipId)) {
-          return { outcome: "DENIED", code: "PERMISSION_DENIED" } as const;
+        const outcome = await new PostgresPrivilegedMutationAuthority().run(transaction, {
+          request,
+          capability: CAPABILITIES.PUBLICATION_PUBLISH,
+          moduleScope: "publication",
+          resource: "publication",
+          mfaSessionReference: reference,
+          prepareResource: async () => {
+            const [publication] = await transaction.select().from(publications)
+              .where(and(eq(publications.tenantId, tenantId), eq(publications.id, publicationId)))
+              .for("update").limit(1);
+            if (!publication) return "NOT_FOUND";
+            if (publication.version !== input.expectedVersion) return "VERSION_CONFLICT";
+            if (publication.lifecycle !== "draft") return "INVALID_STATE";
+            if (publication.priority !== "standard") return "PERMISSION_DENIED";
+            const verifier = this.dependencies.runtimeDatabaseAuthorityVerifier ?? verifyAuditRuntimeDatabaseAuthority;
+            if (!(await verifier(transaction))) return "PERSISTENCE_FAILED";
+            await this.dependencies.beforePublish?.();
+            return true;
+          },
+          guardedMutation: ({ databaseTime, actorMembershipId }) =>
+            new DrizzlePublicationRepository(this.dependencies.database).publishPublicationInTransaction(
+              transaction, tenantId, publicationId, input, databaseTime, actorMembershipId, this.dependencies.auditEvents,
+            ),
+        });
+        if (!outcome.ok) {
+          if (outcome.code === "PERSISTENCE_FAILED") throw new Error("Publication publish failed; rolling back.");
+          return { outcome: "DENIED", code: outcome.code } as const;
         }
-        const authorizationTimestamp: { value?: Date } = {};
-        const decision =
-          await this.dependencies.authorizer.authorizePublicationPublishInTransaction(
-            transaction,
-            request,
-            publicationId,
-            input.expectedVersion,
-            this.dependencies.beforePublish,
-            (checkedAt) => {
-              authorizationTimestamp.value = checkedAt;
-            },
-          );
-        if (!decision.allowed) {
-          return { outcome: "DENIED", code: decision.code } as const;
-        }
-
-        const occurredAt = authorizationTimestamp.value;
-        if (
-          !(occurredAt instanceof Date) ||
-          Number.isNaN(occurredAt.getTime())
-        ) {
-          return { outcome: "DENIED", code: "PERSISTENCE_FAILED" } as const;
-        }
-
-        const runtimeAuthorityIsSafe =
-          this.dependencies.runtimeDatabaseAuthorityVerifier !== undefined
-            ? await this.dependencies.runtimeDatabaseAuthorityVerifier(transaction)
-            : await verifyAuditRuntimeDatabaseAuthority(transaction);
-        if (!runtimeAuthorityIsSafe) {
-          return { outcome: "DENIED", code: "PERSISTENCE_FAILED" } as const;
-        }
-
-        const mutation =
-          await new DrizzlePublicationRepository(
-            this.dependencies.database,
-          ).publishPublicationInTransaction(
-            transaction,
-            tenantId,
-            publicationId,
-            input,
-            occurredAt,
-            actorMembershipId,
-            this.dependencies.auditEvents,
-          );
+        const mutation = outcome.value;
         if (!mutation.ok) {
           // Persistence failures may be reported after a write.
           if (mutation.error === "PERSISTENCE_FAILED") {

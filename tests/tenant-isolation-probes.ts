@@ -1545,6 +1545,7 @@ async function publicationPublishProbe(): Promise<void> {
   await expect(
     service.publishPublication({
       trustedContext,
+      mfaSessionReference: { identitySubjectId: trustedContext.identitySubjectId, sessionId: "synthetic-session" },
       requestedTenantId: tenantAId,
       publicationId: foreignPublicationId,
       publish: publishInput,
@@ -1561,6 +1562,7 @@ async function publicationPublishProbe(): Promise<void> {
   await expect(
     service.publishPublication({
       trustedContext,
+      mfaSessionReference: { identitySubjectId: trustedContext.identitySubjectId, sessionId: "synthetic-session" },
       requestedTenantId: tenantBId,
       publicationId: foreignPublicationId,
       publish: publishInput,
