@@ -1,0 +1,21 @@
+import type { Metadata } from "next";
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { readStudentOpportunities } from "@/server/opportunities/read-student-opportunities";
+import { OpportunityDetailPage, OpportunitiesUnavailable } from "@/components/opportunities/opportunity-surfaces";
+
+export const metadata: Metadata = { title: "Opportunity details | CampusHub", robots: { index: false, follow: false } };
+
+export default async function StudentOpportunityDetailRoute({ params, searchParams }: {
+  params: Promise<{ opportunityId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  await connection();
+  const tenant = (await searchParams)?.tenant;
+  const { opportunityId } = await params;
+  const result = await readStudentOpportunities({ opportunityId, expectedTenantSlug: typeof tenant === "string" || tenant === undefined ? tenant : "" });
+  if (result.status === "AUTH_REQUIRED") redirect("/sign-in");
+  if (result.status === "SELECTION_REQUIRED") redirect("/select-university");
+  if (result.status !== "DETAIL") return <OpportunitiesUnavailable error={result.status === "UNAVAILABLE"} />;
+  return <OpportunityDetailPage campus={result} opportunity={result.opportunity} />;
+}

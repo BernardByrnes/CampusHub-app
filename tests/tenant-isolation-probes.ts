@@ -2568,6 +2568,14 @@ async function opportunityAuthorizedReadProbe(): Promise<void> {
   expect(readPage).not.toHaveBeenCalled();
 }
 
+async function opportunityStudentReadProbe(): Promise<void> {
+  const { readStudentOpportunities } = await import("@/server/opportunities/read-student-opportunities");
+  const resolveContext = vi.fn().mockResolvedValue({ status: "DENIED" });
+  const createReaders = vi.fn();
+  expect(await readStudentOpportunities({ expectedTenantSlug: "foreign-campus" }, { resolveContext, createReaders })).toEqual({ status: "DENIED" });
+  expect(createReaders).not.toHaveBeenCalled();
+}
+
 function opportunityPersistenceProbe(): void {
   expectTenantOwnedTable(opportunities);
   expectTenantCompositeIdentity(opportunities);
@@ -3092,6 +3100,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "opportunity.draft-edit": opportunityDraftEditProbe,
   "opportunity.read-candidate": opportunityReadCandidateProbe,
   "opportunity.authorized-read": opportunityAuthorizedReadProbe,
+  "opportunity.student-read": opportunityStudentReadProbe,
   "opportunities.persistence": opportunityPersistenceProbe,
   "events.persistence": eventPersistenceProbe,
   "event-module-state.persistence": eventModuleStatePersistenceProbe,

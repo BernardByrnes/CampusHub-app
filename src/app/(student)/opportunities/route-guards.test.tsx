@@ -1,0 +1,57 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const read = vi.hoisted(() => vi.fn());
+vi.mock("@/server/opportunities/read-student-opportunities", () => ({ readStudentOpportunities: read }));
+vi.mock("next/server", () => ({ connection: async () => undefined }));
+vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw new Error("REDIRECT:" + path); } }));
+
+import ListRoute from "./page";
+import DetailRoute from "./[opportunityId]/page";
+
+const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const campus = { tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala" };
+const item = { id, type: "internship", title: "Engineering placement", providerName: "Provider", deadline: new Date("2026-12-19T12:00:00Z"), state: "active" };
+const detail = { ...item, description: "Details", eligibility: "Students", applicationMethod: "Online", applicationUrl: "https://example.org/apply" };
+const params = Promise.resolve({ opportunityId: id });
+
+describe("student Opportunity routes", () => {
+  beforeEach(() => read.mockReset());
+  it.each([{ status: "AUTH_REQUIRED", path: "/sign-in" }, { status: "SELECTION_REQUIRED", path: "/select-university" }])("redirects both routes at $status", async ({ status, path }) => {
+    read.mockResolvedValue({ status });
+    await expect(ListRoute({})).rejects.toThrow("REDIRECT:" + path);
+    await expect(DetailRoute({ params })).rejects.toThrow("REDIRECT:" + path);
+  });
+  it("passes malformed tenant query as a denying hint", async () => {
+    read.mockResolvedValue({ status: "DENIED" });
+    expect(renderToStaticMarkup(await ListRoute({ searchParams: Promise.resolve({ tenant: ["a", "b"] }) }))).toContain("Opportunities unavailable");
+    expect(read).toHaveBeenCalledWith({ expectedTenantSlug: "" });
+  });
+  it("renders authorized summaries and an explicit incomplete message", async () => {
+    read.mockResolvedValue({ status: "COLLECTION", ...campus, opportunities: [item], complete: false });
+    const html = renderToStaticMarkup(await ListRoute({ searchParams: Promise.resolve({ tenant: "campus-a" }) }));
+    expect(html).toContain("Engineering placement");
+    expect(html).toContain("/opportunities/" + id + "?tenant=campus-a");
+    expect(html).toContain("This list may be incomplete");
+    expect(html).not.toContain("example.org");
+  });
+  it("renders the external destination warning and active application link", async () => {
+    read.mockResolvedValue({ status: "DETAIL", ...campus, opportunity: detail });
+    const html = renderToStaticMarkup(await DetailRoute({ params, searchParams: Promise.resolve({ tenant: "campus-a" }) }));
+    expect(read).toHaveBeenCalledWith({ opportunityId: id, expectedTenantSlug: "campus-a" });
+    expect(html).toContain("You will leave CampusHub");
+    expect(html).toContain('href="https://example.org/apply"');
+  });
+  it("renders expired detail without the application link", async () => {
+    read.mockResolvedValue({ status: "DETAIL", ...campus, opportunity: { ...detail, state: "expired" } });
+    const html = renderToStaticMarkup(await DetailRoute({ params }));
+    expect(html).toContain("Expired");
+    expect(html).not.toContain('href="https://example.org/apply"');
+  });
+  it.each(["DENIED", "NOT_FOUND"] as const)("uses the same unavailable surface for %s", async status => {
+    read.mockResolvedValue({ status });
+    const html = renderToStaticMarkup(await DetailRoute({ params }));
+    expect(html).toContain("This opportunity or campus view is not available.");
+    expect(html).not.toContain(item.title);
+  });
+});

@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from "vitest";
+import { readStudentOpportunities } from "./read-student-opportunities";
+import type { StudentHomeContextResult } from "@/server/context/student-home-context";
+
+const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const membershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const opportunityId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const otherId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const ready = {
+  status: "READY",
+  tenantSlug: "campus-a",
+  request: {
+    context: { tenantId, membershipId, identitySubjectId: "synthetic-user", tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L1" },
+    tenantFacts: { tenantId, tenantStatus: "active", publicSurfacePermitted: false, onLeaveReadEnabled: false, alumniPublicReadEnabled: false },
+    tenantDisplayName: "Campus A",
+    tenantTimezone: "Africa/Kampala",
+  },
+} satisfies StudentHomeContextResult;
+function setup(access: StudentHomeContextResult = ready) {
+  const resolveContext = vi.fn().mockResolvedValue(access);
+  const collection = vi.fn().mockResolvedValue({ outcome: "FOUND", opportunities: [], complete: false });
+  const detail = vi.fn().mockResolvedValue({ outcome: "NOT_FOUND" });
+  const createReaders = vi.fn().mockResolvedValue({ collection, detail });
+  return { resolveContext, createReaders, collection, detail };
+}
+describe("student Opportunity runtime composition", () => {
+  it.each(["AUTH_REQUIRED", "SELECTION_REQUIRED", "DENIED", "UNAVAILABLE"] as const)("stops at %s without creating readers", async status => {
+    const deps = setup({ status });
+    expect(await readStudentOpportunities({}, deps)).toEqual({ status });
+    expect(deps.createReaders).not.toHaveBeenCalled();
+  });
+  it("binds collection to the selected Tenant and retains incomplete status", async () => {
+    const deps = setup();
+    expect(await readStudentOpportunities({ expectedTenantSlug: "campus-a" }, deps)).toEqual({
+      status: "COLLECTION", tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala", opportunities: [], complete: false,
+    });
+    expect(deps.resolveContext).toHaveBeenCalledWith({ mode: "current", expectedTenantSlug: "campus-a" });
+    expect(deps.collection).toHaveBeenCalledExactlyOnceWith({
+      tenantId, viewer: { kind: "membership", context: ready.request.context }, tenantFacts: ready.request.tenantFacts,
+    });
+    expect(deps.detail).not.toHaveBeenCalled();
+  });
+  it("does not use client authority claims or forged Tenant hints", async () => {
+    const deps = setup();
+    expect(await readStudentOpportunities({ expectedTenantSlug: "campus-b" }, deps)).toEqual({ status: "DENIED" });
+    expect(deps.createReaders).not.toHaveBeenCalled();
+  });
+  it.each([{ tenantId: otherId }, { tenantStatus: "suspended" as const }, { membershipStatus: "suspended" as const }, { membershipId: "bad" }])("denies mismatched or inactive context %j", async fields => {
+    const deps = setup({ ...ready, request: { ...ready.request, context: { ...ready.request.context, ...fields } } });
+    expect(await readStudentOpportunities({}, deps)).toEqual({ status: "DENIED" });
+    expect(deps.createReaders).not.toHaveBeenCalled();
+  });
+  it("rejects invalid detail ID without creating readers", async () => {
+    const deps = setup();
+    expect(await readStudentOpportunities({ opportunityId: "bad" }, deps)).toEqual({ status: "NOT_FOUND" });
+    expect(deps.createReaders).not.toHaveBeenCalled();
+  });
+  it("passes exact requested ID and scope, never returns a mismatched detail", async () => {
+    const deps = setup();
+    deps.detail.mockResolvedValue({ outcome: "FOUND", opportunity: { id: otherId } });
+    expect(await readStudentOpportunities({ opportunityId }, deps)).toEqual({ status: "NOT_FOUND" });
+    expect(deps.detail).toHaveBeenCalledExactlyOnceWith({ tenantId, opportunityId, viewer: { kind: "membership", context: ready.request.context }, tenantFacts: ready.request.tenantFacts });
+    expect(deps.collection).not.toHaveBeenCalled();
+  });
+  it("returns authorized detail without forwarding trusted context", async () => {
+    const deps = setup();
+    const opportunity = { id: opportunityId, title: "Placement", state: "expired" };
+    deps.detail.mockResolvedValue({ outcome: "FOUND", opportunity });
+    expect(await readStudentOpportunities({ opportunityId }, deps)).toEqual({
+      status: "DETAIL", tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala", opportunity,
+    });
+  });
+  it("fails closed on repository errors", async () => {
+    const deps = setup();
+    deps.collection.mockRejectedValue(new Error("internal details"));
+    expect(await readStudentOpportunities({}, deps)).toEqual({ status: "UNAVAILABLE" });
+  });
+});
