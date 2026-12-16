@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import { describe, it, expect } from "vitest";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { and, eq } from "drizzle-orm";
+import * as schema from "@/server/db/schema";
+import { createOpportunityDraftInTransaction } from "@/server/repositories/opportunity-repository";
 
 const url = process.env.DATABASE_URL;
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !url ||
@@ -21,6 +25,43 @@ async function rejectSql(client: PoolClient, query: string, parameters: unknown[
 }
 
 describe("Opportunity PostgreSQL foundation", () => {
+  it("creates server-owned drafts and atomic targeted criteria; rejects foreign targets and forged inputs", async () => {
+    const pool = new Pool({ connectionString: url });
+    const database = drizzle({ client: pool, schema });
+    const a = randomUUID(), b = randomUUID(), local = randomUUID(), foreign = randomUUID();
+    const rollback = new Error("intentional fixture rollback");
+    const draft = { type: "internship", title: "  Synthetic placement  ", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date(Date.now() + 86400000), applicationMethod: "Online", applicationUrl: "https://EXAMPLE.org/apply", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+    const campusGroup = (id: string) => ({ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: [id] });
+    const yearGroup = (year: number) => ({ dimension: "academic_year", provenancePolicy: "authoritative_only", academicYears: [year] });
+    try {
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      await expect(database.transaction(async tx => {
+        await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Opportunity Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
+        await tx.insert(schema.campuses).values([{ id: local, tenantId: a, label: "Local Campus", status: "active" }, { id: foreign, tenantId: b, label: "Foreign Campus", status: "active" }]);
+        await tx.insert(schema.tenantAcademicYearConfig).values({ tenantId: a, minimumYear: 1, maximumYear: 4 });
+        expect(await createOpportunityDraftInTransaction(tx, a, { ...draft, tenantId: b })).toBeNull();
+        expect(await createOpportunityDraftInTransaction(tx, a, { ...draft, version: 7 })).toBeNull();
+        expect(await createOpportunityDraftInTransaction(tx, a, { ...draft, audienceMode: "targeted", audienceGroups: [campusGroup(foreign)] })).toBeNull();
+        expect(await createOpportunityDraftInTransaction(tx, a, { ...draft, audienceMode: "targeted", audienceGroups: [yearGroup(5)] })).toBeNull();
+        expect(await tx.select().from(schema.opportunities).where(eq(schema.opportunities.tenantId, a))).toHaveLength(0);
+        const ordinary = await createOpportunityDraftInTransaction(tx, a, draft);
+        expect(ordinary).toMatchObject({ tenantId: a, lifecycle: "draft", version: 1, publishAt: null, title: "Synthetic placement", applicationUrl: "https://example.org/apply" });
+        const targeted = await createOpportunityDraftInTransaction(tx, a, { ...draft, audienceMode: "targeted", audienceGroups: [campusGroup(local), yearGroup(3), { dimension: "residence", provenancePolicy: "allow_self_declared", residenceTargets: [{ kind: "non_resident" }] }] });
+        expect(targeted).toMatchObject({ tenantId: a, audienceMode: "targeted", lifecycle: "draft", version: 1 });
+        const criteria = await tx.select().from(schema.opportunityAudienceCriteria).where(and(eq(schema.opportunityAudienceCriteria.tenantId, a), eq(schema.opportunityAudienceCriteria.opportunityId, targeted!.id)));
+        expect(criteria).toHaveLength(3);
+        expect(criteria).toEqual(expect.arrayContaining([expect.objectContaining({ dimension: "campus", campusId: local }), expect.objectContaining({ dimension: "academic_year", academicYear: 3 }), expect.objectContaining({ dimension: "residence", residenceTarget: "non_resident" })]));
+        expect(await tx.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.opportunityId, ordinary!.id))).toHaveLength(0);
+        expect(await tx.select().from(schema.opportunities).where(eq(schema.opportunities.tenantId, b))).toHaveLength(0);
+        throw rollback;
+      })).rejects.toBe(rollback);
+      expect(await database.select().from(schema.opportunities).where(eq(schema.opportunities.tenantId, a))).toHaveLength(0);
+      expect(await database.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.tenantId, a))).toHaveLength(0);
+    } finally {
+      await pool.end();
+    }
+  });
+
   it("stores a draft and vetting checklist; rejects cross-Tenant references and invalid lifecycle/criteria", async () => {
     const pool = new Pool({ connectionString: url });
     const client = await pool.connect();

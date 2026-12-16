@@ -3294,6 +3294,16 @@ export const tenantSurfaceRegistry = [
     operation: "createOrganiserServices",
   },
   {
+    id: "opportunity.repository.atomic-create",
+    category: "repository",
+    implementationPath: "src/server/repositories/opportunity-repository.ts",
+    surface: "createOpportunityDraftInTransaction",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Trusted Tenant argument, server-generated resource ID, canonical draft parsing, locked same-Tenant active audience targets and transaction-only inserts.",
+    requiredNegativeTestIds: ["opportunity.draft-create"],
+    operation: "createOpportunityDraftInTransaction",
+  },
+  {
     id: "opportunities.persistence",
     category: "model",
     implementationPath: "src/server/db/schema/opportunities.ts",

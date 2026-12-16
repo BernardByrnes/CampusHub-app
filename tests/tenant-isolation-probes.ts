@@ -2495,6 +2495,20 @@ async function eventsStudentRoutesProbe(): Promise<void> {
     ),
   ).toBe(true);
 }
+async function opportunityDraftCreateProbe(): Promise<void> {
+  const { createOpportunityDraftInTransaction } = await import("@/server/repositories/opportunity-repository");
+  const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const insert = vi.fn();
+  const select = vi.fn();
+  const transaction = { insert, select } as never;
+  const draft = { type: "internship", title: "Internship", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date("2030-01-01"), applicationMethod: "Online", applicationUrl: "https://example.org/", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+  expect(await createOpportunityDraftInTransaction(transaction, "invalid", draft)).toBeNull();
+  expect(await createOpportunityDraftInTransaction(transaction, tenantId, { ...draft, tenantId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" })).toBeNull();
+  expect(await createOpportunityDraftInTransaction(transaction, tenantId, { ...draft, lifecycle: "published" })).toBeNull();
+  expect(insert).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+}
+
 function opportunityPersistenceProbe(): void {
   expectTenantOwnedTable(opportunities);
   expectTenantCompositeIdentity(opportunities);
@@ -3015,6 +3029,7 @@ export const tenantIsolationProbeRegistry: Readonly<
       ["tenant_id", "id"],
     );
   },
+  "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunities.persistence": opportunityPersistenceProbe,
   "events.persistence": eventPersistenceProbe,
   "event-module-state.persistence": eventModuleStatePersistenceProbe,
