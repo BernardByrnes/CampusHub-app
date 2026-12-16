@@ -1,0 +1,93 @@
+import { describe, expect, it, vi } from "vitest";
+import { readOpportunityDetail } from "./read-opportunity";
+import type { OpportunityReadRecord } from "@/server/repositories/opportunity-repository";
+import type { ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
+import type { MembershipAudienceFacts } from "@/domain/membership/membership-audience";
+import type { ResolvedTenantReadFacts } from "@/domain/authorization/publication-read-contract";
+
+const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const opportunityId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const membershipId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const campusId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const otherId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const readAt = new Date("2026-12-17T00:00:00Z");
+const tenantFacts: ResolvedTenantReadFacts = { tenantId, tenantStatus: "active", publicSurfacePermitted: true, onLeaveReadEnabled: false, alumniPublicReadEnabled: false };
+const viewer: ResourceReadViewer = { kind: "membership", context: { identitySubjectId: "synthetic-subject", tenantId, tenantStatus: "active", membershipId, membershipStatus: "verified", assuranceLevel: "L2" } };
+const facts: MembershipAudienceFacts = { tenantId, membershipId, campus: { value: campusId, provenance: "institution_verified" }, residence: { state: "unknown", residenceId: null, provenance: "optional" } };
+const candidate: OpportunityReadRecord = {
+  opportunity: { id: opportunityId, tenantId, version: 1, type: "internship", title: "Placement", description: "Description", providerName: "Provider", eligibility: "Students", deadline: new Date("2026-12-18T00:00:00Z"), applicationMethod: "Online", applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "targeted", lifecycle: "published", publishAt: new Date("2026-12-16T00:00:00Z"), createdAt: new Date("2026-12-15T00:00:00Z"), updatedAt: new Date("2026-12-16T00:00:00Z") },
+  audience: { publicationId: opportunityId, tenantId, mode: "targeted", groups: [{ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: [campusId] }] },
+  readAt,
+};
+function setup(record: OpportunityReadRecord | null = candidate, audienceFacts: MembershipAudienceFacts | null = facts) {
+  const dependencies = { findCandidate: vi.fn().mockResolvedValue(record), findMembershipAudienceFacts: vi.fn().mockResolvedValue(audienceFacts) };
+  const input = { tenantId, opportunityId, viewer, tenantFacts };
+  return { input, dependencies, read: () => readOpportunityDetail(input, dependencies) };
+}
+
+describe("authorized Opportunity detail", () => {
+  it("projects only the authorized public-facing fields and binds both dependency calls", async () => {
+    const { read, dependencies } = setup();
+    expect(await read()).toEqual({ outcome: "FOUND", opportunity: {
+      id: opportunityId, type: "internship", title: "Placement", description: "Description", providerName: "Provider", eligibility: "Students",
+      deadline: candidate.opportunity.deadline, applicationMethod: "Online", applicationUrl: "https://example.org/apply", state: "active",
+    } });
+    expect(dependencies.findCandidate).toHaveBeenCalledWith(tenantId, opportunityId);
+    expect(dependencies.findMembershipAudienceFacts).toHaveBeenCalledWith(tenantId, membershipId);
+  });
+  it.each(["draft", "suspended", "under_review"] as const)("hides %s even if returned by a repository", async lifecycle => {
+    const { read, dependencies } = setup({ ...candidate, opportunity: { ...candidate.opportunity, lifecycle } });
+    expect(await read()).toEqual({ outcome: "NOT_FOUND" });
+    expect(dependencies.findMembershipAudienceFacts).not.toHaveBeenCalled();
+  });
+  it("retains expired detail at the exact deadline", async () => {
+    const { read } = setup({ ...candidate, readAt: candidate.opportunity.deadline });
+    expect(await read()).toMatchObject({ outcome: "FOUND", opportunity: { state: "expired" } });
+  });
+  it("retains explicitly expired detail", async () => {
+    const { read } = setup({ ...candidate, opportunity: { ...candidate.opportunity, lifecycle: "expired" } });
+    expect(await read()).toMatchObject({ outcome: "FOUND", opportunity: { state: "expired" } });
+  });
+  it.each([
+    { tenantId: otherId }, { id: otherId }, { version: 0 }, { publishAt: null }, { publishAt: new Date("invalid") },
+    { publishAt: new Date("2026-12-17T12:00:00Z") }, { deadline: new Date("2026-12-15T00:00:00Z") },
+    { applicationUrl: "http://example.org" }, { audienceMode: "entire_tenant" as const },
+  ])("rejects malformed or mismatched resource %j", async fields => {
+    const { read, dependencies } = setup({ ...candidate, opportunity: { ...candidate.opportunity, ...fields } });
+    expect(await read()).toEqual({ outcome: "NOT_FOUND" });
+    expect(dependencies.findMembershipAudienceFacts).not.toHaveBeenCalled();
+  });
+  it.each([{ tenantId: otherId }, { publicationId: otherId }, { groups: [] }])("rejects mismatched audience %j", async fields => {
+    const { read } = setup({ ...candidate, audience: { ...candidate.audience, ...fields } });
+    expect(await read()).toEqual({ outcome: "NOT_FOUND" });
+  });
+  it.each([null, { ...facts, membershipId: otherId }, { ...facts, tenantId: otherId },
+    { ...facts, campus: { value: otherId, provenance: "institution_verified" as const } },
+    { ...facts, campus: { value: campusId, provenance: "self_declared" as const } }])("rejects missing, foreign or ineligible membership facts %j", async audienceFacts => {
+    const { read } = setup(candidate, audienceFacts);
+    expect(await read()).toEqual({ outcome: "NOT_FOUND" });
+  });
+  it("rejects anonymous member-only access before resolving targeting", async () => {
+    const { input, dependencies } = setup();
+    expect(await readOpportunityDetail({ ...input, viewer: { kind: "anonymous", tenantId } }, dependencies)).toEqual({ outcome: "NOT_FOUND" });
+    expect(dependencies.findMembershipAudienceFacts).not.toHaveBeenCalled();
+  });
+  it("honors canonical verified-member assurance without inventing another requirement", async () => {
+    const { input, dependencies } = setup({ ...candidate, opportunity: { ...candidate.opportunity, visibility: "VERIFIED_MEMBERS" } });
+    expect(await readOpportunityDetail({ ...input, viewer: { ...viewer, context: { ...viewer.context, assuranceLevel: "L1" } } }, dependencies)).toEqual({ outcome: "NOT_FOUND" });
+    expect(dependencies.findMembershipAudienceFacts).not.toHaveBeenCalled();
+  });
+  it("allows entire-tenant public detail only when public exposure is permitted", async () => {
+    const { input, dependencies } = setup({ ...candidate, opportunity: { ...candidate.opportunity, visibility: "PUBLIC", audienceMode: "entire_tenant" }, audience: { ...candidate.audience, mode: "entire_tenant", groups: [] } });
+    const anonymous: ResourceReadViewer = { kind: "anonymous", tenantId };
+    expect(await readOpportunityDetail({ ...input, viewer: anonymous }, dependencies)).toMatchObject({ outcome: "FOUND" });
+    expect(await readOpportunityDetail({ ...input, viewer: anonymous, tenantFacts: { ...tenantFacts, publicSurfacePermitted: false } }, dependencies)).toEqual({ outcome: "NOT_FOUND" });
+    expect(dependencies.findMembershipAudienceFacts).not.toHaveBeenCalled();
+  });
+  it("rejects cross-tenant viewer and missing candidate", async () => {
+    const { input, dependencies, read } = setup(null);
+    expect(await readOpportunityDetail({ ...input, viewer: { kind: "anonymous", tenantId: otherId } }, dependencies)).toEqual({ outcome: "NOT_FOUND" });
+    expect(dependencies.findCandidate).not.toHaveBeenCalled();
+    expect(await read()).toEqual({ outcome: "NOT_FOUND" });
+  });
+});

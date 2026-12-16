@@ -2542,6 +2542,21 @@ async function opportunityReadCandidateProbe(): Promise<void> {
   expect(select).not.toHaveBeenCalled();
 }
 
+async function opportunityAuthorizedReadProbe(): Promise<void> {
+  const { readOpportunityDetail } = await import("@/application/opportunities/read-opportunity");
+  const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const otherTenant = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const findCandidate = vi.fn();
+  const findMembershipAudienceFacts = vi.fn();
+  const result = await readOpportunityDetail({
+    tenantId, opportunityId: tenantId, viewer: { kind: "anonymous", tenantId: otherTenant },
+    tenantFacts: { tenantId, tenantStatus: "active", publicSurfacePermitted: true, onLeaveReadEnabled: false, alumniPublicReadEnabled: false },
+  }, { findCandidate, findMembershipAudienceFacts });
+  expect(result).toEqual({ outcome: "NOT_FOUND" });
+  expect(findCandidate).not.toHaveBeenCalled();
+  expect(findMembershipAudienceFacts).not.toHaveBeenCalled();
+}
+
 function opportunityPersistenceProbe(): void {
   expectTenantOwnedTable(opportunities);
   expectTenantCompositeIdentity(opportunities);
@@ -3065,6 +3080,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,
   "opportunity.read-candidate": opportunityReadCandidateProbe,
+  "opportunity.authorized-read": opportunityAuthorizedReadProbe,
   "opportunities.persistence": opportunityPersistenceProbe,
   "events.persistence": eventPersistenceProbe,
   "event-module-state.persistence": eventModuleStatePersistenceProbe,

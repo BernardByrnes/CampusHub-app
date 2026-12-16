@@ -3314,6 +3314,16 @@ export const tenantSurfaceRegistry = [
     operation: "editOpportunityDraftInTransaction",
   },
   {
+    id: "opportunity.application.read-detail",
+    category: "application_service",
+    implementationPath: "src/application/opportunities/read-opportunity.ts",
+    surface: "readOpportunityDetail",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Binds trusted Tenant/viewer/resource and audience facts before minimum detail projection; canonical visibility and audience policy deny mismatches.",
+    requiredNegativeTestIds: ["opportunity.authorized-read"],
+    operation: "readOpportunityDetail",
+  },
+  {
     id: "opportunity.repository.read-detail",
     category: "repository",
     implementationPath: "src/server/repositories/opportunity-repository.ts",
