@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
-import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction } from "@/server/repositories/opportunity-repository";
+import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction, findOpportunityReadCandidate, listActiveOpportunityReadCandidates } from "@/server/repositories/opportunity-repository";
 
 const url = process.env.DATABASE_URL;
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !url ||
@@ -101,6 +101,56 @@ describe("Opportunity PostgreSQL foundation", () => {
       expect(await database.select().from(schema.opportunities).where(eq(schema.opportunities.tenantId, a))).toHaveLength(0);
       expect(await database.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.tenantId, a))).toHaveLength(0);
       expect(await database.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a))).toHaveLength(0);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("reads consistent same-Tenant published candidates, preserves all audience values and excludes hidden or expired listings", async () => {
+    const pool = new Pool({ connectionString: url });
+    const database = drizzle({ client: pool, schema });
+    const a = randomUUID(), b = randomUUID(), campus1 = randomUUID(), campus2 = randomUUID();
+    const rollback = new Error("intentional fixture rollback");
+    const now = Date.now();
+    const draft = { type: "internship", title: "Candidate", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date(now + 86400000), applicationMethod: "Online", applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+    try {
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      await expect(database.transaction(async tx => {
+        await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
+        await tx.insert(schema.campuses).values([campus1,campus2].map(id => ({ id, tenantId: a, label: id, status: "active" as const })));
+        await tx.insert(schema.tenantAcademicYearConfig).values({ tenantId: a, minimumYear: 1, maximumYear: 4 });
+        const groups = [{ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: [campus1,campus2] }, { dimension: "academic_year", provenancePolicy: "allow_self_declared", academicYears: [1,2] }];
+        const targeted = await createOpportunityDraftInTransaction(tx, a, { ...draft, audienceMode: "targeted", audienceGroups: groups });
+        const ordinary = await createOpportunityDraftInTransaction(tx, a, { ...draft, deadline: new Date(now + 172800000) });
+        const expired = await createOpportunityDraftInTransaction(tx, a, { ...draft, deadline: new Date(now - 3600000) });
+        const foreign = await createOpportunityDraftInTransaction(tx, b, draft);
+        const hidden = await createOpportunityDraftInTransaction(tx, a, draft);
+        const future = await createOpportunityDraftInTransaction(tx, a, draft);
+        // Synthetic fixtures only; no real publish path is invoked.
+        for (const row of [targeted,ordinary,expired,foreign]) await tx.update(schema.opportunities).set({ lifecycle: "published", publishAt: new Date(now - 7200000) }).where(eq(schema.opportunities.id, row!.id));
+        await tx.update(schema.opportunities).set({ lifecycle: "published", publishAt: new Date(now + 3600000) }).where(eq(schema.opportunities.id, future!.id));
+        expect(await findOpportunityReadCandidate(tx, a, foreign!.id)).toBeNull();
+        expect(await findOpportunityReadCandidate(tx, a, hidden!.id)).toBeNull();
+        expect(await findOpportunityReadCandidate(tx, a, future!.id)).toBeNull();
+        const detail = await findOpportunityReadCandidate(tx, a, targeted!.id);
+        expect(detail).toMatchObject({ opportunity: { id: targeted!.id, tenantId: a }, audience: { publicationId: targeted!.id, tenantId: a, mode: "targeted" }, readAt: expect.any(Date) });
+        expect(detail!.audience.groups).toEqual(expect.arrayContaining([{ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: expect.arrayContaining([campus1,campus2]) }, { dimension: "academic_year", provenancePolicy: "allow_self_declared", academicYears: expect.arrayContaining([1,2]) }]));
+        expect((await listActiveOpportunityReadCandidates(tx, a, 1)).map(record => record.opportunity.id)).toEqual([targeted!.id]);
+        expect((await listActiveOpportunityReadCandidates(tx, a, 10)).map(record => record.opportunity.id)).toEqual([targeted!.id, ordinary!.id]);
+        expect((await findOpportunityReadCandidate(tx, a, expired!.id))?.opportunity.id).toBe(expired!.id);
+        await tx.update(schema.opportunities).set({ lifecycle: "expired" }).where(eq(schema.opportunities.id, expired!.id));
+        expect((await findOpportunityReadCandidate(tx, a, expired!.id))?.opportunity.lifecycle).toBe("expired");
+        await tx.update(schema.opportunityAudienceCriteria).set({ provenancePolicy: "allow_self_declared" }).where(and(eq(schema.opportunityAudienceCriteria.opportunityId, targeted!.id), eq(schema.opportunityAudienceCriteria.campusId, campus1)));
+        expect(await findOpportunityReadCandidate(tx, a, targeted!.id)).toBeNull();
+        await tx.insert(schema.opportunityAudienceCriteria).values({ tenantId: a, opportunityId: ordinary!.id, dimension: "campus", provenancePolicy: "authoritative_only", campusId: campus1 });
+        expect(await findOpportunityReadCandidate(tx, a, ordinary!.id)).toBeNull();
+        expect(await listActiveOpportunityReadCandidates(tx, a, 10)).toEqual([]);
+        for (const lifecycle of ["under_review", "suspended"] as const) {
+          await tx.update(schema.opportunities).set({ lifecycle }).where(eq(schema.opportunities.id, expired!.id));
+          expect(await findOpportunityReadCandidate(tx, a, expired!.id)).toBeNull();
+        }
+        throw rollback;
+      })).rejects.toBe(rollback);
     } finally {
       await pool.end();
     }

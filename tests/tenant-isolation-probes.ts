@@ -2530,6 +2530,18 @@ async function opportunityDraftEditProbe(): Promise<void> {
   expect(remove).not.toHaveBeenCalled();
 }
 
+async function opportunityReadCandidateProbe(): Promise<void> {
+  const { findOpportunityReadCandidate, listActiveOpportunityReadCandidates } = await import("@/server/repositories/opportunity-repository");
+  const tenant = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const select = vi.fn();
+  const database = { select } as never;
+  expect(await findOpportunityReadCandidate(database, "invalid", tenant)).toBeNull();
+  expect(await findOpportunityReadCandidate(database, tenant, "invalid")).toBeNull();
+  expect(await listActiveOpportunityReadCandidates(database, "invalid", 10)).toEqual([]);
+  for (const limit of [0, 51, 1.5, NaN]) expect(await listActiveOpportunityReadCandidates(database, tenant, limit)).toEqual([]);
+  expect(select).not.toHaveBeenCalled();
+}
+
 function opportunityPersistenceProbe(): void {
   expectTenantOwnedTable(opportunities);
   expectTenantCompositeIdentity(opportunities);
@@ -3052,6 +3064,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   },
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,
+  "opportunity.read-candidate": opportunityReadCandidateProbe,
   "opportunities.persistence": opportunityPersistenceProbe,
   "events.persistence": eventPersistenceProbe,
   "event-module-state.persistence": eventModuleStatePersistenceProbe,

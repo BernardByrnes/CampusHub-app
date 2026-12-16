@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { parseOpportunityDraftInput } from "@/domain/opportunities/opportunities";
-import type { PublicationAudienceGroup } from "@/domain/authorization/publication-audience";
+import { isPublicationAudienceDefinition, parsePublicationAudienceProvenancePolicy, type PublicationAudienceDefinition, type PublicationAudienceGroup } from "@/domain/authorization/publication-audience";
 import type { CampusHubDatabase } from "@/server/db/client";
 import { opportunities, opportunityAudienceCriteria, campuses, academicDivisions, programmes, residences, tenantAcademicYearConfig } from "@/server/db/schema";
 
@@ -113,4 +113,125 @@ export async function editOpportunityDraftInTransaction(
     if (inserted.length !== criteria.length) throw new Error("Incomplete Opportunity audience replacement");
   }
   return row;
+}
+
+type CriteriaRow = typeof opportunityAudienceCriteria.$inferSelect;
+type ReadDatabase = Pick<CampusHubDatabase, "select">;
+export type OpportunityReadRecord = Readonly<{
+  opportunity: OpportunityRow;
+  audience: PublicationAudienceDefinition;
+  readAt: Date;
+}>;
+
+function reconstructAudience(opportunity: OpportunityRow, rows: readonly CriteriaRow[]): PublicationAudienceDefinition | null {
+  const grouped = new Map<CriteriaRow["dimension"], { policy: CriteriaRow["provenancePolicy"]; values: unknown[] }>();
+  for (const row of rows) {
+    if (row.tenantId !== opportunity.tenantId || row.opportunityId !== opportunity.id ||
+        !parsePublicationAudienceProvenancePolicy(row.provenancePolicy)) return null;
+    const payload = {
+      campus: row.campusId, academic_division: row.academicDivisionId,
+      programme: row.programmeId, academic_year: row.academicYear, residence: row.residenceTarget,
+    };
+    if (!Object.prototype.hasOwnProperty.call(payload, row.dimension) ||
+        Object.entries(payload).some(([dimension, value]) => dimension !== row.dimension && value !== null)) return null;
+    const existing = grouped.get(row.dimension);
+    if (existing && existing.policy !== row.provenancePolicy) return null;
+    const group = existing ?? { policy: row.provenancePolicy, values: [] };
+    if (row.dimension === "residence") {
+      if (row.residenceTarget === "specific_residence") {
+        if (!isUuid(row.residenceId)) return null;
+        group.values.push({ kind: row.residenceTarget, residenceId: row.residenceId });
+      } else {
+        if (row.residenceId !== null || (row.residenceTarget !== "any_resident" && row.residenceTarget !== "non_resident")) return null;
+        group.values.push({ kind: row.residenceTarget });
+      }
+    } else {
+      if (row.residenceId !== null) return null;
+      group.values.push(payload[row.dimension]);
+    }
+    grouped.set(row.dimension, group);
+  }
+  const groups = [...grouped].map(([dimension, { policy, values }]) => {
+    const base = { dimension, provenancePolicy: policy };
+    switch (dimension) {
+      case "campus": return { ...base, campusIds: values };
+      case "academic_division": return { ...base, academicDivisionIds: values };
+      case "programme": return { ...base, programmeIds: values };
+      case "academic_year": return { ...base, academicYears: values };
+      case "residence": return { ...base, residenceTargets: values };
+    }
+  });
+  const candidate = { publicationId: opportunity.id, tenantId: opportunity.tenantId, mode: opportunity.audienceMode, groups };
+  return isPublicationAudienceDefinition(candidate) ? candidate : null;
+}
+
+type JoinedRow = { opportunity: OpportunityRow; criterion: CriteriaRow | null; readAt: Date };
+
+function reconstructRecords(rows: readonly JoinedRow[], tenantId: string): OpportunityReadRecord[] {
+  const grouped = new Map<string, { opportunity: OpportunityRow; criteria: CriteriaRow[]; readAt: Date }>();
+  for (const row of rows) {
+    if (row.opportunity.tenantId !== tenantId) continue;
+    const record = grouped.get(row.opportunity.id) ?? { opportunity: row.opportunity, criteria: [], readAt: row.readAt };
+    if (row.criterion !== null) record.criteria.push(row.criterion);
+    grouped.set(row.opportunity.id, record);
+  }
+  const result: OpportunityReadRecord[] = [];
+  for (const { opportunity, criteria, readAt } of grouped.values()) {
+    const audience = reconstructAudience(opportunity, criteria);
+    if (!audience || !(readAt instanceof Date) || !Number.isFinite(readAt.getTime()) ||
+        !opportunity.publishAt || opportunity.publishAt > readAt ||
+        (opportunity.lifecycle !== "published" && opportunity.lifecycle !== "expired")) continue;
+    const { type, title, description, providerName, eligibility, deadline, applicationMethod, applicationUrl, visibility, audienceMode } = opportunity;
+    const draft = parseOpportunityDraftInput({ type, title, description, providerName, eligibility, deadline, applicationMethod, applicationUrl, visibility, audienceMode, audienceGroups: audience.groups }, { tenantId, opportunityId: opportunity.id });
+    if (!draft || draft.applicationUrl !== applicationUrl) continue;
+    result.push({ opportunity, audience, readAt });
+  }
+  return result;
+}
+
+function readSelection() {
+  return {
+    opportunity: opportunities,
+    criterion: opportunityAudienceCriteria,
+    readAt: sql<Date>`statement_timestamp()`.mapWith(opportunities.deadline),
+  };
+}
+function audienceJoin() {
+  return and(eq(opportunityAudienceCriteria.tenantId, opportunities.tenantId),
+    eq(opportunityAudienceCriteria.opportunityId, opportunities.id));
+}
+
+/** Raw candidate only: authorization must still evaluate trusted viewer and audience.
+ * Single statement prevents mixing a resource version with another version's criteria. */
+export async function findOpportunityReadCandidate(
+  database: ReadDatabase, tenantId: string, opportunityId: string,
+): Promise<OpportunityReadRecord | null> {
+  if (!isUuid(tenantId) || !isUuid(opportunityId)) return null;
+  const rows = await database.select(readSelection()).from(opportunities)
+    .leftJoin(opportunityAudienceCriteria, audienceJoin())
+    .where(and(eq(opportunities.tenantId, tenantId), eq(opportunities.id, opportunityId),
+      inArray(opportunities.lifecycle, ["published", "expired"]),
+      sql`${opportunities.publishAt} <= statement_timestamp()`))
+    .orderBy(asc(opportunityAudienceCriteria.dimension), asc(opportunityAudienceCriteria.id));
+  const records = reconstructRecords(rows, tenantId);
+  return records.length === 1 && records[0].opportunity.id === opportunityId ? records[0] : null;
+}
+
+/** Bounded raw active candidates, not an authorized listing. Limit applies to
+ * resources before joining criteria, never to individual targeting rows. */
+export async function listActiveOpportunityReadCandidates(
+  database: ReadDatabase, tenantId: string, limit: number,
+): Promise<OpportunityReadRecord[]> {
+  if (!isUuid(tenantId) || !Number.isInteger(limit) || limit < 1 || limit > 50) return [];
+  const candidates = database.select({ id: opportunities.id }).from(opportunities)
+    .where(and(eq(opportunities.tenantId, tenantId), eq(opportunities.lifecycle, "published"),
+      sql`${opportunities.publishAt} <= statement_timestamp()`,
+      sql`${opportunities.deadline} > statement_timestamp()`))
+    .orderBy(asc(opportunities.deadline), asc(opportunities.id)).limit(limit);
+  const rows = await database.select(readSelection()).from(opportunities)
+    .leftJoin(opportunityAudienceCriteria, audienceJoin())
+    .where(and(eq(opportunities.tenantId, tenantId), inArray(opportunities.id, candidates)))
+    .orderBy(asc(opportunities.deadline), asc(opportunities.id), asc(opportunityAudienceCriteria.dimension), asc(opportunityAudienceCriteria.id));
+  return reconstructRecords(rows, tenantId).filter(record =>
+    record.opportunity.lifecycle === "published" && record.opportunity.deadline > record.readAt);
 }
