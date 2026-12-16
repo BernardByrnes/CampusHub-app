@@ -158,4 +158,3 @@ export const opportunityAudienceCriteria = pgTable(
       .where(sql`${table.dimension} = 'residence' AND ${table.residenceTarget} IN ('any_resident', 'non_resident')`),
   ],
 );
-
