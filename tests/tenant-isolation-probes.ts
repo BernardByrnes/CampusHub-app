@@ -2531,7 +2531,7 @@ async function opportunityDraftEditProbe(): Promise<void> {
 }
 
 async function opportunityReadCandidateProbe(): Promise<void> {
-  const { findOpportunityReadCandidate, listActiveOpportunityReadCandidates } = await import("@/server/repositories/opportunity-repository");
+  const { findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage } = await import("@/server/repositories/opportunity-repository");
   const tenant = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const select = vi.fn();
   const database = { select } as never;
@@ -2539,6 +2539,11 @@ async function opportunityReadCandidateProbe(): Promise<void> {
   expect(await findOpportunityReadCandidate(database, tenant, "invalid")).toBeNull();
   expect(await listActiveOpportunityReadCandidates(database, "invalid", 10)).toEqual([]);
   for (const limit of [0, 51, 1.5, NaN]) expect(await listActiveOpportunityReadCandidates(database, tenant, limit)).toEqual([]);
+  for (const cursor of [
+    { tenantId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", id: tenant, deadline: "2030-01-01T00:00:00.000000Z" },
+    { tenantId: tenant, id: tenant, deadline: "2030-02-30T00:00:00.000000Z" },
+    { tenantId: tenant, id: "invalid", deadline: "2030-01-01T00:00:00.000000Z" },
+  ]) expect(await readActiveOpportunityCandidatePage(database, tenant, 1, cursor)).toEqual({ records: [], next: null });
   expect(select).not.toHaveBeenCalled();
 }
 

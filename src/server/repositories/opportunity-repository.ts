@@ -217,21 +217,56 @@ export async function findOpportunityReadCandidate(
   return records.length === 1 && records[0].opportunity.id === opportunityId ? records[0] : null;
 }
 
-/** Bounded raw active candidates, not an authorized listing. Limit applies to
- * resources before joining criteria, never to individual targeting rows. */
-export async function listActiveOpportunityReadCandidates(
-  database: ReadDatabase, tenantId: string, limit: number,
-): Promise<OpportunityReadRecord[]> {
-  if (!isUuid(tenantId) || !Number.isInteger(limit) || limit < 1 || limit > 50) return [];
+/** Internal server cursor only. Never serialize this raw candidate boundary
+ * to a student: it may identify an audience-ineligible or malformed item. */
+export type OpportunityCandidateCursor = Readonly<{ tenantId: string; id: string; deadline: string }>;
+export type OpportunityCandidatePage = Readonly<{
+  records: readonly OpportunityReadRecord[];
+  next: OpportunityCandidateCursor | null;
+}>;
+
+function validCursor(cursor: OpportunityCandidateCursor, tenantId: string): boolean {
+  if (!cursor || cursor.tenantId !== tenantId || !isUuid(cursor.id) ||
+      typeof cursor.deadline !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(cursor.deadline)) return false;
+  const date = new Date(cursor.deadline);
+  return Number.isFinite(date.getTime()) && date.toISOString() === cursor.deadline.slice(0, 23) + "Z";
+}
+
+/** Single-statement raw page. The cursor advances over scanned resources,
+ * including rejected records; it is not a cursor over authorized projections. */
+export async function readActiveOpportunityCandidatePage(
+  database: ReadDatabase, tenantId: string, limit: number, after?: OpportunityCandidateCursor,
+): Promise<OpportunityCandidatePage> {
+  if (!isUuid(tenantId) || !Number.isInteger(limit) || limit < 1 || limit > 50 ||
+      (after !== undefined && !validCursor(after, tenantId))) return { records: [], next: null };
   const candidates = database.select({ id: opportunities.id }).from(opportunities)
     .where(and(eq(opportunities.tenantId, tenantId), eq(opportunities.lifecycle, "published"),
       sql`${opportunities.publishAt} <= statement_timestamp()`,
-      sql`${opportunities.deadline} > statement_timestamp()`))
-    .orderBy(asc(opportunities.deadline), asc(opportunities.id)).limit(limit);
-  const rows = await database.select(readSelection()).from(opportunities)
+      sql`${opportunities.deadline} > statement_timestamp()`,
+      after === undefined ? undefined : sql`(${opportunities.deadline}, ${opportunities.id}) > (${after.deadline}::timestamptz, ${after.id}::uuid)`))
+    .orderBy(asc(opportunities.deadline), asc(opportunities.id)).limit(limit + 1);
+  const rows = await database.select({
+    ...readSelection(),
+    exactDeadline: sql<string>`to_char(${opportunities.deadline} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+  }).from(opportunities)
     .leftJoin(opportunityAudienceCriteria, audienceJoin())
     .where(and(eq(opportunities.tenantId, tenantId), inArray(opportunities.id, candidates)))
     .orderBy(asc(opportunities.deadline), asc(opportunities.id), asc(opportunityAudienceCriteria.dimension), asc(opportunityAudienceCriteria.id));
-  return reconstructRecords(rows, tenantId).filter(record =>
-    record.opportunity.lifecycle === "published" && record.opportunity.deadline > record.readAt);
+  const boundaries = [...new Map(rows.map(row => [row.opportunity.id, row])).values()];
+  const scanned = boundaries.slice(0, limit);
+  const ids = new Set(scanned.map(row => row.opportunity.id));
+  const last = scanned.at(-1);
+  const next = boundaries.length > limit && last
+    ? { tenantId, id: last.opportunity.id, deadline: last.exactDeadline } : null;
+  const records = reconstructRecords(rows.filter(row => ids.has(row.opportunity.id)), tenantId)
+    .filter(record => record.opportunity.lifecycle === "published" && record.opportunity.deadline > record.readAt);
+  return { records, next };
+}
+
+/** Compatibility helper for one bounded batch, not a complete listing. */
+export async function listActiveOpportunityReadCandidates(
+  database: ReadDatabase, tenantId: string, limit: number,
+): Promise<OpportunityReadRecord[]> {
+  const page = await readActiveOpportunityCandidatePage(database, tenantId, limit);
+  return [...page.records];
 }

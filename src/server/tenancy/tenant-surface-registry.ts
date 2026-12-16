@@ -3334,6 +3334,16 @@ export const tenantSurfaceRegistry = [
     operation: "findOpportunityReadCandidate",
   },
   {
+    id: "opportunity.repository.read-page",
+    category: "repository",
+    implementationPath: "src/server/repositories/opportunity-repository.ts",
+    surface: "readActiveOpportunityCandidatePage",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Tenant-bound internal cursor, exact database deadline/id continuation and bounded resource-first selection; raw boundary never exposed to students.",
+    requiredNegativeTestIds: ["opportunity.read-candidate"],
+    operation: "readActiveOpportunityCandidatePage",
+  },
+  {
     id: "opportunity.repository.read-list",
     category: "repository",
     implementationPath: "src/server/repositories/opportunity-repository.ts",

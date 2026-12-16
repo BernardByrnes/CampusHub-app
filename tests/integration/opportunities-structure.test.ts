@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import { describe, it, expect } from "vitest";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
-import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction, findOpportunityReadCandidate, listActiveOpportunityReadCandidates } from "@/server/repositories/opportunity-repository";
+import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction, findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage } from "@/server/repositories/opportunity-repository";
 
 const url = process.env.DATABASE_URL;
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !url ||
@@ -142,6 +142,16 @@ describe("Opportunity PostgreSQL foundation", () => {
         expect((await findOpportunityReadCandidate(tx, a, expired!.id))?.opportunity.lifecycle).toBe("expired");
         await tx.update(schema.opportunityAudienceCriteria).set({ provenancePolicy: "allow_self_declared" }).where(and(eq(schema.opportunityAudienceCriteria.opportunityId, targeted!.id), eq(schema.opportunityAudienceCriteria.campusId, campus1)));
         expect(await findOpportunityReadCandidate(tx, a, targeted!.id)).toBeNull();
+        const preciseBase = new Date(now + 86400000).toISOString();
+        await tx.update(schema.opportunities).set({ deadline: sql`${preciseBase}::timestamptz + interval '1 microsecond'` }).where(eq(schema.opportunities.id, targeted!.id));
+        await tx.update(schema.opportunities).set({ deadline: sql`${preciseBase}::timestamptz + interval '2 microseconds'` }).where(eq(schema.opportunities.id, ordinary!.id));
+        const first = await readActiveOpportunityCandidatePage(tx, a, 1);
+        expect(first.records).toEqual([]);
+        expect(first.next).toEqual({ tenantId: a, id: targeted!.id, deadline: preciseBase.slice(0, -1) + "001Z" });
+        expect(await readActiveOpportunityCandidatePage(tx, b, 1, first.next!)).toEqual({ records: [], next: null });
+        const second = await readActiveOpportunityCandidatePage(tx, a, 1, first.next!);
+        expect(second.records.map(record => record.opportunity.id)).toEqual([ordinary!.id]);
+        expect(second.next).toBeNull();
         await tx.insert(schema.opportunityAudienceCriteria).values({ tenantId: a, opportunityId: ordinary!.id, dimension: "campus", provenancePolicy: "authoritative_only", campusId: campus1 });
         expect(await findOpportunityReadCandidate(tx, a, ordinary!.id)).toBeNull();
         expect(await listActiveOpportunityReadCandidates(tx, a, 10)).toEqual([]);
