@@ -3314,6 +3314,16 @@ export const tenantSurfaceRegistry = [
     operation: "editOpportunityDraftInTransaction",
   },
   {
+    id: "opportunity.application.read-collection",
+    category: "application_service",
+    implementationPath: "src/application/opportunities/read-opportunity.ts",
+    surface: "readActiveOpportunityCollection",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Trusted Tenant/viewer scope and shared detail policy per candidate; bounded internal continuation, exact membership binding, no raw cursor projection.",
+    requiredNegativeTestIds: ["opportunity.authorized-read"],
+    operation: "readActiveOpportunityCollection",
+  },
+  {
     id: "opportunity.application.read-detail",
     category: "application_service",
     implementationPath: "src/application/opportunities/read-opportunity.ts",

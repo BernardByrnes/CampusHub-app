@@ -2548,7 +2548,7 @@ async function opportunityReadCandidateProbe(): Promise<void> {
 }
 
 async function opportunityAuthorizedReadProbe(): Promise<void> {
-  const { readOpportunityDetail } = await import("@/application/opportunities/read-opportunity");
+  const { readOpportunityDetail, readActiveOpportunityCollection } = await import("@/application/opportunities/read-opportunity");
   const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const otherTenant = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const findCandidate = vi.fn();
@@ -2560,6 +2560,12 @@ async function opportunityAuthorizedReadProbe(): Promise<void> {
   expect(result).toEqual({ outcome: "NOT_FOUND" });
   expect(findCandidate).not.toHaveBeenCalled();
   expect(findMembershipAudienceFacts).not.toHaveBeenCalled();
+  const readPage = vi.fn();
+  expect(await readActiveOpportunityCollection({
+    tenantId, viewer: { kind: "anonymous", tenantId: otherTenant },
+    tenantFacts: { tenantId, tenantStatus: "active", publicSurfacePermitted: true, onLeaveReadEnabled: false, alumniPublicReadEnabled: false },
+  }, { readPage, findMembershipAudienceFacts })).toEqual({ outcome: "NOT_FOUND" });
+  expect(readPage).not.toHaveBeenCalled();
 }
 
 function opportunityPersistenceProbe(): void {

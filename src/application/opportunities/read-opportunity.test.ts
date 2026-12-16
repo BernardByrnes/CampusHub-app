@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readOpportunityDetail } from "./read-opportunity";
+import { readOpportunityDetail, readActiveOpportunityCollection } from "./read-opportunity";
 import type { OpportunityReadRecord } from "@/server/repositories/opportunity-repository";
 import type { ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
 import type { MembershipAudienceFacts } from "@/domain/membership/membership-audience";
@@ -89,5 +89,68 @@ describe("authorized Opportunity detail", () => {
     expect(await readOpportunityDetail({ ...input, viewer: { kind: "anonymous", tenantId: otherId } }, dependencies)).toEqual({ outcome: "NOT_FOUND" });
     expect(dependencies.findCandidate).not.toHaveBeenCalled();
     expect(await read()).toEqual({ outcome: "NOT_FOUND" });
+  });
+});
+
+describe("authorized active Opportunity collection", () => {
+  const scope = { tenantId, viewer, tenantFacts };
+  const boundary = { tenantId, id: otherId, deadline: "2026-12-17T23:00:00.000001Z" };
+  const ordinary: OpportunityReadRecord = {
+    ...candidate, opportunity: { ...candidate.opportunity, id: otherId, audienceMode: "entire_tenant", title: "Open placement" },
+    audience: { ...candidate.audience, publicationId: otherId, mode: "entire_tenant", groups: [] },
+  };
+  it("scans empty pages and projects only eligible active summaries without cursor leakage", async () => {
+    const readPage = vi.fn().mockResolvedValueOnce({ records: [], next: boundary })
+      .mockResolvedValueOnce({ records: [candidate, ordinary, candidate], next: null });
+    const findMembershipAudienceFacts = vi.fn().mockResolvedValue(facts);
+    expect(await readActiveOpportunityCollection(scope, { readPage, findMembershipAudienceFacts })).toEqual({
+      outcome: "FOUND", complete: true, opportunities: [
+        { id: opportunityId, type: "internship", title: "Placement", providerName: "Provider", deadline: candidate.opportunity.deadline, state: "active" },
+        { id: otherId, type: "internship", title: "Open placement", providerName: "Provider", deadline: ordinary.opportunity.deadline, state: "active" },
+      ],
+    });
+    expect(readPage).toHaveBeenNthCalledWith(1, tenantId, 50, undefined);
+    expect(readPage).toHaveBeenNthCalledWith(2, tenantId, 50, boundary);
+    expect(findMembershipAudienceFacts).toHaveBeenCalledExactlyOnceWith(tenantId, membershipId);
+  });
+  it("skips audience-ineligible candidates and does not lose later eligible records", async () => {
+    const readPage = vi.fn().mockResolvedValueOnce({ records: [candidate], next: boundary })
+      .mockResolvedValueOnce({ records: [ordinary], next: null });
+    const findMembershipAudienceFacts = vi.fn().mockResolvedValue({ ...facts, membershipId: otherId });
+    expect(await readActiveOpportunityCollection(scope, { readPage, findMembershipAudienceFacts })).toEqual({
+      outcome: "FOUND", complete: true, opportunities: [expect.objectContaining({ id: otherId })],
+    });
+  });
+  it("rejects expired, hidden and foreign candidates", async () => {
+    const readPage = vi.fn().mockResolvedValue({ records: [
+      { ...candidate, opportunity: { ...candidate.opportunity, tenantId: otherId } },
+      { ...ordinary, opportunity: { ...ordinary.opportunity, lifecycle: "suspended" } },
+      { ...candidate, readAt: candidate.opportunity.deadline },
+    ], next: null });
+    expect(await readActiveOpportunityCollection(scope, { readPage, findMembershipAudienceFacts: vi.fn().mockResolvedValue(facts) })).toEqual({ outcome: "FOUND", complete: true, opportunities: [] });
+  });
+  it("does not fetch membership facts for unrestricted records", async () => {
+    const readPage = vi.fn().mockResolvedValue({ records: [ordinary], next: null });
+    const findMembershipAudienceFacts = vi.fn();
+    expect(await readActiveOpportunityCollection(scope, { readPage, findMembershipAudienceFacts })).toMatchObject({ outcome: "FOUND", complete: true, opportunities: [expect.objectContaining({ id: otherId })] });
+    expect(findMembershipAudienceFacts).not.toHaveBeenCalled();
+  });
+  it("denies cross-tenant scope before I/O and rejects foreign continuation", async () => {
+    const readPage = vi.fn().mockResolvedValue({ records: [], next: { ...boundary, tenantId: otherId } });
+    const dependencies = { readPage, findMembershipAudienceFacts: vi.fn() };
+    expect(await readActiveOpportunityCollection({ ...scope, tenantId: otherId }, dependencies)).toEqual({ outcome: "NOT_FOUND" });
+    expect(readPage).not.toHaveBeenCalled();
+    expect(await readActiveOpportunityCollection(scope, dependencies)).toEqual({ outcome: "NOT_FOUND" });
+  });
+  it("marks budget exhaustion explicitly and does not disclose the continuation", async () => {
+    let index = 0;
+    const readPage = vi.fn().mockImplementation(async () => ({ records: [], next: { ...boundary, deadline: "2026-12-17T23:00:00." + String(++index).padStart(6, "0") + "Z" } }));
+    expect(await readActiveOpportunityCollection(scope, { readPage, findMembershipAudienceFacts: vi.fn() })).toEqual({ outcome: "FOUND", complete: false, opportunities: [] });
+    expect(readPage).toHaveBeenCalledTimes(10);
+  });
+  it("stops a repeated continuation", async () => {
+    const readPage = vi.fn().mockResolvedValue({ records: [], next: boundary });
+    expect(await readActiveOpportunityCollection(scope, { readPage, findMembershipAudienceFacts: vi.fn() })).toEqual({ outcome: "FOUND", complete: false, opportunities: [] });
+    expect(readPage).toHaveBeenCalledTimes(2);
   });
 });
