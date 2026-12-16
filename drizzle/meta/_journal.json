@@ -169,6 +169,13 @@
       "when": 1797292961423,
       "tag": "0023_auth_mfa_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797399088408,
+      "tag": "0024_opportunities_foundation",
+      "breakpoints": true
     }
   ]
 }

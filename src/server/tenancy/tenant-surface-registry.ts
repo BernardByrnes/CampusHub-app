@@ -132,7 +132,7 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
   },
   "global.migrations": {
     category: "migration",
-    implementationPath: "drizzle/0023_auth_mfa_foundation.sql",
+    implementationPath: "drizzle/0024_opportunities_foundation.sql",
   },
   "fixtures.services.factory": {
     category: "infrastructure",
@@ -461,6 +461,31 @@ export const REVIEWED_NON_CALLABLE_EXPORT_CONTRACTS = [
     expectedAstForm: "CallExpression",
   },
   {
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    exportName: "opportunityTypeEnum",
+    expectedAstForm: "CallExpression",
+  },
+  {
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    exportName: "opportunityLifecycleEnum",
+    expectedAstForm: "CallExpression",
+  },
+  {
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    exportName: "opportunities",
+    expectedAstForm: "CallExpression",
+  },
+  {
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    exportName: "opportunityAudienceCriteria",
+    expectedAstForm: "CallExpression",
+  },
+  {
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    exportName: "opportunityVettingRecords",
+    expectedAstForm: "CallExpression",
+  },
+  {
     implementationPath: "src/server/db/schema/events.ts",
     exportName: "eventLifecycleEnum",
     expectedAstForm: "CallExpression",
@@ -704,6 +729,11 @@ export const REVIEWED_NON_CALLABLE_REEXPORT_CONTRACTS = [
   {
     implementationPath: "src/server/db/schema/index.ts",
     moduleSpecifier: "./sports",
+    exportForm: "ExportAllDeclaration",
+  },
+  {
+    implementationPath: "src/server/db/schema/index.ts",
+    moduleSpecifier: "./opportunities",
     exportForm: "ExportAllDeclaration",
   },
   {
@@ -3139,8 +3169,8 @@ export const tenantSurfaceRegistry = [
   {
     id: "global.migrations",
     category: "migration",
-    implementationPath: "drizzle/0023_auth_mfa_foundation.sql",
-    surface: "Drizzle migration history through 0023",
+    implementationPath: "drizzle/0024_opportunities_foundation.sql",
+    surface: "Drizzle migration history through 0024",
     tenantScope: "GLOBAL_NON_TENANT",
     isolationStrategy: "Migration files change schema ownership constraints and do not serve runtime resource data.",
     requiredNegativeTestIds: [],
@@ -3170,8 +3200,9 @@ export const tenantSurfaceRegistry = [
       "drizzle/0021_tense_moonstone.sql",
       "drizzle/0022_auth_01_global_auth_tables.sql",
       "drizzle/0023_auth_mfa_foundation.sql",
+      "drizzle/0024_opportunities_foundation.sql",
     ],
-    migrationHead: "drizzle/0023_auth_mfa_foundation.sql",
+    migrationHead: "drizzle/0024_opportunities_foundation.sql",
   },
   {
     id: "organisers.persistence",
@@ -3261,6 +3292,39 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: [],
     globalExemptionReason: "This is a dependency-injection factory with no direct resource query or authority decision; constructed services enforce Tenant scope.",
     operation: "createOrganiserServices",
+  },
+  {
+    id: "opportunities.persistence",
+    category: "model",
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    surface: "opportunities",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Tenant-owned resource or same-Tenant composite foreign key binding.",
+    requiredNegativeTestIds: ["opportunities.persistence"],
+    databaseObjectName: "opportunities",
+    operation: "table:opportunities",
+  },
+  {
+    id: "opp_audience_criteria.persistence",
+    category: "model",
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    surface: "opp_audience_criteria",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Tenant-owned resource or same-Tenant composite foreign key binding.",
+    requiredNegativeTestIds: ["opportunities.persistence"],
+    databaseObjectName: "opp_audience_criteria",
+    operation: "table:opp_audience_criteria",
+  },
+  {
+    id: "opportunity_vetting_records.persistence",
+    category: "model",
+    implementationPath: "src/server/db/schema/opportunities.ts",
+    surface: "opportunity_vetting_records",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Tenant-owned resource or same-Tenant composite foreign key binding.",
+    requiredNegativeTestIds: ["opportunities.persistence"],
+    databaseObjectName: "opportunity_vetting_records",
+    operation: "table:opportunity_vetting_records",
   },
   {
     id: "events.persistence",

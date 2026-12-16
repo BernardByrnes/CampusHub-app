@@ -65,6 +65,9 @@ import {
   tenantAcademicYearConfig,
   events,
   eventAudienceCriteria,
+  opportunities,
+  opportunityAudienceCriteria,
+  opportunityVettingRecords,
   eventLifecycleHistory,
   tenantModuleStates,
   eventRsvps,
@@ -2492,6 +2495,19 @@ async function eventsStudentRoutesProbe(): Promise<void> {
     ),
   ).toBe(true);
 }
+function opportunityPersistenceProbe(): void {
+  expectTenantOwnedTable(opportunities);
+  expectTenantCompositeIdentity(opportunities);
+  for (const table of [opportunityAudienceCriteria, opportunityVettingRecords]) {
+    expectTenantOwnedTable(table);
+    expectForeignKey(table, ["tenant_id", "opportunity_id"], ["tenant_id", "id"]);
+  }
+  for (const target of ["campus_id", "academic_division_id", "programme_id", "residence_id"]) {
+    expectForeignKey(opportunityAudienceCriteria, ["tenant_id", target], ["tenant_id", "id"]);
+  }
+  expectForeignKey(opportunityVettingRecords, ["tenant_id", "actor_membership_id"], ["tenant_id", "id"]);
+}
+
 function eventPersistenceProbe(): void {
   expectTenantOwnedTable(events);
   expectTenantCompositeIdentity(events);
@@ -2999,6 +3015,7 @@ export const tenantIsolationProbeRegistry: Readonly<
       ["tenant_id", "id"],
     );
   },
+  "opportunities.persistence": opportunityPersistenceProbe,
   "events.persistence": eventPersistenceProbe,
   "event-module-state.persistence": eventModuleStatePersistenceProbe,
   "event-rsvp.persistence": eventRsvpPersistenceProbe,

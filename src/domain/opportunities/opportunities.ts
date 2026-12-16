@@ -4,12 +4,8 @@ import { isPublicationAudienceDefinition, type PublicationAudienceGroup } from "
 import { parseResourceVisibility, type ResourceVisibility } from "@/domain/authorization/resource-visibility";
 import { parsePublicationAudienceMode, type PublicationAudienceMode } from "@/domain/content/publication";
 
-export const OPPORTUNITY_TYPES = [
-  "internship", "scholarship", "fellowship", "graduate_role",
-  "competition", "hackathon", "volunteering", "campus_role",
-] as const;
-
-export type OpportunityType = (typeof OPPORTUNITY_TYPES)[number];
+import { OPPORTUNITY_TYPES, type OpportunityType } from "./opportunity-vocabulary";
+export { OPPORTUNITY_TYPES, type OpportunityType };
 
 export type OpportunityDraftInput = Readonly<{
   type: OpportunityType;

@@ -73,7 +73,7 @@ jobs:
           CAMPUSHUB_DB_INTEGRATION: '1'
         run: |
           echo "Isolated Auth and Publication PostgreSQL evidence: SHA=$(git rev-parse HEAD)"
-          npm run test:integration -- tests/integration/auth-controlled-session.test.ts tests/integration/ordinary-publication-gateway.test.ts
+          npm run test:integration -- tests/integration/auth-controlled-session.test.ts tests/integration/ordinary-publication-gateway.test.ts tests/integration/opportunities-structure.test.ts
 
       - name: Unit and governance tests
         run: npm run test:unit

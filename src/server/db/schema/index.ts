@@ -8,4 +8,5 @@ export * from "./xp";
 export * from "./publication";
 export * from "./sports";
 export * from "./events";
+export * from "./opportunities";
 export * from "./tenant";
