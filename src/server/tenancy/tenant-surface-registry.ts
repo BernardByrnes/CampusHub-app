@@ -3304,6 +3304,16 @@ export const tenantSurfaceRegistry = [
     operation: "createOpportunityDraftInTransaction",
   },
   {
+    id: "opportunity.repository.atomic-edit",
+    category: "repository",
+    implementationPath: "src/server/repositories/opportunity-repository.ts",
+    surface: "editOpportunityDraftInTransaction",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Locks and updates exact Tenant, resource, draft lifecycle and expected version; validates Tenant-local audience targets and replaces only matching criteria in the caller transaction.",
+    requiredNegativeTestIds: ["opportunity.draft-edit"],
+    operation: "editOpportunityDraftInTransaction",
+  },
+  {
     id: "opportunities.persistence",
     category: "model",
     implementationPath: "src/server/db/schema/opportunities.ts",

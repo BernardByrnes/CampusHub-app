@@ -2509,6 +2509,27 @@ async function opportunityDraftCreateProbe(): Promise<void> {
   expect(select).not.toHaveBeenCalled();
 }
 
+async function opportunityDraftEditProbe(): Promise<void> {
+  const { editOpportunityDraftInTransaction } = await import("@/server/repositories/opportunity-repository");
+  const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const opportunityId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const lock = vi.fn().mockResolvedValue([]);
+  const select = vi.fn().mockReturnValue({ from: () => ({ where: () => ({ for: lock }) }) });
+  const update = vi.fn(), insert = vi.fn(), remove = vi.fn();
+  const transaction = { select, update, insert, delete: remove } as never;
+  const draft = { type: "internship", title: "Internship", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date("2030-01-01"), applicationMethod: "Online", applicationUrl: "https://example.org/", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+  expect(await editOpportunityDraftInTransaction(transaction, "invalid", opportunityId, 1, draft)).toBeNull();
+  expect(await editOpportunityDraftInTransaction(transaction, tenantId, opportunityId, 0, draft)).toBeNull();
+  expect(await editOpportunityDraftInTransaction(transaction, tenantId, opportunityId, 2147483647, draft)).toBeNull();
+  expect(await editOpportunityDraftInTransaction(transaction, tenantId, opportunityId, 1, { ...draft, tenantId })).toBeNull();
+  expect(select).not.toHaveBeenCalled();
+  expect(await editOpportunityDraftInTransaction(transaction, tenantId, opportunityId, 1, draft)).toBeNull();
+  expect(lock).toHaveBeenCalledWith("update");
+  expect(update).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+}
+
 function opportunityPersistenceProbe(): void {
   expectTenantOwnedTable(opportunities);
   expectTenantCompositeIdentity(opportunities);
@@ -3030,6 +3051,7 @@ export const tenantIsolationProbeRegistry: Readonly<
     );
   },
   "opportunity.draft-create": opportunityDraftCreateProbe,
+  "opportunity.draft-edit": opportunityDraftEditProbe,
   "opportunities.persistence": opportunityPersistenceProbe,
   "events.persistence": eventPersistenceProbe,
   "event-module-state.persistence": eventModuleStatePersistenceProbe,

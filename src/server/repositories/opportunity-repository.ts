@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { parseOpportunityDraftInput } from "@/domain/opportunities/opportunities";
 import type { PublicationAudienceGroup } from "@/domain/authorization/publication-audience";
@@ -72,6 +72,45 @@ export async function createOpportunityDraftInTransaction(
     const inserted = await transaction.insert(opportunityAudienceCriteria).values(criteria)
       .returning({ id: opportunityAudienceCriteria.id });
     if (inserted.length !== criteria.length) throw new Error("Incomplete Opportunity audience insert");
+  }
+  return row;
+}
+
+/** Internal draft edit only; the caller must establish and hold trusted authority.
+ * Null means no mutation occurred. Any unexpected post-write failure must
+ * propagate to the enclosing transaction. Historical vetting is not modified. */
+export async function editOpportunityDraftInTransaction(
+  transaction: Transaction, tenantId: string, opportunityId: string,
+  expectedVersion: number, input: unknown,
+): Promise<OpportunityRow | null> {
+  if (!isUuid(tenantId) || !isUuid(opportunityId) ||
+      !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || expectedVersion >= 2147483647) return null;
+  const draft = parseOpportunityDraftInput(input, { tenantId, opportunityId });
+  if (!draft) return null;
+  const scope = and(eq(opportunities.tenantId, tenantId), eq(opportunities.id, opportunityId),
+    eq(opportunities.lifecycle, "draft"), eq(opportunities.version, expectedVersion));
+  const locked = await transaction.select({ id: opportunities.id }).from(opportunities)
+    .where(scope).for("update");
+  if (locked.length !== 1 || locked[0]?.id !== opportunityId) return null;
+  const { audienceGroups, ...fields } = draft;
+  if (!(await validateTargets(transaction, tenantId, audienceGroups))) return null;
+  const rows = await transaction.update(opportunities).set({
+    ...fields, version: sql`${opportunities.version} + 1`, updatedAt: sql`clock_timestamp()`,
+  }).where(scope).returning();
+  const row = rows[0];
+  if (rows.length !== 1 || !row || row.id !== opportunityId || row.tenantId !== tenantId ||
+      row.version !== expectedVersion + 1 || row.lifecycle !== "draft" || row.publishAt !== null) {
+    throw new Error("Unexpected Opportunity draft update result");
+  }
+  await transaction.delete(opportunityAudienceCriteria).where(and(
+    eq(opportunityAudienceCriteria.tenantId, tenantId),
+    eq(opportunityAudienceCriteria.opportunityId, opportunityId),
+  ));
+  const criteria = criteriaRows(tenantId, opportunityId, audienceGroups);
+  if (criteria.length) {
+    const inserted = await transaction.insert(opportunityAudienceCriteria).values(criteria)
+      .returning({ id: opportunityAudienceCriteria.id });
+    if (inserted.length !== criteria.length) throw new Error("Incomplete Opportunity audience replacement");
   }
   return row;
 }

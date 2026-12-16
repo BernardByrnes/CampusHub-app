@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
-import { createOpportunityDraftInTransaction } from "@/server/repositories/opportunity-repository";
+import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction } from "@/server/repositories/opportunity-repository";
 
 const url = process.env.DATABASE_URL;
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !url ||
@@ -57,6 +57,50 @@ describe("Opportunity PostgreSQL foundation", () => {
       })).rejects.toBe(rollback);
       expect(await database.select().from(schema.opportunities).where(eq(schema.opportunities.tenantId, a))).toHaveLength(0);
       expect(await database.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.tenantId, a))).toHaveLength(0);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("edits only the exact current draft, replaces its audience and retains historical vetting", async () => {
+    const pool = new Pool({ connectionString: url });
+    const database = drizzle({ client: pool, schema });
+    const a = randomUUID(), b = randomUUID(), campus = randomUUID(), foreignCampus = randomUUID(), actor = randomUUID();
+    const rollback = new Error("intentional fixture rollback");
+    const draft = { type: "internship", title: "Original", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date(Date.now() + 86400000), applicationMethod: "Online", applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "targeted", audienceGroups: [{ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: [campus] }] };
+    try {
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      await expect(database.transaction(async tx => {
+        await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Opportunity Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
+        await tx.insert(schema.campuses).values([{ id: campus, tenantId: a, label: "Local", status: "active" }, { id: foreignCampus, tenantId: b, label: "Foreign", status: "active" }]);
+        await tx.insert(schema.memberships).values({ id: actor, tenantId: a, identitySubjectId: "opp-" + actor, assuranceLevel: "L2", lifecycle: "verified" });
+        const original = await createOpportunityDraftInTransaction(tx, a, draft);
+        const id = original!.id;
+        const other = await createOpportunityDraftInTransaction(tx, b, { ...draft, audienceGroups: [{ ...draft.audienceGroups[0], campusIds: [foreignCampus] }] });
+        await tx.insert(schema.opportunityVettingRecords).values({ tenantId: a, opportunityId: id, checkedVersion: 1, checkedUrl: original!.applicationUrl, actorMembershipId: actor, checkedAt: new Date(), providerIdentity: "confirmed", paymentRequirement: "none", contactDetails: "confirmed", awardingBody: "unknown", domainMismatch: false, redirect: false });
+        const editedInput = { ...draft, title: "Edited", applicationUrl: "https://example.org/new", audienceMode: "entire_tenant", audienceGroups: [] };
+        expect(await editOpportunityDraftInTransaction(tx, b, id, 1, editedInput)).toBeNull();
+        expect(await editOpportunityDraftInTransaction(tx, a, id, 2, editedInput)).toBeNull();
+        expect(await editOpportunityDraftInTransaction(tx, a, id, 1, { ...draft, audienceGroups: [{ ...draft.audienceGroups[0], campusIds: [foreignCampus] }] })).toBeNull();
+        expect(await tx.select().from(schema.opportunities).where(eq(schema.opportunities.id, id))).toEqual([original]);
+        const edited = await editOpportunityDraftInTransaction(tx, a, id, 1, editedInput);
+        expect(edited).toMatchObject({ id, tenantId: a, version: 2, title: "Edited", applicationUrl: "https://example.org/new", audienceMode: "entire_tenant", lifecycle: "draft" });
+        expect(edited!.updatedAt.getTime()).toBeGreaterThanOrEqual(original!.updatedAt.getTime());
+        expect(await editOpportunityDraftInTransaction(tx, a, id, 1, draft)).toBeNull();
+        expect(await tx.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.opportunityId, id))).toHaveLength(0);
+        expect(await tx.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.opportunityId, other!.id))).toHaveLength(1);
+        expect(await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.opportunityId, id))).toEqual([expect.objectContaining({ checkedVersion: 1, checkedUrl: original!.applicationUrl })]);
+        const retargeted = await editOpportunityDraftInTransaction(tx, a, id, 2, draft);
+        expect(retargeted).toMatchObject({ version: 3, audienceMode: "targeted" });
+        expect(await tx.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.opportunityId, id))).toEqual([expect.objectContaining({ tenantId: a, campusId: campus })]);
+        await tx.update(schema.opportunities).set({ lifecycle: "suspended" }).where(eq(schema.opportunities.id, id));
+        expect(await editOpportunityDraftInTransaction(tx, a, id, 3, editedInput)).toBeNull();
+        expect(await tx.select().from(schema.opportunities).where(eq(schema.opportunities.id, id))).toEqual([expect.objectContaining({ lifecycle: "suspended", version: 3, title: "Original" })]);
+        throw rollback;
+      })).rejects.toBe(rollback);
+      expect(await database.select().from(schema.opportunities).where(eq(schema.opportunities.tenantId, a))).toHaveLength(0);
+      expect(await database.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.tenantId, a))).toHaveLength(0);
+      expect(await database.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a))).toHaveLength(0);
     } finally {
       await pool.end();
     }
