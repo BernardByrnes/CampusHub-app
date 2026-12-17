@@ -3304,6 +3304,16 @@ export const tenantSurfaceRegistry = [
     operation: "createOpportunityDraftInTransaction",
   },
   {
+    id: "opportunity.repository.vetting-read-current",
+    category: "repository",
+    implementationPath: "src/server/repositories/opportunity-repository.ts",
+    surface: "readCurrentOpportunityVettingInTransaction",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Internal transaction read locks exact Tenant draft/version and binds latest historical observations to canonical URL; database timestamp precision and ambiguity checks fail closed.",
+    requiredNegativeTestIds: ["opportunity.vetting-read-current"],
+    operation: "readCurrentOpportunityVettingInTransaction",
+  },
+  {
     id: "opportunity.repository.vetting-append",
     category: "repository",
     implementationPath: "src/server/repositories/opportunity-repository.ts",

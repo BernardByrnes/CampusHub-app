@@ -1,13 +1,13 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { isUuid } from "@/domain/identifiers/uuid";
-import { parseOpportunityDraftInput } from "@/domain/opportunities/opportunities";
+import { parseOpportunityDraftInput, parseOpportunityApplicationUrl } from "@/domain/opportunities/opportunities";
 import { isPublicationAudienceDefinition, parsePublicationAudienceProvenancePolicy, type PublicationAudienceDefinition, type PublicationAudienceGroup } from "@/domain/authorization/publication-audience";
 import type { CampusHubDatabase } from "@/server/db/client";
 import { opportunities, opportunityAudienceCriteria, opportunityVettingRecords, memberships, campuses, academicDivisions, programmes, residences, tenantAcademicYearConfig } from "@/server/db/schema";
-import { parseOpportunityVettingFacts } from "@/domain/opportunities/opportunity-vetting";
+import { parseOpportunityVettingFacts, type OpportunityVettingFacts } from "@/domain/opportunities/opportunity-vetting";
 
 type Transaction = Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
 type CriteriaInsert = typeof opportunityAudienceCriteria.$inferInsert;
@@ -153,6 +153,61 @@ export async function appendOpportunityVettingInTransaction(
     throw new Error("Unexpected Opportunity vetting insert result");
   }
   return row;
+}
+
+export type RecordedOpportunityVetting = Readonly<{
+  id: string;
+  actorMembershipId: string;
+  checkedAt: Date;
+  exactCheckedAt: string;
+  facts: OpportunityVettingFacts;
+}>;
+
+/** Internal historical read, not a current policy verdict. Caller holds trusted
+ * authority before acquiring the resource lock. The same exclusive resource lock
+ * serializes with draft edits and checklist appends. Do not skip a malformed,
+ * future-dated or mismatched newest observation in favor of an older one. */
+export async function readCurrentOpportunityVettingInTransaction(
+  transaction: Transaction,
+  scope: Readonly<{ tenantId: string; opportunityId: string; expectedVersion: number }>,
+): Promise<RecordedOpportunityVetting | null> {
+  const { tenantId, opportunityId, expectedVersion } = scope;
+  if (!isUuid(tenantId) || !isUuid(opportunityId) ||
+      !Number.isInteger(expectedVersion) || expectedVersion < 1 || expectedVersion > 2147483647) return null;
+  const locked = await transaction.select({
+    id: opportunities.id, tenantId: opportunities.tenantId, version: opportunities.version,
+    applicationUrl: opportunities.applicationUrl,
+  }).from(opportunities).where(and(
+    eq(opportunities.tenantId, tenantId), eq(opportunities.id, opportunityId),
+    eq(opportunities.version, expectedVersion), eq(opportunities.lifecycle, "draft"),
+  )).for("update");
+  const draft = locked[0];
+  if (locked.length !== 1 || !draft || draft.id !== opportunityId ||
+      draft.tenantId !== tenantId || draft.version !== expectedVersion ||
+      parseOpportunityApplicationUrl(draft.applicationUrl) !== draft.applicationUrl) return null;
+
+  const rows = await transaction.select({
+    record: opportunityVettingRecords,
+    exactCheckedAt: sql<string>`to_char(${opportunityVettingRecords.checkedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    timeValid: sql<boolean>`isfinite(${opportunityVettingRecords.checkedAt}) AND ${opportunityVettingRecords.checkedAt} <= statement_timestamp()`,
+  }).from(opportunityVettingRecords).where(and(
+    eq(opportunityVettingRecords.tenantId, tenantId),
+    eq(opportunityVettingRecords.opportunityId, opportunityId),
+    eq(opportunityVettingRecords.checkedVersion, expectedVersion),
+  )).orderBy(desc(opportunityVettingRecords.checkedAt), asc(opportunityVettingRecords.id)).limit(2);
+  const latest = rows[0];
+  if (!latest || latest.timeValid !== true ||
+      typeof latest.exactCheckedAt !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(latest.exactCheckedAt) ||
+      rows[1]?.exactCheckedAt === latest.exactCheckedAt) return null;
+  const { id, actorMembershipId, checkedAt, ...observations } = latest.record;
+  const facts = parseOpportunityVettingFacts(observations);
+  if (!isUuid(id) || !isUuid(actorMembershipId) ||
+      !(checkedAt instanceof Date) || !Number.isFinite(checkedAt.getTime()) ||
+      checkedAt.toISOString() !== latest.exactCheckedAt.slice(0, 23) + "Z" ||
+      !facts || facts.tenantId !== tenantId || facts.opportunityId !== opportunityId ||
+      facts.checkedVersion !== expectedVersion || facts.checkedUrl !== draft.applicationUrl) return null;
+  return { id, actorMembershipId, checkedAt, exactCheckedAt: latest.exactCheckedAt, facts };
 }
 
 type CriteriaRow = typeof opportunityAudienceCriteria.$inferSelect;

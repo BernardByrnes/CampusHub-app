@@ -2551,6 +2551,22 @@ async function opportunityVettingAppendProbe(): Promise<void> {
   expect(insert).not.toHaveBeenCalled();
 }
 
+async function opportunityVettingReadCurrentProbe(): Promise<void> {
+  const { readCurrentOpportunityVettingInTransaction } = await import("@/server/repositories/opportunity-repository");
+  const scope = { tenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", opportunityId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", expectedVersion: 1 };
+  const lock = vi.fn().mockResolvedValue([]);
+  const select = vi.fn().mockReturnValue({ from: () => ({ where: () => ({ for: lock }) }) });
+  const transaction = { select } as never;
+  expect(await readCurrentOpportunityVettingInTransaction(transaction, { ...scope, tenantId: "invalid" })).toBeNull();
+  expect(await readCurrentOpportunityVettingInTransaction(transaction, { ...scope, opportunityId: "invalid" })).toBeNull();
+  expect(await readCurrentOpportunityVettingInTransaction(transaction, { ...scope, expectedVersion: 0 })).toBeNull();
+  expect(await readCurrentOpportunityVettingInTransaction(transaction, { ...scope, expectedVersion: 2147483648 })).toBeNull();
+  expect(select).not.toHaveBeenCalled();
+  expect(await readCurrentOpportunityVettingInTransaction(transaction, scope)).toBeNull();
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(lock).toHaveBeenCalledWith("update");
+}
+
 async function opportunityReadCandidateProbe(): Promise<void> {
   const { findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage } = await import("@/server/repositories/opportunity-repository");
   const tenant = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -3120,6 +3136,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,
   "opportunity.vetting-append": opportunityVettingAppendProbe,
+  "opportunity.vetting-read-current": opportunityVettingReadCurrentProbe,
   "opportunity.read-candidate": opportunityReadCandidateProbe,
   "opportunity.authorized-read": opportunityAuthorizedReadProbe,
   "opportunity.student-read": opportunityStudentReadProbe,

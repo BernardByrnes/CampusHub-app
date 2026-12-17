@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, sql } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
-import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction, findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage, appendOpportunityVettingInTransaction } from "@/server/repositories/opportunity-repository";
+import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction, findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage, appendOpportunityVettingInTransaction, readCurrentOpportunityVettingInTransaction } from "@/server/repositories/opportunity-repository";
 
 const url = process.env.DATABASE_URL;
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !url ||
@@ -133,20 +133,43 @@ describe("Opportunity PostgreSQL foundation", () => {
         expect(await appendOpportunityVettingInTransaction(tx, scope, { ...facts, checkedUrl: "https://example.org/wrong" })).toBeNull();
         expect(await appendOpportunityVettingInTransaction(tx, scope, { ...facts, prohibitedDomain: "false" })).toBeNull();
         expect(await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a))).toHaveLength(0);
+        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
+        expect(await readCurrentOpportunityVettingInTransaction(tx, { ...scope, tenantId: b })).toBeNull();
         const first = await appendOpportunityVettingInTransaction(tx, scope, facts);
         expect(first).toMatchObject({ ...facts, actorMembershipId: actor, checkedAt: expect.any(Date) });
         const second = await appendOpportunityVettingInTransaction(tx, scope, { ...facts, paymentRequirement: "unknown" });
         expect(second).toMatchObject({ paymentRequirement: "unknown", checkedVersion: 1, actorMembershipId: actor });
         expect(second!.id).not.toBe(first!.id);
+        // Synthetic precision and corruption cases; the real repository is append-only.
+        const baseTime = new Date(Date.now() - 1000).toISOString();
+        const stamp = (microseconds: number) => sql`${baseTime}::timestamptz + ${microseconds} * interval '1 microsecond'`;
+        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(1) }).where(eq(schema.opportunityVettingRecords.id, first!.id));
+        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(2) }).where(eq(schema.opportunityVettingRecords.id, second!.id));
+        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toMatchObject({
+          id: second!.id, actorMembershipId: actor, exactCheckedAt: baseTime.slice(0, -1) + "002Z",
+          facts: { ...facts, paymentRequirement: "unknown" },
+        });
+        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(1) }).where(eq(schema.opportunityVettingRecords.id, second!.id));
+        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
+        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(2), checkedUrl: "https://example.org/wrong" }).where(eq(schema.opportunityVettingRecords.id, second!.id));
+        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
+        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: sql`clock_timestamp() + interval '1 hour'`, checkedUrl: facts.checkedUrl }).where(eq(schema.opportunityVettingRecords.id, second!.id));
+        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
+        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: second!.checkedAt }).where(eq(schema.opportunityVettingRecords.id, second!.id));
+        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: first!.checkedAt }).where(eq(schema.opportunityVettingRecords.id, first!.id));
         const edited = await editOpportunityDraftInTransaction(tx, a, original!.id, 1, { ...draft, applicationUrl: "https://example.org/updated" });
         expect(edited?.version).toBe(2);
         expect(await appendOpportunityVettingInTransaction(tx, scope, facts)).toBeNull();
         const nextScope = { ...scope, expectedVersion: 2 };
+        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
+        expect(await readCurrentOpportunityVettingInTransaction(tx, nextScope)).toBeNull();
         expect(await appendOpportunityVettingInTransaction(tx, nextScope, { ...facts, checkedVersion: 2 })).toBeNull();
         const nextFacts = { ...facts, checkedVersion: 2, checkedUrl: edited!.applicationUrl };
         expect(await appendOpportunityVettingInTransaction(tx, nextScope, nextFacts)).toMatchObject({ checkedVersion: 2, checkedUrl: edited!.applicationUrl });
+        expect(await readCurrentOpportunityVettingInTransaction(tx, nextScope)).toMatchObject({ facts: nextFacts, actorMembershipId: actor });
         await tx.update(schema.opportunities).set({ lifecycle: "suspended" }).where(eq(schema.opportunities.id, original!.id));
         expect(await appendOpportunityVettingInTransaction(tx, nextScope, nextFacts)).toBeNull();
+        expect(await readCurrentOpportunityVettingInTransaction(tx, nextScope)).toBeNull();
         const history = await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a));
         expect(history).toHaveLength(3);
         expect(history).toEqual(expect.arrayContaining([first, second, expect.objectContaining({ checkedVersion: 2 })]));
