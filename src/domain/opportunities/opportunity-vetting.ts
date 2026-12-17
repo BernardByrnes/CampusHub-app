@@ -100,3 +100,64 @@ export function evaluateOpportunityVetting(
   if (facts.redirect) flags.push("REDIRECT");
   return flags.length ? { status: "REVIEW_REQUIRED", reasons: flags } : { status: "CHECKS_PASSED" };
 }
+
+
+/** A separate, server-owned publish attempt and its recheck observation.
+ * These identifiers and timestamps bind evidence to the current attempt;
+ * they do not attest that the evidence provider actually performed a check. */
+type PublishCheckAttempt = Readonly<{
+  id: string;
+  startedAt: Date;
+  databaseTime: Date;
+}>;
+type PublishRecheck = Readonly<{
+  attemptId: string;
+  checkedAt: Date;
+  facts: unknown;
+}>;
+
+function time(value: unknown): number | null {
+  return value instanceof Date && Number.isFinite(value.getTime()) ? value.getTime() : null;
+}
+
+/** CH-OPP-002: both recorded and separately rechecked facts must support
+ * publication. No historical hard block or soft flag is erased by a recheck.
+ * The future authorized caller must obtain evidence from trusted sources
+ * within this attempt and establish freshness at its final mutation boundary.
+ * No maximum age, network fetching, policy list or override is invented here.
+ * CHECKS_PASSED is a domain result only; never use it as mutation authority. */
+export function evaluateOpportunityPublishChecks(
+  draft: OpportunityDraftInput,
+  scope: Readonly<{ tenantId: string; opportunityId: string; version: number }>,
+  recorded: unknown,
+  recheck: PublishRecheck | null,
+  attempt: PublishCheckAttempt,
+): OpportunityVettingDecision {
+  const url = parseOpportunityApplicationUrl(draft.applicationUrl);
+  const start = time(attempt.startedAt);
+  const end = time(attempt.databaseTime);
+  const checked = time(recheck?.checkedAt);
+  const bind = (value: unknown) => {
+    const facts = parseOpportunityVettingFacts(value);
+    return facts && facts.tenantId === scope.tenantId && facts.opportunityId === scope.opportunityId &&
+      facts.checkedVersion === scope.version && facts.checkedUrl === url ? facts : null;
+  };
+  const historical = bind(recorded);
+  const fresh = isUuid(attempt.id) && recheck?.attemptId === attempt.id &&
+    start !== null && end !== null && checked !== null &&
+    start <= checked && checked <= end ? bind(recheck.facts) : null;
+  const decisions = [
+    evaluateOpportunityVetting(draft, scope, historical, attempt.databaseTime),
+    evaluateOpportunityVetting(draft, scope, fresh, attempt.databaseTime),
+  ];
+  const reasons = (status: "BLOCKED" | "INCOMPLETE" | "REVIEW_REQUIRED") =>
+    [...new Set(decisions.flatMap(decision => decision.status === status ? decision.reasons : []))];
+  const blocked = reasons("BLOCKED");
+  if (blocked.length) return { status: "BLOCKED", reasons: blocked };
+  const incomplete = reasons("INCOMPLETE");
+  if (!historical) incomplete.push("RECORDED_VETTING_REQUIRED");
+  if (!fresh) incomplete.push("CURRENT_PUBLISH_RECHECK_REQUIRED");
+  if (incomplete.length) return { status: "INCOMPLETE", reasons: [...new Set(incomplete)] };
+  const flags = reasons("REVIEW_REQUIRED");
+  return flags.length ? { status: "REVIEW_REQUIRED", reasons: flags } : { status: "CHECKS_PASSED" };
+}

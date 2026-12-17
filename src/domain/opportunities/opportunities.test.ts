@@ -3,7 +3,7 @@ import {
   OPPORTUNITY_TYPES, parseOpportunityDraftInput, parseOpportunityApplicationUrl,
   isOpportunityDeadlineOpen, opportunityDeadlineTreatment,
 } from "./opportunities";
-import { evaluateOpportunityVetting, parseOpportunityVettingFacts, type OpportunityVettingFacts } from "./opportunity-vetting";
+import { evaluateOpportunityVetting, evaluateOpportunityPublishChecks, parseOpportunityVettingFacts, type OpportunityVettingFacts } from "./opportunity-vetting";
 
 const scope = { tenantId: "00000000-0000-4000-8000-000000000001", opportunityId: "00000000-0000-4000-8000-000000000002", version: 1 };
 const now = new Date("2027-01-01T12:00:00Z");
@@ -149,5 +149,68 @@ describe("recorded vetting observation shape", () => {
     { actorMembershipId: scope.tenantId }, { checkedAt: now }, { override: true },
   ])("rejects malformed or extra fields %j", fields => {
     expect(parseOpportunityVettingFacts({ ...facts, ...fields })).toBeNull();
+  });
+});
+
+
+describe("Opportunity publish-time recheck contract", () => {
+  const attempt = {
+    id: "00000000-0000-4000-8000-000000000003",
+    startedAt: new Date(now.getTime() - 1000),
+    databaseTime: now,
+  };
+  const fresh = { attemptId: attempt.id, checkedAt: new Date(now.getTime() - 500), facts };
+  it("requires separately bound recorded and publish-attempt observations", () => {
+    expect(evaluateOpportunityPublishChecks(draft(), scope, facts, fresh, attempt)).toEqual({ status: "CHECKS_PASSED" });
+    expect(evaluateOpportunityPublishChecks(draft(), scope, facts, null, attempt)).toMatchObject({ status: "INCOMPLETE", reasons: expect.arrayContaining(["CURRENT_PUBLISH_RECHECK_REQUIRED"]) });
+    expect(evaluateOpportunityPublishChecks(draft(), scope, null, fresh, attempt)).toMatchObject({ status: "INCOMPLETE", reasons: expect.arrayContaining(["RECORDED_VETTING_REQUIRED"]) });
+  });
+  it.each([
+    { attemptId: scope.tenantId },
+    { checkedAt: new Date(attempt.startedAt.getTime() - 1) },
+    { checkedAt: new Date(now.getTime() + 1) },
+    { checkedAt: new Date(NaN) },
+    { facts: { ...facts, checkedVersion: 2 } },
+    { facts: { ...facts, tenantId: scope.opportunityId } },
+    { facts: { ...facts, opportunityId: scope.tenantId } },
+    { facts: { ...facts, checkedUrl: "https://example.org/changed" } },
+    { facts: { ...facts, override: true } },
+  ])("rejects stale or mismatched rechecks %j", override => {
+    expect(evaluateOpportunityPublishChecks(draft(), scope, facts, { ...fresh, ...override }, attempt)).toMatchObject({ status: "INCOMPLETE", reasons: expect.arrayContaining(["CURRENT_PUBLISH_RECHECK_REQUIRED"]) });
+  });
+  it.each([
+    { id: "invalid" },
+    { startedAt: new Date(now.getTime() + 1) },
+    { startedAt: new Date(NaN) },
+  ])("rejects invalid attempts %j", fields => {
+    expect(evaluateOpportunityPublishChecks(draft(), scope, facts, fresh, { ...attempt, ...fields }).status).toBe("INCOMPLETE");
+  });
+  it.each([
+    [{ paymentRequirement: "required" }, "PAYMENT_REQUIRED"],
+    [{ prohibitedDomain: true }, "PROHIBITED_DOMAIN"],
+    [{ prohibitedCategory: true }, "PROHIBITED_CATEGORY"],
+    [{ prohibitedBehaviour: true }, "PROHIBITED_BEHAVIOUR"],
+  ] as const)("blocks %j in either observation regardless of other incomplete checks", (override, reason) => {
+    expect(evaluateOpportunityPublishChecks(draft(), scope, { ...facts, ...override }, fresh, attempt)).toEqual({ status: "BLOCKED", reasons: [reason] });
+    expect(evaluateOpportunityPublishChecks(draft(), scope, null, { ...fresh, facts: { ...facts, ...override } }, attempt)).toEqual({ status: "BLOCKED", reasons: [reason] });
+  });
+  it("unions historical and fresh soft flags without granting overrides", () => {
+    expect(evaluateOpportunityPublishChecks(draft(), scope, { ...facts, domainMismatch: true }, { ...fresh, facts: { ...facts, redirect: true } }, attempt)).toEqual({ status: "REVIEW_REQUIRED", reasons: ["DOMAIN_MISMATCH", "REDIRECT"] });
+  });
+  it.each([
+    { paymentRequirement: "unknown" }, { prohibitedDomain: null },
+    { providerIdentity: "unknown" }, { contactDetails: "unknown" },
+  ])("never promotes incomplete observations %j", override => {
+    expect(evaluateOpportunityPublishChecks(draft(), scope, { ...facts, ...override }, fresh, attempt).status).toBe("INCOMPLETE");
+    expect(evaluateOpportunityPublishChecks(draft(), scope, facts, { ...fresh, facts: { ...facts, ...override } }, attempt).status).toBe("INCOMPLETE");
+  });
+  it.each(["scholarship", "fellowship"])("requires awarding body in both checks for %s", type => {
+    const confirmed = { ...facts, awardingBody: "confirmed" };
+    expect(evaluateOpportunityPublishChecks(draft({ type }), scope, confirmed, fresh, attempt).status).toBe("INCOMPLETE");
+    expect(evaluateOpportunityPublishChecks(draft({ type }), scope, confirmed, { ...fresh, facts: confirmed }, attempt).status).toBe("CHECKS_PASSED");
+  });
+  it("blocks expired deadline or invalid final database clock", () => {
+    expect(evaluateOpportunityPublishChecks(draft({ deadline: now }), scope, facts, fresh, attempt)).toMatchObject({ status: "BLOCKED", reasons: ["DEADLINE_NOT_OPEN"] });
+    expect(evaluateOpportunityPublishChecks(draft(), scope, facts, fresh, { ...attempt, databaseTime: new Date(NaN) }).status).toBe("BLOCKED");
   });
 });
