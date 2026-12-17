@@ -618,12 +618,62 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, undefined, priority!.id)).toEqual({ status: "LIST", drafts: [], nextAfterId: null });
       expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug, undefined, randomUUID())).toEqual({ status: "LIST", drafts: [], nextAfterId: null });
       expect(await readOrdinaryPublicationDrafts(headersFor(old), testTenantSlug, undefined, first.nextAfterId!)).toEqual({ status: "DENIED" });
+      // Actual signed MFA session to Opportunity draft composition.
+      const { readPublisherOpportunityDrafts, savePublisherOpportunityDraft } = await import("@/server/opportunities/publisher-opportunity-drafts");
+      const opportunity = {
+        type: "internship", title: "Synthetic Opportunity", description: "Description",
+        providerName: "Provider", eligibility: "Students", applicationMethod: "Online",
+        applicationUrl: "https://example.org/apply", deadline: new Date(now.getTime()+86400000),
+        visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [],
+      };
+      const createOpportunity = { kind: "create" } as const;
+      expect(await readPublisherOpportunityDrafts(validHeaders, testTenantSlug)).toEqual({ status: "DENIED" });
+      expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, createOpportunity, opportunity)).toEqual(draftDenied);
+      await db.insert(schema.tenantModuleStates).values({ tenantId, module: "opportunity", enabled: true });
+      await db.insert(schema.roleGrants).values({
+        tenantId, membershipId, guildTermId: termId, role: "publisher", moduleScope: "opportunity",
+        capability: "opportunity.manage", expiresAt: new Date(now.getTime()+1800000),
+      });
+      expect(await readPublisherOpportunityDrafts(headersFor(old), testTenantSlug)).toEqual({ status: "DENIED" });
+      expect(await readPublisherOpportunityDrafts(validHeaders, "missing-tenant-"+randomUUID())).toEqual({ status: "DENIED" });
+      expect(await savePublisherOpportunityDraft(headersFor(old), testTenantSlug, createOpportunity, opportunity)).toEqual(draftDenied);
+      expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, createOpportunity, {...opportunity, tenantId})).toMatchObject({ outcome: "DENIED" });
+      const saved = await savePublisherOpportunityDraft(validHeaders, testTenantSlug, createOpportunity, opportunity);
+      expect(saved).toMatchObject({ outcome: "SAVED", version: 1 });
+      if (saved.outcome !== "SAVED") throw new Error("Expected signed Opportunity creation");
+      const id = saved.id;
+      expect(await readPublisherOpportunityDrafts(validHeaders, testTenantSlug, id)).toMatchObject({ status: "FOUND", id, version: 1, draft: opportunity });
+      const edit = { kind: "edit", opportunityId: id, expectedVersion: 1 } as const;
+      expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, edit, {...opportunity, title:"Updated Opportunity"})).toEqual({ outcome: "SAVED", id, version: 2 });
+      expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, edit, opportunity)).toEqual({ outcome: "DENIED", code: "NOT_READY" });
+      const { audienceGroups: _groups, ...fields } = opportunity;
+      void _groups;
+      const [restricted] = await db.insert(schema.opportunities).values({...fields, type:"internship", visibility:"MEMBERS", audienceMode:"targeted", tenantId, title:"Targeted fixture"}).returning();
+      expect(await readPublisherOpportunityDrafts(validHeaders, testTenantSlug, restricted!.id)).toEqual({ status: "NOT_FOUND" });
+      expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, {...edit, opportunityId: restricted!.id}, opportunity)).toEqual({ outcome: "DENIED", code: "NOT_READY" });
+      const oppList = await readPublisherOpportunityDrafts(validHeaders, testTenantSlug);
+      expect(oppList).toMatchObject({ status:"LIST", drafts:[{id,version:2,title:"Updated Opportunity"}],nextAfterId:null });
+      if (oppList.status === "LIST") expect(oppList.drafts[0]).not.toHaveProperty("applicationUrl");
+      await db.insert(schema.opportunities).values(Array.from({length:51},(_,i)=>({...fields, type:"internship" as const, visibility:"MEMBERS" as const, audienceMode:"entire_tenant" as const, tenantId, title:"Opportunity page "+i, updatedAt:now})));
+      const oppFirst = await readPublisherOpportunityDrafts(validHeaders,testTenantSlug);
+      if (oppFirst.status !== "LIST") throw new Error("Expected Opportunity first page");
+      expect(oppFirst.drafts).toHaveLength(50);
+      const oppSecond = await readPublisherOpportunityDrafts(validHeaders,testTenantSlug,undefined,oppFirst.nextAfterId!);
+      if (oppSecond.status !== "LIST") throw new Error("Expected Opportunity second page");
+      expect(oppSecond.drafts).toHaveLength(2);
+      expect(oppSecond.nextAfterId).toBeNull();
+      expect(new Set([...oppFirst.drafts,...oppSecond.drafts].map(row=>row.id)).size).toBe(52);
+      expect(await readPublisherOpportunityDrafts(validHeaders,testTenantSlug,undefined,restricted!.id)).toEqual({status:"LIST",drafts:[],nextAfterId:null});
       await db.update(schema.tenantModuleStates).set({ enabled: false }).where(eq(schema.tenantModuleStates.tenantId, tenantId));
+      expect(await readPublisherOpportunityDrafts(validHeaders,testTenantSlug,id)).toEqual({status:"DENIED"});
+      expect(await savePublisherOpportunityDraft(validHeaders,testTenantSlug,{...edit,expectedVersion:2},opportunity)).toEqual(draftDenied);
       // Even an invalid or stale submitted version must not inspect the draft
       // or disclose its existence after module authority is lost.
       expect(await saveOrdinaryPublicationDraft(validHeaders, testTenantSlug, editTarget, form("Disabled module", 1))).toEqual(draftDenied);
       expect(await readOrdinaryPublicationDrafts(validHeaders, testTenantSlug)).toEqual({ status: "DENIED" });
     } finally {
+      await db.delete(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.tenantId, tenantId));
+      await db.delete(schema.opportunities).where(eq(schema.opportunities.tenantId, tenantId));
       await db.delete(schema.publications).where(eq(schema.publications.tenantId, tenantId));
       await db.delete(schema.roleGrants).where(eq(schema.roleGrants.guildTermId, termId));
       await db.delete(schema.guildTerms).where(eq(schema.guildTerms.id, termId));

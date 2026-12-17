@@ -2495,6 +2495,14 @@ async function eventsStudentRoutesProbe(): Promise<void> {
     ),
   ).toBe(true);
 }
+async function opportunityPublisherDraftsProbe(): Promise<void> {
+  const { readPublisherOpportunityDrafts, savePublisherOpportunityDraft } = await import("@/server/opportunities/publisher-opportunity-drafts");
+  const headers = new Headers();
+  expect(await readPublisherOpportunityDrafts(headers, "invalid tenant")).toEqual({ status: "DENIED" });
+  expect(await readPublisherOpportunityDrafts(headers, "tenant-a", "invalid")).toEqual({ status: "DENIED" });
+  expect(await savePublisherOpportunityDraft(headers, "invalid tenant", { kind: "create" }, {})).toMatchObject({ outcome: "DENIED" });
+}
+
 async function opportunityAuthorizedDraftProbe(): Promise<void> {
   const { PostgresAuthorizedOpportunityDraftExecutor } = await import("@/server/authorization/postgres-authorized-opportunity-draft");
   const transaction = vi.fn();
@@ -3154,6 +3162,7 @@ export const tenantIsolationProbeRegistry: Readonly<
       ["tenant_id", "id"],
     );
   },
+  "opportunity.publisher-drafts": opportunityPublisherDraftsProbe,
   "opportunity.authorized-draft": opportunityAuthorizedDraftProbe,
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,
