@@ -6,7 +6,8 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import { parseOpportunityDraftInput } from "@/domain/opportunities/opportunities";
 import { isPublicationAudienceDefinition, parsePublicationAudienceProvenancePolicy, type PublicationAudienceDefinition, type PublicationAudienceGroup } from "@/domain/authorization/publication-audience";
 import type { CampusHubDatabase } from "@/server/db/client";
-import { opportunities, opportunityAudienceCriteria, campuses, academicDivisions, programmes, residences, tenantAcademicYearConfig } from "@/server/db/schema";
+import { opportunities, opportunityAudienceCriteria, opportunityVettingRecords, memberships, campuses, academicDivisions, programmes, residences, tenantAcademicYearConfig } from "@/server/db/schema";
+import { parseOpportunityVettingFacts } from "@/domain/opportunities/opportunity-vetting";
 
 type Transaction = Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
 type CriteriaInsert = typeof opportunityAudienceCriteria.$inferInsert;
@@ -111,6 +112,45 @@ export async function editOpportunityDraftInTransaction(
     const inserted = await transaction.insert(opportunityAudienceCriteria).values(criteria)
       .returning({ id: opportunityAudienceCriteria.id });
     if (inserted.length !== criteria.length) throw new Error("Incomplete Opportunity audience replacement");
+  }
+  return row;
+}
+
+/** Internal append-only historical checklist persistence. The caller must
+ * establish current mutation authority, supply trusted observations (including
+ * Platform policy facts), and write the required actor audit in the SAME
+ * transaction. This helper is not an authorized vetting completion endpoint,
+ * publish permission, override, or fresh Platform policy check. */
+export async function appendOpportunityVettingInTransaction(
+  transaction: Transaction,
+  scope: Readonly<{ tenantId: string; opportunityId: string; actorMembershipId: string; expectedVersion: number }>,
+  observations: unknown,
+): Promise<typeof opportunityVettingRecords.$inferSelect | null> {
+  const { tenantId, opportunityId, actorMembershipId, expectedVersion } = scope;
+  const facts = parseOpportunityVettingFacts(observations);
+  if (!isUuid(tenantId) || !isUuid(opportunityId) || !isUuid(actorMembershipId) ||
+      !facts || facts.tenantId !== tenantId || facts.opportunityId !== opportunityId ||
+      facts.checkedVersion !== expectedVersion) return null;
+
+  const actors = await transaction.select({ id: memberships.id }).from(memberships)
+    .where(and(eq(memberships.tenantId, tenantId), eq(memberships.id, actorMembershipId),
+      eq(memberships.lifecycle, "verified"))).for("share");
+  if (actors.length !== 1 || actors[0]?.id !== actorMembershipId) return null;
+  const locked = await transaction.select({ id: opportunities.id }).from(opportunities)
+    .where(and(eq(opportunities.tenantId, tenantId), eq(opportunities.id, opportunityId),
+      eq(opportunities.version, expectedVersion), eq(opportunities.lifecycle, "draft"),
+      eq(opportunities.applicationUrl, facts.checkedUrl))).for("update");
+  if (locked.length !== 1 || locked[0]?.id !== opportunityId) return null;
+
+  const id = randomUUID();
+  const rows = await transaction.insert(opportunityVettingRecords).values({
+    ...facts, id, actorMembershipId, checkedAt: sql`clock_timestamp()`,
+  }).returning();
+  const row = rows[0];
+  if (rows.length !== 1 || !row || row.id !== id || row.actorMembershipId !== actorMembershipId ||
+      !(row.checkedAt instanceof Date) || !Number.isFinite(row.checkedAt.getTime()) ||
+      Object.entries(facts).some(([key, value]) => row[key as keyof typeof facts] !== value)) {
+    throw new Error("Unexpected Opportunity vetting insert result");
   }
   return row;
 }

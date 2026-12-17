@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, sql } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
-import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction, findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage } from "@/server/repositories/opportunity-repository";
+import { createOpportunityDraftInTransaction, editOpportunityDraftInTransaction, findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage, appendOpportunityVettingInTransaction } from "@/server/repositories/opportunity-repository";
 
 const url = process.env.DATABASE_URL;
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !url ||
@@ -100,6 +100,59 @@ describe("Opportunity PostgreSQL foundation", () => {
       })).rejects.toBe(rollback);
       expect(await database.select().from(schema.opportunities).where(eq(schema.opportunities.tenantId, a))).toHaveLength(0);
       expect(await database.select().from(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.tenantId, a))).toHaveLength(0);
+      expect(await database.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a))).toHaveLength(0);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("appends only exact draft-bound observations and retains blocked and historical checks", async () => {
+    const pool = new Pool({ connectionString: url });
+    const database = drizzle({ client: pool, schema });
+    const a = randomUUID(), b = randomUUID(), actor = randomUUID(), foreignActor = randomUUID(), suspendedActor = randomUUID();
+    const rollback = new Error("intentional fixture rollback");
+    const draft = { type: "internship", title: "Synthetic placement", description: "Description", providerName: "Provider", eligibility: "Students", deadline: new Date(Date.now() + 86400000), applicationMethod: "Online", applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+    try {
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      await expect(database.transaction(async tx => {
+        await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
+        await tx.insert(schema.memberships).values([
+          { id: actor, tenantId: a, identitySubjectId: "opp-" + actor, assuranceLevel: "L2", lifecycle: "verified" },
+          { id: foreignActor, tenantId: b, identitySubjectId: "opp-" + foreignActor, assuranceLevel: "L2", lifecycle: "verified" },
+          { id: suspendedActor, tenantId: a, identitySubjectId: "opp-" + suspendedActor, assuranceLevel: "L2", lifecycle: "suspended" },
+        ]);
+        const original = await createOpportunityDraftInTransaction(tx, a, draft);
+        const foreign = await createOpportunityDraftInTransaction(tx, b, draft);
+        const scope = { tenantId: a, opportunityId: original!.id, actorMembershipId: actor, expectedVersion: 1 };
+        const facts = { tenantId: a, opportunityId: original!.id, checkedVersion: 1, checkedUrl: original!.applicationUrl,
+          providerIdentity: "weak", paymentRequirement: "required", contactDetails: "unverifiable", awardingBody: "unknown",
+          domainMismatch: true, redirect: false, prohibitedDomain: null, prohibitedCategory: false, prohibitedBehaviour: false };
+        expect(await appendOpportunityVettingInTransaction(tx, { ...scope, actorMembershipId: foreignActor }, facts)).toBeNull();
+        expect(await appendOpportunityVettingInTransaction(tx, { ...scope, actorMembershipId: suspendedActor }, facts)).toBeNull();
+        expect(await appendOpportunityVettingInTransaction(tx, { ...scope, opportunityId: foreign!.id }, { ...facts, opportunityId: foreign!.id })).toBeNull();
+        expect(await appendOpportunityVettingInTransaction(tx, scope, { ...facts, checkedUrl: "https://example.org/wrong" })).toBeNull();
+        expect(await appendOpportunityVettingInTransaction(tx, scope, { ...facts, prohibitedDomain: "false" })).toBeNull();
+        expect(await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a))).toHaveLength(0);
+        const first = await appendOpportunityVettingInTransaction(tx, scope, facts);
+        expect(first).toMatchObject({ ...facts, actorMembershipId: actor, checkedAt: expect.any(Date) });
+        const second = await appendOpportunityVettingInTransaction(tx, scope, { ...facts, paymentRequirement: "unknown" });
+        expect(second).toMatchObject({ paymentRequirement: "unknown", checkedVersion: 1, actorMembershipId: actor });
+        expect(second!.id).not.toBe(first!.id);
+        const edited = await editOpportunityDraftInTransaction(tx, a, original!.id, 1, { ...draft, applicationUrl: "https://example.org/updated" });
+        expect(edited?.version).toBe(2);
+        expect(await appendOpportunityVettingInTransaction(tx, scope, facts)).toBeNull();
+        const nextScope = { ...scope, expectedVersion: 2 };
+        expect(await appendOpportunityVettingInTransaction(tx, nextScope, { ...facts, checkedVersion: 2 })).toBeNull();
+        const nextFacts = { ...facts, checkedVersion: 2, checkedUrl: edited!.applicationUrl };
+        expect(await appendOpportunityVettingInTransaction(tx, nextScope, nextFacts)).toMatchObject({ checkedVersion: 2, checkedUrl: edited!.applicationUrl });
+        await tx.update(schema.opportunities).set({ lifecycle: "suspended" }).where(eq(schema.opportunities.id, original!.id));
+        expect(await appendOpportunityVettingInTransaction(tx, nextScope, nextFacts)).toBeNull();
+        const history = await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a));
+        expect(history).toHaveLength(3);
+        expect(history).toEqual(expect.arrayContaining([first, second, expect.objectContaining({ checkedVersion: 2 })]));
+        expect(await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, b))).toHaveLength(0);
+        throw rollback;
+      })).rejects.toBe(rollback);
       expect(await database.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.tenantId, a))).toHaveLength(0);
     } finally {
       await pool.end();

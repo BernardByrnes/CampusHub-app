@@ -3304,6 +3304,16 @@ export const tenantSurfaceRegistry = [
     operation: "createOpportunityDraftInTransaction",
   },
   {
+    id: "opportunity.repository.vetting-append",
+    category: "repository",
+    implementationPath: "src/server/repositories/opportunity-repository.ts",
+    surface: "appendOpportunityVettingInTransaction",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Internal transaction-only append; exact Tenant, verified actor Membership, locked draft version and checked URL. No authority or current policy decision is implied.",
+    requiredNegativeTestIds: ["opportunity.vetting-append"],
+    operation: "appendOpportunityVettingInTransaction",
+  },
+  {
     id: "opportunity.repository.atomic-edit",
     category: "repository",
     implementationPath: "src/server/repositories/opportunity-repository.ts",

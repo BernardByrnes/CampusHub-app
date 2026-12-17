@@ -2530,6 +2530,27 @@ async function opportunityDraftEditProbe(): Promise<void> {
   expect(remove).not.toHaveBeenCalled();
 }
 
+async function opportunityVettingAppendProbe(): Promise<void> {
+  const { appendOpportunityVettingInTransaction } = await import("@/server/repositories/opportunity-repository");
+  const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const opportunityId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const actorMembershipId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const scope = { tenantId, opportunityId, actorMembershipId, expectedVersion: 1 };
+  const facts = { tenantId, opportunityId, checkedVersion: 1, checkedUrl: "https://example.org/",
+    providerIdentity: "confirmed", paymentRequirement: "none", contactDetails: "confirmed",
+    awardingBody: "unknown", domainMismatch: false, redirect: false,
+    prohibitedDomain: null, prohibitedCategory: null, prohibitedBehaviour: null };
+  const select = vi.fn();
+  const insert = vi.fn();
+  const transaction = { select, insert } as never;
+  expect(await appendOpportunityVettingInTransaction(transaction, scope, { ...facts, tenantId: opportunityId })).toBeNull();
+  expect(await appendOpportunityVettingInTransaction(transaction, scope, { ...facts, opportunityId: tenantId })).toBeNull();
+  expect(await appendOpportunityVettingInTransaction(transaction, scope, { ...facts, checkedVersion: 2 })).toBeNull();
+  expect(await appendOpportunityVettingInTransaction(transaction, scope, { ...facts, actorMembershipId })).toBeNull();
+  expect(select).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+}
+
 async function opportunityReadCandidateProbe(): Promise<void> {
   const { findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage } = await import("@/server/repositories/opportunity-repository");
   const tenant = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -3098,6 +3119,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   },
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,
+  "opportunity.vetting-append": opportunityVettingAppendProbe,
   "opportunity.read-candidate": opportunityReadCandidateProbe,
   "opportunity.authorized-read": opportunityAuthorizedReadProbe,
   "opportunity.student-read": opportunityStudentReadProbe,

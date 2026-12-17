@@ -24,6 +24,32 @@ export type OpportunityVettingFacts = Readonly<{
   prohibitedBehaviour: boolean | null;
 }>;
 
+const factKeys = [
+  "tenantId", "opportunityId", "checkedVersion", "checkedUrl",
+  "providerIdentity", "paymentRequirement", "contactDetails", "awardingBody",
+  "domainMismatch", "redirect", "prohibitedDomain", "prohibitedCategory", "prohibitedBehaviour",
+] as const;
+
+/** Validate the shape of historical observations, not their truth or authority. */
+export function parseOpportunityVettingFacts(value: unknown): OpportunityVettingFacts | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const facts = value as Record<string, unknown>;
+  if (Object.keys(facts).length !== factKeys.length ||
+      factKeys.some(key => !Object.prototype.hasOwnProperty.call(facts, key))) return null;
+  if (!isUuid(facts.tenantId) || !isUuid(facts.opportunityId) ||
+      typeof facts.checkedVersion !== "number" || !Number.isInteger(facts.checkedVersion) ||
+      facts.checkedVersion < 1 || facts.checkedVersion > 2147483647 ||
+      typeof facts.checkedUrl !== "string" || parseOpportunityApplicationUrl(facts.checkedUrl) !== facts.checkedUrl ||
+      !["confirmed", "weak", "unknown"].includes(facts.providerIdentity as string) ||
+      !["none", "required", "unknown"].includes(facts.paymentRequirement as string) ||
+      !["confirmed", "unverifiable", "unknown"].includes(facts.contactDetails as string) ||
+      !["confirmed", "unconfirmed", "unknown"].includes(facts.awardingBody as string) ||
+      typeof facts.domainMismatch !== "boolean" || typeof facts.redirect !== "boolean" ||
+      [facts.prohibitedDomain, facts.prohibitedCategory, facts.prohibitedBehaviour]
+        .some(flag => flag !== null && typeof flag !== "boolean")) return null;
+  return { ...facts } as OpportunityVettingFacts;
+}
+
 export type OpportunityVettingDecision =
   | Readonly<{ status: "BLOCKED"; reasons: readonly string[] }>
   | Readonly<{ status: "INCOMPLETE"; reasons: readonly string[] }>

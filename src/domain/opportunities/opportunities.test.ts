@@ -3,7 +3,7 @@ import {
   OPPORTUNITY_TYPES, parseOpportunityDraftInput, parseOpportunityApplicationUrl,
   isOpportunityDeadlineOpen, opportunityDeadlineTreatment,
 } from "./opportunities";
-import { evaluateOpportunityVetting, type OpportunityVettingFacts } from "./opportunity-vetting";
+import { evaluateOpportunityVetting, parseOpportunityVettingFacts, type OpportunityVettingFacts } from "./opportunity-vetting";
 
 const scope = { tenantId: "00000000-0000-4000-8000-000000000001", opportunityId: "00000000-0000-4000-8000-000000000002", version: 1 };
 const now = new Date("2027-01-01T12:00:00Z");
@@ -123,5 +123,31 @@ describe("Opportunity vetting — non-overridable blocks and review", () => {
   it("rechecks URL and deadline at publish time", () => {
     expect(evaluateOpportunityVetting(draft(), scope, facts, deadline)).toMatchObject({ status: "BLOCKED", reasons: ["DEADLINE_NOT_OPEN"] });
     expect(evaluateOpportunityVetting({ ...draft(), applicationUrl: "http://example.org" }, scope, facts, now)).toMatchObject({ status: "BLOCKED", reasons: ["INVALID_APPLICATION_URL"] });
+  });
+});
+
+
+describe("recorded vetting observation shape", () => {
+  it("accepts and copies valid observations, preserving unknown and blocked facts", () => {
+    const input = { ...facts, paymentRequirement: "required", prohibitedDomain: null, providerIdentity: "weak" };
+    expect(parseOpportunityVettingFacts(input)).toEqual(input);
+    expect(parseOpportunityVettingFacts(input)).not.toBe(input);
+  });
+  it.each(Object.keys(facts))("rejects omitted observation %s", key => {
+    const input: Record<string, unknown> = { ...facts };
+    delete input[key];
+    expect(parseOpportunityVettingFacts(input)).toBeNull();
+  });
+  it.each([
+    { tenantId: "invalid" }, { opportunityId: "invalid" }, { checkedVersion: 0 },
+    { checkedVersion: 2147483648 }, { checkedVersion: 1.5 }, { checkedVersion: "1" },
+    { checkedUrl: "http://example.org" }, { checkedUrl: "https://EXAMPLE.org/apply" },
+    { providerIdentity: "approved" }, { paymentRequirement: true },
+    { contactDetails: "verified" }, { awardingBody: null },
+    { domainMismatch: "false" }, { redirect: null }, { prohibitedDomain: "false" },
+    { prohibitedCategory: 0 }, { prohibitedBehaviour: undefined },
+    { actorMembershipId: scope.tenantId }, { checkedAt: now }, { override: true },
+  ])("rejects malformed or extra fields %j", fields => {
+    expect(parseOpportunityVettingFacts({ ...facts, ...fields })).toBeNull();
   });
 });
