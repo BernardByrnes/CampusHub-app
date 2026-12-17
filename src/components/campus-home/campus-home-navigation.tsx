@@ -43,6 +43,12 @@ export function CampusHomeNavigation({
       >
         {campusHomeContent.navigation.events}
       </Link>
+      <Link
+        href={`/opportunities?tenant=${encodeURIComponent(tenantSlug)}`}
+        className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+      >
+        {campusHomeContent.navigation.opportunities}
+      </Link>
     </nav>
   );
 }

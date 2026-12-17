@@ -589,7 +589,8 @@ describe("Campus Home presentation", () => {
     );
     const navHtml = homeHtml.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
     const navLinks = navHtml.match(/<a\b[^>]*>/g) ?? [];
-    expect(navLinks).toHaveLength(4);
+    expect(navLinks).toHaveLength(5);
+    expect(navHtml).toContain('href="/opportunities?tenant=tenant-a"');
     for (const link of navLinks) {
       expect(link).toContain("min-h-11");
       expect(link).toContain("min-w-11");
@@ -905,6 +906,7 @@ describe("Campus Home presentation", () => {
       ["Fixtures", "/sports/fixtures?tenant=trusted-campus"],
       ["Results", "/sports/results?tenant=trusted-campus"],
       ["Events", "/events?tenant=trusted-campus"],
+      ["Opportunities", "/opportunities?tenant=trusted-campus"],
     ]);
     expect(navigation).not.toContain("Campus Home");
     for (const [anchor] of moduleLinks) {

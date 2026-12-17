@@ -612,15 +612,16 @@ describe("Student Campus Home route cursor guards", () => {
     const retryLink = anchors.find(([, , label]) => label === "Try again");
     expect(retryLink?.[1]).toBe("");
     const moduleLinks = anchors.filter(([, , label]) =>
-      ["Fixtures", "Results", "Events"].includes(label ?? ""),
+      ["Fixtures", "Results", "Events", "Opportunities"].includes(label ?? ""),
     );
     expect(moduleLinks.map(([, href, label]) => [label, href])).toEqual([
       ["Fixtures", "/sports/fixtures?tenant=trusted-campus"],
       ["Results", "/sports/results?tenant=trusted-campus"],
       ["Events", "/events?tenant=trusted-campus"],
+      ["Opportunities", "/opportunities?tenant=trusted-campus"],
     ]);
-    expect(moduleLinks).toHaveLength(3);
-    expect(anchors).toHaveLength(4);
+    expect(moduleLinks).toHaveLength(4);
+    expect(anchors).toHaveLength(5);
     for (const [, href] of moduleLinks) {
       expect(href).not.toMatch(/cursor=|error=|PRIVATE_FEED_FAILURE_CANARY/);
     }

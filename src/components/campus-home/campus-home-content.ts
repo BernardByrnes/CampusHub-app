@@ -9,6 +9,7 @@ export type CampusHomeContent = Readonly<{
     fixtures: string;
     results: string;
     events: string;
+    opportunities: string;
   }>;
   campus: Readonly<{
     eyebrow: string;
@@ -81,6 +82,7 @@ export const campusHomeContent = {
     fixtures: "Fixtures",
     results: "Results",
     events: "Events",
+    opportunities: "Opportunities",
   },
   campus: {
     eyebrow: "Your campus",
