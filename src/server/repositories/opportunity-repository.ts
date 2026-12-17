@@ -54,13 +54,24 @@ function criteriaRows(tenantId: string, opportunityId: string, groups: readonly 
 export async function createOpportunityDraftInTransaction(
   transaction: Transaction, tenantId: string, input: unknown,
 ): Promise<OpportunityRow | null> {
+  const write = await prepareOpportunityDraftCreateInTransaction(transaction, tenantId, input);
+  return write ? write() : null;
+}
+
+/** Prepare and lock all audience targets before final authority revalidation.
+ * The returned write is internal, usable only in the same live transaction. */
+export async function prepareOpportunityDraftCreateInTransaction(
+  transaction: Transaction, tenantId: string, input: unknown,
+): Promise<(() => Promise<OpportunityRow>) | null> {
   if (!isUuid(tenantId)) return null;
   const id = randomUUID();
   const draft = parseOpportunityDraftInput(input, { tenantId, opportunityId: id });
   if (!draft) return null;
   const { audienceGroups, ...fields } = draft;
   if (!(await validateTargets(transaction, tenantId, audienceGroups))) return null;
-  const rows = await transaction.insert(opportunities).values({
+  const criteria = criteriaRows(tenantId, id, audienceGroups);
+  return async () => {
+    const rows = await transaction.insert(opportunities).values({
     ...fields, id, tenantId, version: 1, lifecycle: "draft", publishAt: null,
   }).returning();
   const row = rows[0];
@@ -68,13 +79,13 @@ export async function createOpportunityDraftInTransaction(
       row.version !== 1 || row.lifecycle !== "draft" || row.publishAt !== null) {
     throw new Error("Unexpected Opportunity draft insert result");
   }
-  const criteria = criteriaRows(tenantId, id, audienceGroups);
   if (criteria.length) {
     const inserted = await transaction.insert(opportunityAudienceCriteria).values(criteria)
       .returning({ id: opportunityAudienceCriteria.id });
     if (inserted.length !== criteria.length) throw new Error("Incomplete Opportunity audience insert");
   }
-  return row;
+    return row;
+  };
 }
 
 /** Internal draft edit only; the caller must establish and hold trusted authority.
@@ -84,6 +95,15 @@ export async function editOpportunityDraftInTransaction(
   transaction: Transaction, tenantId: string, opportunityId: string,
   expectedVersion: number, input: unknown,
 ): Promise<OpportunityRow | null> {
+  const write = await prepareOpportunityDraftEditInTransaction(transaction, tenantId, opportunityId, expectedVersion, input);
+  return write ? write() : null;
+}
+
+/** Prepare exact draft/version and audience locks; no mutation until callback. */
+export async function prepareOpportunityDraftEditInTransaction(
+  transaction: Transaction, tenantId: string, opportunityId: string,
+  expectedVersion: number, input: unknown,
+): Promise<(() => Promise<OpportunityRow>) | null> {
   if (!isUuid(tenantId) || !isUuid(opportunityId) ||
       !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || expectedVersion >= 2147483647) return null;
   const draft = parseOpportunityDraftInput(input, { tenantId, opportunityId });
@@ -95,7 +115,12 @@ export async function editOpportunityDraftInTransaction(
   if (locked.length !== 1 || locked[0]?.id !== opportunityId) return null;
   const { audienceGroups, ...fields } = draft;
   if (!(await validateTargets(transaction, tenantId, audienceGroups))) return null;
-  const rows = await transaction.update(opportunities).set({
+  await transaction.select({ id: opportunityAudienceCriteria.id }).from(opportunityAudienceCriteria)
+    .where(and(eq(opportunityAudienceCriteria.tenantId, tenantId), eq(opportunityAudienceCriteria.opportunityId, opportunityId)))
+    .orderBy(asc(opportunityAudienceCriteria.id)).for("update");
+  const criteria = criteriaRows(tenantId, opportunityId, audienceGroups);
+  return async () => {
+    const rows = await transaction.update(opportunities).set({
     ...fields, version: sql`${opportunities.version} + 1`, updatedAt: sql`clock_timestamp()`,
   }).where(scope).returning();
   const row = rows[0];
@@ -107,13 +132,13 @@ export async function editOpportunityDraftInTransaction(
     eq(opportunityAudienceCriteria.tenantId, tenantId),
     eq(opportunityAudienceCriteria.opportunityId, opportunityId),
   ));
-  const criteria = criteriaRows(tenantId, opportunityId, audienceGroups);
   if (criteria.length) {
     const inserted = await transaction.insert(opportunityAudienceCriteria).values(criteria)
       .returning({ id: opportunityAudienceCriteria.id });
     if (inserted.length !== criteria.length) throw new Error("Incomplete Opportunity audience replacement");
   }
-  return row;
+    return row;
+  };
 }
 
 /** Internal append-only historical checklist persistence. The caller must

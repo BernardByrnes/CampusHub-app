@@ -2495,13 +2495,33 @@ async function eventsStudentRoutesProbe(): Promise<void> {
     ),
   ).toBe(true);
 }
+async function opportunityAuthorizedDraftProbe(): Promise<void> {
+  const { PostgresAuthorizedOpportunityDraftExecutor } = await import("@/server/authorization/postgres-authorized-opportunity-draft");
+  const transaction = vi.fn();
+  const executor = new PostgresAuthorizedOpportunityDraftExecutor({ transaction } as never);
+  const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const request = { actor: { tenantId, membershipId: foreign, identitySubjectId: "synthetic" },
+    context: { tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L2" },
+    capability: "opportunity.manage", scope: { tenantId, module: "opportunity", resource: "opportunity" } } as const;
+  const mfa = { identitySubjectId: "synthetic", sessionId: "synthetic-session" };
+  const command = { kind: "create", draft: {} } as const;
+  const denied = { outcome: "DENIED", code: "PERMISSION_DENIED" };
+  expect(await executor.saveDraft(request, foreign, command, mfa)).toEqual(denied);
+  expect(await executor.saveDraft({ ...request, capability: "opportunity.publish" }, tenantId, command, mfa)).toEqual(denied);
+  expect(await executor.saveDraft({ ...request, scope: { ...request.scope, tenantId: foreign } }, tenantId, command, mfa)).toEqual(denied);
+  expect(await executor.saveDraft(request, tenantId, command, { ...mfa, identitySubjectId: "foreign" })).toEqual(denied);
+  expect(transaction).not.toHaveBeenCalled();
+}
+
 async function opportunityDraftCreateProbe(): Promise<void> {
-  const { createOpportunityDraftInTransaction } = await import("@/server/repositories/opportunity-repository");
+  const { createOpportunityDraftInTransaction, prepareOpportunityDraftCreateInTransaction } = await import("@/server/repositories/opportunity-repository");
   const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const insert = vi.fn();
   const select = vi.fn();
   const transaction = { insert, select } as never;
   const draft = { type: "internship", title: "Internship", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date("2030-01-01"), applicationMethod: "Online", applicationUrl: "https://example.org/", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+  expect(await prepareOpportunityDraftCreateInTransaction(transaction, "invalid", draft)).toBeNull();
   expect(await createOpportunityDraftInTransaction(transaction, "invalid", draft)).toBeNull();
   expect(await createOpportunityDraftInTransaction(transaction, tenantId, { ...draft, tenantId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" })).toBeNull();
   expect(await createOpportunityDraftInTransaction(transaction, tenantId, { ...draft, lifecycle: "published" })).toBeNull();
@@ -2510,7 +2530,7 @@ async function opportunityDraftCreateProbe(): Promise<void> {
 }
 
 async function opportunityDraftEditProbe(): Promise<void> {
-  const { editOpportunityDraftInTransaction } = await import("@/server/repositories/opportunity-repository");
+  const { editOpportunityDraftInTransaction, prepareOpportunityDraftEditInTransaction } = await import("@/server/repositories/opportunity-repository");
   const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const opportunityId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const lock = vi.fn().mockResolvedValue([]);
@@ -2518,6 +2538,7 @@ async function opportunityDraftEditProbe(): Promise<void> {
   const update = vi.fn(), insert = vi.fn(), remove = vi.fn();
   const transaction = { select, update, insert, delete: remove } as never;
   const draft = { type: "internship", title: "Internship", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date("2030-01-01"), applicationMethod: "Online", applicationUrl: "https://example.org/", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+  expect(await prepareOpportunityDraftEditInTransaction(transaction, "invalid", opportunityId, 1, draft)).toBeNull();
   expect(await editOpportunityDraftInTransaction(transaction, "invalid", opportunityId, 1, draft)).toBeNull();
   expect(await editOpportunityDraftInTransaction(transaction, tenantId, opportunityId, 0, draft)).toBeNull();
   expect(await editOpportunityDraftInTransaction(transaction, tenantId, opportunityId, 2147483647, draft)).toBeNull();
@@ -3133,6 +3154,7 @@ export const tenantIsolationProbeRegistry: Readonly<
       ["tenant_id", "id"],
     );
   },
+  "opportunity.authorized-draft": opportunityAuthorizedDraftProbe,
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,
   "opportunity.vetting-append": opportunityVettingAppendProbe,

@@ -644,6 +644,9 @@ afterAll(async () => {
     try {
       if (syntheticTenantIds.size > 0) {
         const tenantIds = [...syntheticTenantIds];
+        await database.delete(tables.opportunityAudienceCriteria).where(inArray(tables.opportunityAudienceCriteria.tenantId, tenantIds));
+        await database.delete(tables.opportunities).where(inArray(tables.opportunities.tenantId, tenantIds));
+        await database.delete(tables.campuses).where(inArray(tables.campuses.tenantId, tenantIds));
         await database
           .delete(tables.publicationAudienceCriteria)
           .where(
@@ -938,6 +941,60 @@ describe("ordinary Publisher create/edit gateway on isolated PostgreSQL", () => 
         expect(guardedMutation).not.toHaveBeenCalled();
       }
     }
+  });
+
+  it("creates and edits only authorized same-Tenant Opportunity drafts", async () => {
+    const { PostgresAuthorizedOpportunityDraftExecutor } = await import("@/server/authorization/postgres-authorized-opportunity-draft");
+    const fixture = await createFixture();
+    const other = await createFixture();
+    const db = getDatabase();
+    const executor = new PostgresAuthorizedOpportunityDraftExecutor(db);
+    const now = await databaseNow();
+    const request = { ...requestFor(fixture, "publication.create"), capability: "opportunity.manage",
+      scope: { tenantId: fixture.tenantId, module: "opportunity", resource: "opportunity" } } as const;
+    const draft = { type: "internship", title: "Synthetic draft", description: "Description", providerName: "Provider",
+      eligibility: "Students", deadline: new Date(now.getTime()+86400000), applicationMethod: "Online",
+      applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
+    const create = { kind: "create", draft } as const;
+    const denied = { outcome: "DENIED", code: "PERMISSION_DENIED" };
+    const notReady = { outcome: "DENIED", code: "NOT_READY" };
+    const save = (command: Parameters<typeof executor.saveDraft>[2]) =>
+      executor.saveDraft(request, fixture.tenantId, command, fixture.mfaSessionReference);
+    expect(await save(create)).toEqual(denied);
+    await db.insert(tables.tenantModuleStates).values({ tenantId: fixture.tenantId, module: "opportunity", enabled: true });
+    const [grant] = await db.insert(tables.roleGrants).values({
+      tenantId: fixture.tenantId, membershipId: fixture.membershipId, guildTermId: fixture.termId,
+      role: "publisher", capability: "opportunity.publish", moduleScope: "opportunity",
+      createdAt: new Date(now.getTime()-60000), expiresAt: new Date(now.getTime()+600000),
+    }).returning();
+    expect(await save(create)).toEqual(denied);
+    await db.update(tables.roleGrants).set({ capability: "opportunity.manage" }).where(eq(tables.roleGrants.id, grant!.id));
+    expect(await executor.saveDraft(request, other.tenantId, create, fixture.mfaSessionReference)).toEqual(denied);
+    expect(await executor.saveDraft(request, fixture.tenantId, create, fixture.oldPasswordSessionReference)).toEqual(denied);
+    expect(await save({ kind: "create", draft: { ...draft, lifecycle: "published" } })).toEqual(notReady);
+    const [campus, foreignCampus] = await db.insert(tables.campuses).values([
+      { tenantId: fixture.tenantId, label: "Synthetic campus", status: "active" },
+      { tenantId: other.tenantId, label: "Foreign campus", status: "active" },
+    ]).returning();
+    const targeted = (id: string) => ({ ...draft, audienceMode: "targeted",
+      audienceGroups: [{ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: [id] }] });
+    expect(await save({ kind: "create", draft: targeted(foreignCampus!.id) })).toEqual(notReady);
+    expect(await db.select().from(tables.opportunities).where(eq(tables.opportunities.tenantId,fixture.tenantId))).toHaveLength(0);
+    const created = await save({ kind: "create", draft: targeted(campus!.id) });
+    expect(created).toMatchObject({ outcome: "SAVED", opportunity: { tenantId: fixture.tenantId, lifecycle: "draft", version: 1, publishAt: null } });
+    if (created.outcome !== "SAVED") throw new Error("Draft was not saved");
+    const opportunityId = created.opportunity.id;
+    expect(await db.select().from(tables.opportunityAudienceCriteria).where(eq(tables.opportunityAudienceCriteria.opportunityId,opportunityId))).toMatchObject([{ campusId: campus!.id }]);
+    const edit = { kind: "edit", opportunityId, expectedVersion: 1, draft: { ...draft, title: "Edited draft" } } as const;
+    expect(await save({ ...edit, draft: targeted(foreignCampus!.id) })).toEqual(notReady);
+    expect(await save({ ...edit, expectedVersion: 2 })).toEqual(notReady);
+    expect(await save({ ...edit, opportunityId: randomUUID() })).toEqual(notReady);
+    expect(await save(edit)).toMatchObject({ outcome: "SAVED", opportunity: { id: opportunityId, version: 2, title: "Edited draft", lifecycle: "draft" } });
+    expect(await db.select().from(tables.opportunityAudienceCriteria).where(eq(tables.opportunityAudienceCriteria.opportunityId,opportunityId))).toHaveLength(0);
+    expect(await save(edit)).toEqual(notReady);
+    await db.update(tables.roleGrants).set({ revokedAt: await databaseNow() }).where(eq(tables.roleGrants.id,grant!.id));
+    expect(await save({ ...edit, expectedVersion: 2 })).toEqual(denied);
+    expect(await db.select().from(tables.opportunities).where(eq(tables.opportunities.id,opportunityId))).toMatchObject([{ version: 2, title: "Edited draft" }]);
   });
 
   it("requires distinct Opportunity grants, module scope and exact MFA at the mutation boundary", async () => {
