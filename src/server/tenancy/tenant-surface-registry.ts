@@ -3689,6 +3689,16 @@ export const tenantSurfaceRegistry = [
     operation: `EventRsvpService.${operation}`,
   })),
   {
+    id: "opportunity.publisher-drafts.route",
+    category: "route",
+    implementationPath: "src/app/(publisher)/publisher/opportunities/page.tsx",
+    surface: "PublisherOpportunitiesRoute",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Exact isolated engineering target; selected Tenant consistency and signed MFA/manage authority enforced by scoped reader and independently by save.",
+    requiredNegativeTestIds: ["opportunity.publisher-drafts"],
+    operation: "PublisherOpportunitiesRoute",
+  },
+  {
     id: "opportunity.student-list.route",
     category: "route",
     implementationPath: "src/app/(student)/opportunities/page.tsx",
