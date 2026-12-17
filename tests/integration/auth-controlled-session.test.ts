@@ -1,7 +1,18 @@
 import { createHmac, randomUUID } from "node:crypto";
 
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// Replace only the framework request boundary. Session validation, selected
+// Tenant resolution, membership facts and opportunity reads use real PostgreSQL.
+const requestState = vi.hoisted(() => ({ cookie: "", selectedTenant: "" }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ cookie: requestState.cookie }),
+  cookies: async () => ({
+    get: (name: string) => name === "campushub-selected-tenant" && requestState.selectedTenant
+      ? { value: requestState.selectedTenant } : undefined,
+  }),
+}));
 
 const integrationFlag = process.env.CAMPUSHUB_AUTH_TEST_INTEGRATION;
 if (integrationFlag !== undefined && integrationFlag !== "1") {
@@ -234,7 +245,7 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
     }
   }, 30000);
 
-  it("signs in through the public allowlist, resolves one Tenant, and revokes the DB session", async () => {
+  it("signs in, resolves one Tenant, reads authorized Opportunities and revokes the DB session", async () => {
     if (!runtime || !runtime.auth || !testTenantId || !testMembershipId) {
       throw new Error("The isolated AUTH fixture was not initialized.");
     }
@@ -302,13 +313,78 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       },
     });
 
-    await runtime.auth.api.signOut({ headers: requestHeaders });
-    const revoked = await runtime.auth.api.getSession({
-      headers: requestHeaders,
-      query: { disableCookieCache: true },
-    });
-    expect(revoked).toBeNull();
-  });
+    // Reuse this signed session for Opportunity integration: do not consume
+    // additional sign-in attempts from the real authentication rate limit.
+    const { db, schema, auth } = runtime;
+    const { readStudentOpportunities } = await import("@/server/opportunities/read-student-opportunities");
+    const foreignTenant = randomUUID(), campus = randomUUID(), otherCampus = randomUUID();
+    const ids = {
+      ordinary: randomUUID(), targeted: randomUUID(), restricted: randomUUID(),
+      expired: randomUUID(), hidden: randomUUID(), draft: randomUUID(), foreign: randomUUID(),
+    };
+    const now = Date.now();
+    const base = {
+      type: "internship" as const, title: "Synthetic placement", description: "Details",
+      providerName: "Synthetic provider", eligibility: "Students", applicationMethod: "Online",
+      applicationUrl: "https://example.org/apply", visibility: "MEMBERS" as const,
+      audienceMode: "entire_tenant" as const, lifecycle: "published" as const,
+      publishAt: new Date(now - 7200000), deadline: new Date(now + 86400000),
+    };
+    try {
+      await db.transaction(async tx => {
+        await tx.insert(schema.tenants).values({ id: foreignTenant, slug: "auth-opp-" + foreignTenant, displayName: "Foreign synthetic Tenant", status: "active", timezone: "Africa/Kampala" });
+        await tx.insert(schema.campuses).values([campus, otherCampus].map(id => ({ id, tenantId: testTenantId!, label: id, status: "active" as const })));
+        await tx.update(schema.memberships).set({ campusId: campus, campusProvenance: "institution_verified" }).where(eq(schema.memberships.id, testMembershipId!));
+        await tx.insert(schema.opportunities).values([
+          { ...base, id: ids.ordinary, tenantId: testTenantId! },
+          { ...base, id: ids.targeted, tenantId: testTenantId!, audienceMode: "targeted" },
+          { ...base, id: ids.restricted, tenantId: testTenantId!, audienceMode: "targeted" },
+          { ...base, id: ids.expired, tenantId: testTenantId!, deadline: new Date(now - 3600000) },
+          { ...base, id: ids.hidden, tenantId: testTenantId!, lifecycle: "under_review" },
+          { ...base, id: ids.draft, tenantId: testTenantId!, lifecycle: "draft", publishAt: null },
+          { ...base, id: ids.foreign, tenantId: foreignTenant },
+        ]);
+        await tx.insert(schema.opportunityAudienceCriteria).values([
+          { tenantId: testTenantId!, opportunityId: ids.targeted, dimension: "campus", provenancePolicy: "authoritative_only", campusId: campus },
+          { tenantId: testTenantId!, opportunityId: ids.restricted, dimension: "campus", provenancePolicy: "authoritative_only", campusId: otherCampus },
+        ]);
+      });
+      requestState.selectedTenant = testTenantSlug;
+      expect(await readStudentOpportunities({})).toEqual({ status: "AUTH_REQUIRED" });
+      requestState.cookie = cookiePair!;
+      requestState.selectedTenant = "";
+      expect(await readStudentOpportunities({})).toEqual({ status: "SELECTION_REQUIRED" });
+      requestState.selectedTenant = testTenantSlug;
+      const collection = await readStudentOpportunities({});
+      expect(collection).toMatchObject({ status: "COLLECTION", complete: true, tenantSlug: testTenantSlug });
+      if (collection.status !== "COLLECTION") throw new Error("No authorized collection");
+      expect(collection.opportunities.map(item => item.id).sort()).toEqual([ids.ordinary, ids.targeted].sort());
+      expect(collection.opportunities.every(item => !("applicationUrl" in item))).toBe(true);
+      expect(await readStudentOpportunities({ opportunityId: ids.targeted })).toMatchObject({ status: "DETAIL", opportunity: { id: ids.targeted, state: "active" } });
+      expect(await readStudentOpportunities({ opportunityId: ids.expired })).toMatchObject({ status: "DETAIL", opportunity: { id: ids.expired, state: "expired" } });
+      for (const opportunityId of [ids.restricted, ids.hidden, ids.draft, ids.foreign, randomUUID()]) {
+        expect(await readStudentOpportunities({ opportunityId })).toEqual({ status: "NOT_FOUND" });
+      }
+      expect(await readStudentOpportunities({ expectedTenantSlug: "auth-opp-" + foreignTenant })).toEqual({ status: "DENIED" });
+      requestState.selectedTenant = "auth-opp-" + foreignTenant;
+      expect(await readStudentOpportunities({})).toEqual({ status: "DENIED" });
+      requestState.selectedTenant = testTenantSlug;
+      await auth.api.signOut({ headers: requestHeaders });
+      expect(await readStudentOpportunities({})).toEqual({ status: "AUTH_REQUIRED" });
+      const revoked = await auth.api.getSession({ headers: requestHeaders, query: { disableCookieCache: true } });
+      expect(revoked).toBeNull();
+    } finally {
+      requestState.cookie = "";
+      requestState.selectedTenant = "";
+      await db.transaction(async tx => {
+        await tx.delete(schema.opportunityAudienceCriteria).where(eq(schema.opportunityAudienceCriteria.tenantId, testTenantId!));
+        for (const id of Object.values(ids)) await tx.delete(schema.opportunities).where(eq(schema.opportunities.id, id));
+        await tx.update(schema.memberships).set({ campusId: null, campusProvenance: null }).where(eq(schema.memberships.id, testMembershipId!));
+        for (const id of [campus, otherCampus]) await tx.delete(schema.campuses).where(eq(schema.campuses.id, id));
+        await tx.delete(schema.tenants).where(eq(schema.tenants.id, foreignTenant));
+      });
+    }
+  }, 30000);
 
   it("binds MFA login proof only to a new session after a verified challenge", async () => {
     if (!runtime?.auth) throw new Error("The isolated Auth fixture was not initialized.");
