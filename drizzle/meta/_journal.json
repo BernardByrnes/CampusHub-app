@@ -176,6 +176,13 @@
       "when": 1797399088408,
       "tag": "0024_opportunities_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797543940834,
+      "tag": "0025_opportunity_capabilities",
+      "breakpoints": true
     }
   ]
 }

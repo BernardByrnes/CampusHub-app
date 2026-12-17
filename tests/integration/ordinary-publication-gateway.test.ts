@@ -940,6 +940,53 @@ describe("ordinary Publisher create/edit gateway on isolated PostgreSQL", () => 
     }
   });
 
+  it("requires distinct Opportunity grants, module scope and exact MFA at the mutation boundary", async () => {
+    const { PostgresPrivilegedMutationAuthority } = await import("@/server/authorization/postgres-privileged-mutation-authority");
+    const authority = new PostgresPrivilegedMutationAuthority();
+    const fixture = await createFixture();
+    const other = await createFixture();
+    const db = getDatabase();
+    const now = await databaseNow();
+    const manage = "opportunity.manage" as const;
+    const publish = "opportunity.publish" as const;
+    const run = async (capability: typeof manage | typeof publish, reference: MfaSessionReference | null = fixture.mfaSessionReference, moduleScope: "opportunity" | "publication" = "opportunity", resource = "opportunity") => {
+      const prepareResource = vi.fn(async () => true as const);
+      const guardedMutation = vi.fn(async () => "synthetic-boundary");
+      const result = await db.transaction(tx => authority.run(tx, {
+        request: { ...requestFor(fixture, "publication.create"), capability, scope: { tenantId: fixture.tenantId, module: moduleScope, resource } },
+        capability, moduleScope, resource, mfaSessionReference: reference ?? undefined,
+        prepareResource, guardedMutation,
+      }));
+      if (!result.ok) expect(guardedMutation).not.toHaveBeenCalled();
+      else expect(guardedMutation).toHaveBeenCalledTimes(1);
+      return result;
+    };
+    const denied = { ok: false, code: "PERMISSION_DENIED" };
+    await db.insert(tables.tenantModuleStates).values({ tenantId: other.tenantId, module: "opportunity", enabled: true });
+    const [grant] = await db.insert(tables.roleGrants).values({
+      tenantId: fixture.tenantId, membershipId: fixture.membershipId, guildTermId: fixture.termId,
+      role: "publisher", capability: manage, moduleScope: "opportunity",
+      createdAt: new Date(now.getTime() - 60000), expiresAt: new Date(now.getTime() + 600000),
+    }).returning();
+    expect(await run(manage)).toEqual(denied);
+    const [moduleRow] = await db.insert(tables.tenantModuleStates).values({ tenantId: fixture.tenantId, module: "opportunity", enabled: false }).returning();
+    expect(await run(manage)).toEqual(denied);
+    await db.update(tables.tenantModuleStates).set({ enabled: true }).where(eq(tables.tenantModuleStates.id, moduleRow.id));
+    expect(await run(manage, null)).toEqual(denied);
+    expect(await run(manage, fixture.oldPasswordSessionReference)).toEqual(denied);
+    expect(await run(manage, { ...fixture.mfaSessionReference, sessionId: other.sessionId })).toEqual(denied);
+    expect(await run(manage, fixture.mfaSessionReference, "publication")).toEqual(denied);
+    expect(await run(manage, fixture.mfaSessionReference, "opportunity", "publication")).toEqual(denied);
+    expect(await run(manage)).toMatchObject({ ok: true, actorMembershipId: fixture.membershipId, value: "synthetic-boundary" });
+    expect(await run(publish)).toEqual(denied);
+    await db.update(tables.roleGrants).set({ capability: publish }).where(eq(tables.roleGrants.id, grant.id));
+    expect(await run(manage)).toEqual(denied);
+    expect(await run(publish, null)).toEqual(denied);
+    expect(await run(publish)).toMatchObject({ ok: true, actorMembershipId: fixture.membershipId });
+    await db.update(tables.roleGrants).set({ revokedAt: await databaseNow() }).where(eq(tables.roleGrants.id, grant.id));
+    expect(await run(publish)).toEqual(denied);
+  });
+
   it("fails closed for missing, malformed, old password-only, wrong, or expired MFA/session references", async () => {
     const fixture = await createFixture();
     const invalidReferences: readonly unknown[] = [

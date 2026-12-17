@@ -132,7 +132,7 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
   },
   "global.migrations": {
     category: "migration",
-    implementationPath: "drizzle/0024_opportunities_foundation.sql",
+    implementationPath: "drizzle/0025_opportunity_capabilities.sql",
   },
   "fixtures.services.factory": {
     category: "infrastructure",
@@ -3169,8 +3169,8 @@ export const tenantSurfaceRegistry = [
   {
     id: "global.migrations",
     category: "migration",
-    implementationPath: "drizzle/0024_opportunities_foundation.sql",
-    surface: "Drizzle migration history through 0024",
+    implementationPath: "drizzle/0025_opportunity_capabilities.sql",
+    surface: "Drizzle migration history through 0025",
     tenantScope: "GLOBAL_NON_TENANT",
     isolationStrategy: "Migration files change schema ownership constraints and do not serve runtime resource data.",
     requiredNegativeTestIds: [],
@@ -3201,8 +3201,9 @@ export const tenantSurfaceRegistry = [
       "drizzle/0022_auth_01_global_auth_tables.sql",
       "drizzle/0023_auth_mfa_foundation.sql",
       "drizzle/0024_opportunities_foundation.sql",
+      "drizzle/0025_opportunity_capabilities.sql",
     ],
-    migrationHead: "drizzle/0024_opportunities_foundation.sql",
+    migrationHead: "drizzle/0025_opportunity_capabilities.sql",
   },
   {
     id: "organisers.persistence",

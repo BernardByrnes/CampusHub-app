@@ -49,7 +49,7 @@ export type PrivilegedMutationAuthorityOptions<T> = Readonly<{
   moduleScope: CapabilityModuleScope;
   resource: string;
   /**
-   * Mandatory for Publication create/edit/publish, regardless of caller. When
+   * Mandatory for Publication create/edit/publish and Opportunity manage/publish. When
    * supplied, it must match the actor and pass the transaction-local MFA
    * proof. Existing Event/Organiser callers retain their previous contract.
    */
@@ -156,6 +156,13 @@ export class PostgresPrivilegedMutationAuthority {
         options.capability === CAPABILITIES.PUBLICATION_CREATE ||
         options.capability === CAPABILITIES.PUBLICATION_EDIT ||
           options.capability === CAPABILITIES.PUBLICATION_PUBLISH;
+      const opportunityMutation =
+        options.capability === CAPABILITIES.OPPORTUNITY_MANAGE ||
+        options.capability === CAPABILITIES.OPPORTUNITY_PUBLISH;
+      if (opportunityMutation &&
+          (options.moduleScope !== "opportunity" || options.resource !== "opportunity")) {
+        return { ok: false, code: "PERMISSION_DENIED" };
+      }
       // Draft callers cannot weaken this authority by omitting a security flag
       // or supplying a different module/resource.
       if (publicationMutation &&
@@ -167,7 +174,7 @@ export class PostgresPrivilegedMutationAuthority {
           ? null
           : parseMfaSessionReference(options.mfaSessionReference);
       if (
-        (publicationMutation && parsedMfaReference === null) ||
+        ((publicationMutation || opportunityMutation) && parsedMfaReference === null) ||
         (options.mfaSessionReference !== undefined &&
           (parsedMfaReference === null ||
             parsedMfaReference.identitySubjectId !==
@@ -176,7 +183,9 @@ export class PostgresPrivilegedMutationAuthority {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
       const mfaReference = parsedMfaReference;
-      const requireEnabledModuleState = publicationMutation;
+      // Privileged Opportunity writes use the same conservative explicit-state gate.
+      // This does not introduce optional-module configuration or change student reads.
+      const requireEnabledModuleState = publicationMutation || opportunityMutation;
 
       const initialAuthority = await this.lockAndReadAuthority(
         database,

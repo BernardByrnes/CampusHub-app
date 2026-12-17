@@ -11,6 +11,8 @@ export const CAPABILITIES = {
   SPORT_MANAGE: "sport.manage",
   EVENT_MANAGE: "event.manage",
   ORGANISER_MANAGE: "organiser.manage",
+  OPPORTUNITY_MANAGE: "opportunity.manage",
+  OPPORTUNITY_PUBLISH: "opportunity.publish",
 } as const;
 
 export type Capability = (typeof CAPABILITIES)[keyof typeof CAPABILITIES];
@@ -24,6 +26,8 @@ export const CAPABILITY_VALUES = [
   CAPABILITIES.SPORT_MANAGE,
   CAPABILITIES.EVENT_MANAGE,
   CAPABILITIES.ORGANISER_MANAGE,
+  CAPABILITIES.OPPORTUNITY_MANAGE,
+  CAPABILITIES.OPPORTUNITY_PUBLISH,
 ] as const satisfies readonly Capability[];
 
 /**
