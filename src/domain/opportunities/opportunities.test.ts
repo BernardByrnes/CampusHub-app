@@ -112,6 +112,26 @@ describe("Opportunity vetting — non-overridable blocks and review", () => {
   ] satisfies Partial<OpportunityVettingFacts>[])("fails closed for incomplete or stale facts %j", override => {
     expect(evaluateOpportunityVetting(draft(), scope, { ...facts, ...override }, now).status).toBe("INCOMPLETE");
   });
+  it.each([
+    { tenantId: scope.opportunityId }, { opportunityId: scope.tenantId },
+    { checkedVersion: 2 }, { checkedUrl: "https://example.org/changed" },
+  ])("does not attribute a hard-stop reason to this draft from mismatched facts %j", mismatch => {
+    const unbound = { ...facts, paymentRequirement: "required", prohibitedDomain: true, ...mismatch } as const;
+    expect(evaluateOpportunityVetting(draft(), scope, unbound, now))
+      .toEqual({ status: "INCOMPLETE", reasons: ["CURRENT_VETTING_REQUIRED"] });
+    expect(evaluateOpportunityVetting(draft(), scope, unbound, deadline))
+      .toEqual({ status: "BLOCKED", reasons: ["DEADLINE_NOT_OPEN"] });
+  });
+  it("requires the complete closed observation shape and a representable version even in the standalone evaluator", () => {
+    const partial = Object.fromEntries(Object.entries(facts).filter(([key]) => key !== "awardingBody"));
+    const incomplete = { status: "INCOMPLETE", reasons: ["CURRENT_VETTING_REQUIRED"] };
+    expect(evaluateOpportunityVetting(draft(), scope, { ...facts, override: true }, now)).toEqual(incomplete);
+    expect(evaluateOpportunityVetting(draft(), scope, partial, now)).toEqual(incomplete);
+    expect(evaluateOpportunityVetting(draft(), { ...scope, version: 2147483648 },
+      { ...facts, checkedVersion: 2147483648 }, now)).toEqual(incomplete);
+    expect(evaluateOpportunityVetting({ ...draft(), applicationUrl: "http://example.org" }, scope,
+      { ...facts, paymentRequirement: "required" }, now)).toEqual({ status: "BLOCKED", reasons: ["INVALID_APPLICATION_URL"] });
+  });
   it("requires actual checks and a positive version", () => {
     expect(evaluateOpportunityVetting(draft(), scope, null, now).status).toBe("INCOMPLETE");
     expect(evaluateOpportunityVetting(draft(), { ...scope, version: 0 }, facts, now).status).toBe("INCOMPLETE");

@@ -56,18 +56,32 @@ export type OpportunityVettingDecision =
   | Readonly<{ status: "REVIEW_REQUIRED"; reasons: readonly string[] }>
   | Readonly<{ status: "CHECKS_PASSED" }>;
 
-/** CH-OPP-002: hard blocks always win; unknowns never become approval.
+type VettingScope = Readonly<{ tenantId: string; opportunityId: string; version: number }>;
+
+/** Shape and exact current draft binding precede attribution of any fact, even a hard stop.
+ * This does not prove an observation's source or give permission to complete/publish. */
+function bindOpportunityVettingFacts(value: unknown, scope: VettingScope, url: string | null): OpportunityVettingFacts | null {
+  const facts = parseOpportunityVettingFacts(value);
+  return facts && facts.tenantId === scope.tenantId && facts.opportunityId === scope.opportunityId &&
+    facts.checkedVersion === scope.version && facts.checkedUrl === url ? facts : null;
+}
+
+/** CH-OPP-002: applicable hard blocks always win; unknowns never become approval.
  * Soft-flag overrides and their durable authorization/audit are deferred.
  * CHECKS_PASSED means only that this pure decision passed, not permission to publish. */
 export function evaluateOpportunityVetting(
   draft: OpportunityDraftInput,
-  scope: Readonly<{ tenantId: string; opportunityId: string; version: number }>,
-  facts: OpportunityVettingFacts | null,
-  databaseTime: Date,
+  scope: VettingScope, observations: unknown, databaseTime: Date,
+): OpportunityVettingDecision {
+  const url = parseOpportunityApplicationUrl(draft.applicationUrl);
+  return evaluateBoundOpportunityVetting(draft, url, bindOpportunityVettingFacts(observations, scope, url), databaseTime);
+}
+
+function evaluateBoundOpportunityVetting(
+  draft: OpportunityDraftInput, url: string | null, facts: OpportunityVettingFacts | null, databaseTime: Date,
 ): OpportunityVettingDecision {
   const blocked: string[] = [];
   if (!isOpportunityDeadlineOpen(draft.deadline, databaseTime)) blocked.push("DEADLINE_NOT_OPEN");
-  const url = parseOpportunityApplicationUrl(draft.applicationUrl);
   if (!url) blocked.push("INVALID_APPLICATION_URL");
   if (facts?.paymentRequirement === "required") blocked.push("PAYMENT_REQUIRED");
   if (facts?.prohibitedDomain === true) blocked.push("PROHIBITED_DOMAIN");
@@ -75,10 +89,7 @@ export function evaluateOpportunityVetting(
   if (facts?.prohibitedBehaviour === true) blocked.push("PROHIBITED_BEHAVIOUR");
   if (blocked.length) return { status: "BLOCKED", reasons: blocked };
 
-  if (!facts || !isUuid(scope.tenantId) || !isUuid(scope.opportunityId) ||
-      !Number.isSafeInteger(scope.version) || scope.version < 1 ||
-      facts.tenantId !== scope.tenantId || facts.opportunityId !== scope.opportunityId ||
-      facts.checkedVersion !== scope.version || facts.checkedUrl !== url) {
+  if (!facts) {
     return { status: "INCOMPLETE", reasons: ["CURRENT_VETTING_REQUIRED"] };
   }
 
@@ -128,7 +139,7 @@ function time(value: unknown): number | null {
  * CHECKS_PASSED is a domain result only; never use it as mutation authority. */
 export function evaluateOpportunityPublishChecks(
   draft: OpportunityDraftInput,
-  scope: Readonly<{ tenantId: string; opportunityId: string; version: number }>,
+  scope: VettingScope,
   recorded: unknown,
   recheck: PublishRecheck | null,
   attempt: PublishCheckAttempt,
@@ -137,18 +148,13 @@ export function evaluateOpportunityPublishChecks(
   const start = time(attempt.startedAt);
   const end = time(attempt.databaseTime);
   const checked = time(recheck?.checkedAt);
-  const bind = (value: unknown) => {
-    const facts = parseOpportunityVettingFacts(value);
-    return facts && facts.tenantId === scope.tenantId && facts.opportunityId === scope.opportunityId &&
-      facts.checkedVersion === scope.version && facts.checkedUrl === url ? facts : null;
-  };
-  const historical = bind(recorded);
+  const historical = bindOpportunityVettingFacts(recorded, scope, url);
   const fresh = isUuid(attempt.id) && recheck?.attemptId === attempt.id &&
     start !== null && end !== null && checked !== null &&
-    start <= checked && checked <= end ? bind(recheck.facts) : null;
+    start <= checked && checked <= end ? bindOpportunityVettingFacts(recheck.facts, scope, url) : null;
   const decisions = [
-    evaluateOpportunityVetting(draft, scope, historical, attempt.databaseTime),
-    evaluateOpportunityVetting(draft, scope, fresh, attempt.databaseTime),
+    evaluateBoundOpportunityVetting(draft, url, historical, attempt.databaseTime),
+    evaluateBoundOpportunityVetting(draft, url, fresh, attempt.databaseTime),
   ];
   const reasons = (status: "BLOCKED" | "INCOMPLETE" | "REVIEW_REQUIRED") =>
     [...new Set(decisions.flatMap(decision => decision.status === status ? decision.reasons : []))];
