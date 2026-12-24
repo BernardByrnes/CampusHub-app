@@ -2583,6 +2583,30 @@ async function opportunityVettingAppendProbe(): Promise<void> {
   expect(insert).not.toHaveBeenCalled();
 }
 
+async function opportunityAssessmentAuthorityProbe(): Promise<void> {
+  const { PostgresAuthorizedOpportunityAssessmentExecutor } = await import("@/server/authorization/postgres-authorized-opportunity-assessment");
+  const { DrizzleAuditEventRepository } = await import("@/server/repositories/audit-event-repository");
+  const { StaticAuditIntegrityKeyProvider } = await import("@/domain/audit/audit-integrity-key-provider");
+  const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const transaction = vi.fn(), select = vi.fn(), insert = vi.fn(), read = vi.fn();
+  const repository = new DrizzleAuditEventRepository({database:{select} as never,keyProvider:new StaticAuditIntegrityKeyProvider(1,new Map())});
+  const executor = new PostgresAuthorizedOpportunityAssessmentExecutor({transaction} as never,repository,{read});
+  const request = {actor:{tenantId,membershipId:foreign,identitySubjectId:"synthetic"},context:{tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L2"},
+    capability:"opportunity.publish",scope:{tenantId,module:"opportunity",resource:"opportunity"}} as const;
+  const target = {opportunityId:foreign,expectedVersion:1,checkedUrl:"https://example.org/apply"};
+  const mfa = {identitySubjectId:"synthetic",sessionId:"synthetic-session"};
+  const denied = {outcome:"DENIED",code:"PERMISSION_DENIED"};
+  expect(await executor.recordAssessment(request,foreign,target,mfa)).toEqual(denied);
+  expect(await executor.recordAssessment({...request,scope:{...request.scope,tenantId:foreign}},tenantId,target,mfa)).toEqual(denied);
+  expect(await executor.recordAssessment({...request,capability:"opportunity.manage"},tenantId,target,mfa)).toEqual(denied);
+  expect(await executor.recordAssessment(request,tenantId,target,{...mfa,identitySubjectId:"foreign"})).toEqual(denied);
+  await expect(repository.appendOpportunityAssessmentInTransaction({select,insert} as never,{tenantId:"invalid",actorMembershipId:foreign,opportunityId:foreign,checkedVersion:1,vettingRecordId:foreign})).rejects.toThrow();
+  expect(transaction).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+}
+
 async function opportunityVettingReadCurrentProbe(): Promise<void> {
   const { readCurrentOpportunityVettingInTransaction } = await import("@/server/repositories/opportunity-repository");
   const scope = { tenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", opportunityId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", expectedVersion: 1 };
@@ -3170,6 +3194,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,
   "opportunity.vetting-append": opportunityVettingAppendProbe,
+  "opportunity.assessment-authority": opportunityAssessmentAuthorityProbe,
   "opportunity.vetting-read-current": opportunityVettingReadCurrentProbe,
   "opportunity.read-candidate": opportunityReadCandidateProbe,
   "opportunity.authorized-read": opportunityAuthorizedReadProbe,

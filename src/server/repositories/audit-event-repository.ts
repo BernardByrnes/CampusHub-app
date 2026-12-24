@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { opportunityVettingRecords } from "@/server/db/schema/opportunities";
 
 import {
   AUDIT_EVENT_CONTRACT_VERSION,
@@ -12,6 +13,7 @@ import {
   normalizeResultAuditEventFacts,
   normalizeEventAuditEventFacts,
   normalizeOrganiserAuditEventFacts,
+  normalizeOpportunityAssessmentAuditFacts,
   SPORTS_AUDIT_EVENT_TYPES,
   FIXTURE_AUDIT_EVENT_TYPES,
   RESULT_AUDIT_EVENT_TYPES,
@@ -104,6 +106,10 @@ export type OrganiserAuditMutationAppendInput = Readonly<{
   occurredAt: Date;
   eventType: OrganiserAuditEventType;
   eventFacts: OrganiserAuditEventFacts;
+}>;
+
+export type OpportunityAssessmentAuditAppendInput = Readonly<{
+  tenantId: string; actorMembershipId: string; opportunityId: string; checkedVersion: number; vettingRecordId: string;
 }>;
 
 export type AuditEventTransactionDatabase = Pick<
@@ -775,6 +781,63 @@ export class DrizzleAuditEventRepository {
       persisted.resourceType !== "organiser"
     ) {
       throw new Error("Organiser audit append returned an invalid persisted row.");
+    }
+    return persisted;
+  }
+
+  /** The caller holds the existing tenant and mutation locks. Only the exact, newly
+   * persisted assessment row is referenced. No URL or evidence contents are copied. */
+  public async appendOpportunityAssessmentInTransaction(
+    transaction: AuditEventTransactionDatabase, input: OpportunityAssessmentAuditAppendInput,
+  ): Promise<AuditEvent> {
+    if (!input || !isUuid(input.tenantId) || !isUuid(input.actorMembershipId) ||
+        !isUuid(input.opportunityId) || !isUuid(input.vettingRecordId) ||
+        !isPositiveInteger(input.checkedVersion) || input.checkedVersion > 2147483647) {
+      throw new Error("Invalid Opportunity assessment audit input.");
+    }
+    const eventFacts = normalizeOpportunityAssessmentAuditFacts({ vettingRecordId: input.vettingRecordId });
+    if (!eventFacts) throw new Error("Invalid Opportunity assessment audit facts.");
+    const records = await transaction.select({
+      id: opportunityVettingRecords.id, tenantId: opportunityVettingRecords.tenantId,
+      actorMembershipId: opportunityVettingRecords.actorMembershipId, opportunityId: opportunityVettingRecords.opportunityId,
+      checkedVersion: opportunityVettingRecords.checkedVersion, checkedAt: opportunityVettingRecords.checkedAt,
+    }).from(opportunityVettingRecords).where(and(
+      eq(opportunityVettingRecords.tenantId, input.tenantId), eq(opportunityVettingRecords.id, input.vettingRecordId),
+      eq(opportunityVettingRecords.opportunityId, input.opportunityId),
+      eq(opportunityVettingRecords.actorMembershipId, input.actorMembershipId),
+      eq(opportunityVettingRecords.checkedVersion, input.checkedVersion),
+    )).limit(2);
+    const record = records[0];
+    if (records.length !== 1 || !record || record.id !== input.vettingRecordId ||
+        record.tenantId !== input.tenantId || record.opportunityId !== input.opportunityId ||
+        record.actorMembershipId !== input.actorMembershipId || record.checkedVersion !== input.checkedVersion ||
+        !(record.checkedAt instanceof Date) || !Number.isFinite(record.checkedAt.getTime())) {
+      throw new Error("Opportunity assessment audit record mismatch.");
+    }
+
+    const latestRows = await transaction.select({ sequence: auditEvents.sequence, currentHash: auditEvents.currentHash })
+      .from(auditEvents).where(eq(auditEvents.tenantId, input.tenantId)).orderBy(desc(auditEvents.sequence)).limit(1);
+    const latest = latestRows[0];
+    const sequence = latest === undefined ? 1 : latest.sequence + 1;
+    const previousHash = latest?.currentHash ?? "0".repeat(64);
+    if (!isPositiveInteger(sequence) || sequence > 2147483647 || !/^[0-9a-f]{64}$/.test(previousHash)) {
+      throw new Error("Invalid prior Tenant audit chain state.");
+    }
+    const key = this.dependencies.keyProvider.getActiveSigningKey();
+    if (!key) throw new Error("No active AuditEvent signing key is configured.");
+    const event: AuditEvent = {
+      id: (this.dependencies.eventIdFactory ?? randomUUID)(), tenantId: input.tenantId,
+      sequence, eventType: "opportunity.assessment_recorded", actorMembershipId: input.actorMembershipId,
+      resourceType: "opportunity", resourceId: input.opportunityId, resourceVersion: input.checkedVersion,
+      occurredAt: record.checkedAt, eventFacts, previousHash, currentHash: "", keyVersion: key.keyVersion,
+      integrityFormatVersion: AUDIT_INTEGRITY_FORMAT_VERSION, eventContractVersion: AUDIT_EVENT_CONTRACT_VERSION,
+    };
+    const currentHash = computeAuditCurrentHash(auditEventToIntegrityEnvelope(event), key.key);
+    const rows = await transaction.insert(auditEvents).values({ ...event, currentHash }).returning();
+    const persisted = rows.length === 1 ? toAuditEvent(rows[0]) : null;
+    if (!persisted || persisted.currentHash !== currentHash ||
+        !verifyAuditEvent(persisted, this.dependencies.keyProvider)) {
+      throw new Error("Opportunity assessment audit append did not persist the signed event.");
     }
     return persisted;
   }

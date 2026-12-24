@@ -183,6 +183,13 @@
       "when": 1797543940834,
       "tag": "0025_opportunity_capabilities",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798149276878,
+      "tag": "0026_opportunity_assessment_audit",
+      "breakpoints": true
     }
   ]
 }

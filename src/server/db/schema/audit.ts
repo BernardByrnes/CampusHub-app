@@ -9,6 +9,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -71,11 +72,25 @@ export const auditEvents = pgTable(
     ),
     check(
       "audit_events_event_type_closed",
-      sql`${table.eventType} IN ('publication.published', 'sport.created', 'sport.changed', 'sport.deactivated', 'competition.created', 'competition.changed', 'competition.deactivated', 'team.created', 'team.changed', 'team.deactivated', 'fixture.created', 'fixture.changed', 'fixture.postponed', 'fixture.cancelled', 'fixture.completed', 'fixture.abandoned', 'result.draft_created', 'result.draft_changed', 'result.published', 'result.corrected', 'event.created', 'event.changed', 'event.published', 'event.postponed', 'event.republished', 'event.cancelled', 'organiser.created', 'organiser.changed')`,
+      sql`${table.eventType} IN ('publication.published', 'sport.created', 'sport.changed', 'sport.deactivated', 'competition.created', 'competition.changed', 'competition.deactivated', 'team.created', 'team.changed', 'team.deactivated', 'fixture.created', 'fixture.changed', 'fixture.postponed', 'fixture.cancelled', 'fixture.completed', 'fixture.abandoned', 'result.draft_created', 'result.draft_changed', 'result.published', 'result.corrected', 'event.created', 'event.changed', 'event.published', 'event.postponed', 'event.republished', 'event.cancelled', 'organiser.created', 'organiser.changed', 'opportunity.assessment_recorded')`,
     ),
     check(
       "audit_events_resource_type_closed",
-      sql`${table.resourceType} IN ('publication', 'sport', 'competition', 'team', 'fixture', 'result', 'event', 'organiser')`,
+      sql`${table.resourceType} IN ('publication', 'sport', 'competition', 'team', 'fixture', 'result', 'event', 'organiser', 'opportunity')`,
+    ),
+    // Additive local candidate; the migration must be reviewed and applied explicitly.
+    uniqueIndex("audit_events_opportunity_assessment_once")
+      .on(table.tenantId, sql`(${table.eventFacts} ->> 'vettingRecordId')`)
+      .where(sql`${table.eventType} = 'opportunity.assessment_recorded'`),
+    check(
+      "audit_events_opportunity_assessment_contract",
+      sql`(${table.eventType} = 'opportunity.assessment_recorded') = (${table.resourceType} = 'opportunity')
+        AND (${table.eventType} <> 'opportunity.assessment_recorded' OR (
+          ${table.resourceVersion} IS NOT NULL AND ${table.eventFacts} ? 'vettingRecordId'
+          AND (${table.eventFacts} - 'vettingRecordId') = '{}'::jsonb
+          AND jsonb_typeof(${table.eventFacts} -> 'vettingRecordId') = 'string'
+          AND (${table.eventFacts} ->> 'vettingRecordId') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+        ))`,
     ),
     check(
       "audit_events_resource_version_positive",

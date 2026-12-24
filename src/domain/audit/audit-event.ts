@@ -44,6 +44,7 @@ export const AUDIT_EVENT_TYPES = [
   "event.cancelled",
   "organiser.created",
   "organiser.changed",
+  "opportunity.assessment_recorded",
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 
@@ -56,6 +57,7 @@ export const AUDIT_RESOURCE_TYPES = [
   "result",
   "event",
   "organiser",
+  "opportunity",
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];
 
@@ -180,6 +182,9 @@ export type OrganiserAuditEventFacts = Readonly<{
   version: number;
 }>;
 
+/** A record of assessment activity, not a trust, override or publication verdict. */
+export type OpportunityAssessmentAuditFacts = Readonly<{ vettingRecordId: string }>;
+
 export type AuditEvent = Readonly<{
   id: string;
   tenantId: string;
@@ -196,7 +201,8 @@ export type AuditEvent = Readonly<{
     | FixtureAuditEventFacts
     | ResultAuditEventFacts
     | EventAuditEventFacts
-    | OrganiserAuditEventFacts;
+    | OrganiserAuditEventFacts
+    | OpportunityAssessmentAuditFacts;
   previousHash: string;
   currentHash: string;
   keyVersion: number;
@@ -222,7 +228,8 @@ export type AuditIntegrityEnvelopeV1 = Readonly<{
     | FixtureAuditEventFacts
     | ResultAuditEventFacts
     | EventAuditEventFacts
-    | OrganiserAuditEventFacts;
+    | OrganiserAuditEventFacts
+    | OpportunityAssessmentAuditFacts;
   previousHash: string;
   keyVersion: number;
 }>;
@@ -797,6 +804,11 @@ export function isOrganiserAuditEventFacts(
   return normalizeOrganiserAuditEventFacts(value, eventType) !== null;
 }
 
+export function normalizeOpportunityAssessmentAuditFacts(value: unknown): OpportunityAssessmentAuditFacts | null {
+  return isRecord(value) && hasOnlyKeys(value, ["vettingRecordId"]) && isUuid(value.vettingRecordId)
+    ? { vettingRecordId: value.vettingRecordId.toLowerCase() } : null;
+}
+
 export function normalizeAuditIntegrityEnvelope(
   value: unknown,
 ): AuditIntegrityEnvelopeV1 | null {
@@ -863,7 +875,10 @@ export function normalizeAuditIntegrityEnvelope(
                     value.eventFacts,
                     value.eventType,
                   )
-              : null;
+                : value.eventType === "opportunity.assessment_recorded" &&
+                    value.resourceType === "opportunity" && value.resourceVersion <= 2147483647
+                  ? normalizeOpportunityAssessmentAuditFacts(value.eventFacts)
+                  : null;
   if (eventFacts === null) {
     return null;
   }

@@ -703,6 +703,83 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
         expect((await db.execute(sql`select count(*)::int as n from opportunity_vetting_records where tenant_id=${tenantId} and opportunity_id=${id}`)).rows[0]?.n).toBe(0);
         expect((await db.execute(sql`select count(*)::int as n from role_grants where tenant_id=${tenantId} and membership_id=${membershipId} and capability='opportunity.publish'`)).rows[0]?.n).toBe(0);
       }
+      // Candidate assessment gateway. Run on the actual installed schema without changing it.
+      // If the separately reviewed additive migration is ever applied in an authorized test run,
+      // this same test instead requires a real successful append and intact audit chain.
+      const { PostgresAuthorizedOpportunityAssessmentExecutor } = await import("@/server/authorization/postgres-authorized-opportunity-assessment");
+      const { DrizzleAuditEventRepository } = await import("@/server/repositories/audit-event-repository");
+      const { StaticAuditIntegrityKeyProvider } = await import("@/domain/audit/audit-integrity-key-provider");
+      const installed = await db.execute(sql`select pg_get_constraintdef(oid) as definition from pg_constraint where conname='audit_events_event_type_closed' and conrelid='audit_events'::regclass`);
+      const definition = installed.rows[0]?.definition;
+      expect(typeof definition).toBe("string");
+      const contractInstalled = String(definition).includes("opportunity.assessment_recorded");
+      const assessmentScope = { opportunityId: id, expectedVersion: 2, checkedUrl: opportunity.applicationUrl };
+      const request = { actor: { identitySubjectId: testUserId, membershipId, tenantId },
+        context: { tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L2" },
+        capability:"opportunity.publish", scope:{tenantId,module:"opportunity",resource:"opportunity"} } as const;
+      const candidateRollback = new Error("Roll back all synthetic assessment candidate work");
+      await expect(db.transaction(async tx => {
+        const keyProvider = new StaticAuditIntegrityKeyProvider(1,new Map([[1,new Uint8Array(32).fill(11)]]));
+        const repository = new DrizzleAuditEventRepository({ database:tx, keyProvider });
+        const dbForExecutor = { transaction: tx.transaction.bind(tx) };
+        const seen = vi.fn((attempt: import("@/domain/opportunities/opportunity-assessment-source").OpportunityAssessmentAttempt) => ({
+          attemptId:attempt.id,purpose:attempt.purpose,policyRevision:"synthetic-approved-fixture-only",
+          checkedAt:attempt.startedAt,facts:{tenantId,opportunityId:id,checkedVersion:2,checkedUrl:opportunity.applicationUrl,
+            providerIdentity:"weak",paymentRequirement:"required",contactDetails:"unknown",awardingBody:"unknown",
+            domainMismatch:true,redirect:false,prohibitedDomain:null,prohibitedCategory:false,prohibitedBehaviour:null},
+        }));
+        const candidate = new PostgresAuthorizedOpportunityAssessmentExecutor(dbForExecutor,repository,{read:seen});
+        expect(await candidate.recordAssessment(request,tenantId,assessmentScope,reference)).toEqual({outcome:"DENIED",code:"PERMISSION_DENIED"});
+        expect(seen).not.toHaveBeenCalled();
+        await tx.insert(schema.roleGrants).values({tenantId,membershipId,guildTermId:termId,role:"publisher",moduleScope:"opportunity",capability:"opportunity.publish",expiresAt:new Date(now.getTime()+1800000)});
+        const noSource = new PostgresAuthorizedOpportunityAssessmentExecutor(dbForExecutor,repository);
+        expect(await noSource.recordAssessment(request,tenantId,assessmentScope,reference)).toEqual({outcome:"DENIED",code:"NOT_READY"});
+        expect(await candidate.recordAssessment(request,tenantId,assessmentScope,{...reference,sessionId:oldSession.session.id})).toEqual({outcome:"DENIED",code:"PERMISSION_DENIED"});
+        expect(seen).not.toHaveBeenCalled();
+        // Never call the configured evidence source for an unbound/stale draft or URL.
+        expect(await candidate.recordAssessment(request,tenantId,{...assessmentScope,expectedVersion:1},reference)).toEqual({outcome:"DENIED",code:"NOT_READY"});
+        expect(await candidate.recordAssessment(request,tenantId,{...assessmentScope,checkedUrl:"https://example.org/wrong"},reference)).toEqual({outcome:"DENIED",code:"NOT_READY"});
+        expect(await candidate.recordAssessment(request,tenantId,{...assessmentScope,opportunityId:randomUUID()},reference)).toEqual({outcome:"DENIED",code:"NOT_READY"});
+        expect(seen).not.toHaveBeenCalled();
+        const chainBefore = await tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId,tenantId));
+        if (!contractInstalled) {
+          // Prove the installed DB itself rejects the proposed event; no migration or constraint
+          // change. The append is attempted only for our rollback-owned exact historical fixture.
+          const expectedRollback = new Error("Rollback exact old-schema audit rejection");
+          await expect(tx.transaction(async nested => {
+            const sourceFacts = seen.getMockImplementation()!({id:randomUUID(),purpose:"assessment",tenantId,
+              opportunityId:id,version:2,url:opportunity.applicationUrl,startedAt:now}).facts;
+            const write = await prepareCheck(nested,{tenantId,opportunityId:id,actorMembershipId:membershipId,expectedVersion:2},sourceFacts);
+            if (!write) throw new Error("No historical test record preparation");
+            const historical = await write(nested,membershipId);
+            await expect(repository.appendOpportunityAssessmentInTransaction(nested,{
+              tenantId,actorMembershipId:membershipId,opportunityId:id,checkedVersion:2,vettingRecordId:historical.id,
+            })).rejects.toMatchObject({cause:{code:"23514"}});
+            throw expectedRollback;
+          })).rejects.toBe(expectedRollback);
+          expect(await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.opportunityId,id))).toHaveLength(0);
+          expect(await tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId,tenantId))).toEqual(chainBefore);
+        }
+        const outcome = await candidate.recordAssessment(request,tenantId,assessmentScope,reference);
+        expect(seen, JSON.stringify(outcome)).toHaveBeenCalledTimes(1);
+        const history = await tx.select().from(schema.opportunityVettingRecords).where(eq(schema.opportunityVettingRecords.opportunityId,id));
+        const events = await tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId,tenantId));
+        if (contractInstalled) {
+          expect(outcome).toMatchObject({outcome:"RECORDED",vettingRecordId:history[0]?.id});
+          expect(history).toHaveLength(1);
+          expect(history[0]).toMatchObject({paymentRequirement:"required",prohibitedDomain:null,checkedVersion:2,actorMembershipId:membershipId});
+          const recorded = events.find(e=>e.eventType==="opportunity.assessment_recorded");
+          expect(recorded).toMatchObject({tenantId,resourceId:id,resourceVersion:2,actorMembershipId:membershipId,eventFacts:{vettingRecordId:history[0].id}});
+          expect(await repository.verifyAuditChainForTenant(tenantId)).toBe(true);
+        } else {
+          expect(outcome).toEqual({outcome:"DENIED",code:"PERSISTENCE_FAILED"});
+          expect(history).toHaveLength(0);
+          expect(events.filter(e=>e.eventType==="opportunity.assessment_recorded")).toHaveLength(0);
+          expect(events).toEqual(chainBefore);
+        }
+        throw candidateRollback;
+      })).rejects.toBe(candidateRollback);
+      expect((await db.execute(sql`select count(*)::int as n from opportunity_vetting_records where tenant_id=${tenantId} and opportunity_id=${id}`)).rows[0]?.n).toBe(0);
       const { audienceGroups: _groups, ...fields } = opportunity;
       void _groups;
       const [restricted] = await db.insert(schema.opportunities).values({...fields, type:"internship", visibility:"MEMBERS", audienceMode:"targeted", tenantId, title:"Targeted fixture"}).returning();
