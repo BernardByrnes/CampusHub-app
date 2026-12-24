@@ -2560,7 +2560,7 @@ async function opportunityDraftEditProbe(): Promise<void> {
 }
 
 async function opportunityVettingAppendProbe(): Promise<void> {
-  const { appendOpportunityVettingInTransaction } = await import("@/server/repositories/opportunity-repository");
+  const { appendOpportunityVettingInTransaction, prepareOpportunityVettingAppendInTransaction } = await import("@/server/repositories/opportunity-repository");
   const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const opportunityId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const actorMembershipId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -2572,6 +2572,9 @@ async function opportunityVettingAppendProbe(): Promise<void> {
   const select = vi.fn();
   const insert = vi.fn();
   const transaction = { select, insert } as never;
+  expect(await prepareOpportunityVettingAppendInTransaction(transaction, scope, { ...facts, tenantId: opportunityId })).toBeNull();
+  expect(await prepareOpportunityVettingAppendInTransaction(transaction, { ...scope, tenantId: opportunityId }, facts)).toBeNull();
+  expect(await prepareOpportunityVettingAppendInTransaction(transaction, scope, { ...facts, actorMembershipId })).toBeNull();
   expect(await appendOpportunityVettingInTransaction(transaction, scope, { ...facts, tenantId: opportunityId })).toBeNull();
   expect(await appendOpportunityVettingInTransaction(transaction, scope, { ...facts, opportunityId: tenantId })).toBeNull();
   expect(await appendOpportunityVettingInTransaction(transaction, scope, { ...facts, checkedVersion: 2 })).toBeNull();

@@ -153,6 +153,9 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       throw new Error("The local AUTH engineering gate did not initialize.");
     }
 
+    // Confirm the live database identity before creating any synthetic fixture.
+    const dbIdentity = await runtime.db.execute(sql`select current_database() as name`);
+    expect(dbIdentity.rows[0]?.name).toBe(decodeURIComponent(new URL(testDatabaseUrl!).pathname.slice(1)));
     const tables = await runtime.db.execute(sql.raw(
       "SELECT " +
         "to_regclass('public.auth_users') AS auth_users, " +
@@ -646,6 +649,60 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       const edit = { kind: "edit", opportunityId: id, expectedVersion: 1 } as const;
       expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, edit, {...opportunity, title:"Updated Opportunity"})).toEqual({ outcome: "SAVED", id, version: 2 });
       expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, edit, opportunity)).toEqual({ outcome: "DENIED", code: "NOT_READY" });
+      // Integration-only composition. There is deliberately no completion gateway or success
+      // audit event. All synthetic publish grants and any historical append below roll back.
+      const { PostgresPrivilegedMutationAuthority } = await import("@/server/authorization/postgres-privileged-mutation-authority");
+      const { prepareOpportunityVettingAppendInTransaction: prepareCheck } = await import("@/server/repositories/opportunity-repository");
+      const vettingModes = ["manage-only", "password-only", "wrong-tenant", "disabled-module", "stale-version", "audit-unavailable"] as const;
+      for (const mode of vettingModes) {
+        let prepared = false, enteredWrite = false, historyInside = false, resultCode = "";
+        const rollback = new Error("End isolated vetting transaction");
+        await expect(db.transaction(async tx => {
+          if (mode !== "manage-only") {
+            await tx.insert(schema.roleGrants).values({ tenantId, membershipId, guildTermId: termId,
+              role: "publisher", moduleScope: "opportunity", capability: "opportunity.publish",
+              expiresAt: new Date(now.getTime() + 1800000) });
+          }
+          if (mode === "disabled-module") {
+            await tx.execute(sql`update tenant_module_states set enabled = false where tenant_id=${tenantId} and module='opportunity'`);
+          }
+          const scope = { tenantId, opportunityId: id, actorMembershipId: membershipId, expectedVersion: mode === "stale-version" ? 1 : 2 };
+          const facts = { tenantId, opportunityId: id, checkedVersion: scope.expectedVersion, checkedUrl: opportunity.applicationUrl,
+            providerIdentity: "unknown", paymentRequirement: "required", contactDetails: "unknown", awardingBody: "unknown",
+            domainMismatch: false, redirect: false, prohibitedDomain: null, prohibitedCategory: null, prohibitedBehaviour: null };
+          let write: Awaited<ReturnType<typeof prepareCheck>> = null;
+          const result = await new PostgresPrivilegedMutationAuthority().run(tx, {
+            request: { actor: { identitySubjectId: testUserId, membershipId, tenantId },
+              scope: { tenantId: mode === "wrong-tenant" ? randomUUID() : tenantId, module: "opportunity", resource: "opportunity" },
+              capability: "opportunity.publish", context: { tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L2" } },
+            capability: "opportunity.publish", moduleScope: "opportunity", resource: "opportunity",
+            mfaSessionReference: mode === "password-only" ? { ...reference, sessionId: oldSession.session.id } : reference,
+            prepareResource: async () => {
+              prepared = true;
+              write = await prepareCheck(tx, scope, facts);
+              return write ? true : "NOT_READY";
+            },
+            guardedMutation: async ({actorMembershipId, databaseTime}) => {
+              enteredWrite = true;
+              if (!write) throw new Error("Missing prepared test resource");
+              const recorded = await write(tx, actorMembershipId);
+              historyInside = recorded.actorMembershipId === membershipId && recorded.checkedVersion === 2 &&
+                recorded.checkedUrl === facts.checkedUrl && recorded.paymentRequirement === "required" &&
+                recorded.checkedAt >= databaseTime;
+              throw new Error("Synthetic downstream failure: no approved audit writer");
+            },
+          });
+          resultCode = result.ok ? "UNEXPECTED_SUCCESS" : result.code;
+          throw rollback; // includes the simulated post-write failure: never commit a classified denial
+        })).rejects.toBe(rollback);
+        expect({ prepared, enteredWrite, historyInside, resultCode }, mode).toEqual({
+          prepared: mode === "stale-version" || mode === "audit-unavailable",
+          enteredWrite: mode === "audit-unavailable", historyInside: mode === "audit-unavailable",
+          resultCode: mode === "audit-unavailable" ? "PERSISTENCE_FAILED" : mode === "stale-version" ? "NOT_READY" : "PERMISSION_DENIED",
+        });
+        expect((await db.execute(sql`select count(*)::int as n from opportunity_vetting_records where tenant_id=${tenantId} and opportunity_id=${id}`)).rows[0]?.n).toBe(0);
+        expect((await db.execute(sql`select count(*)::int as n from role_grants where tenant_id=${tenantId} and membership_id=${membershipId} and capability='opportunity.publish'`)).rows[0]?.n).toBe(0);
+      }
       const { audienceGroups: _groups, ...fields } = opportunity;
       void _groups;
       const [restricted] = await db.insert(schema.opportunities).values({...fields, type:"internship", visibility:"MEMBERS", audienceMode:"targeted", tenantId, title:"Targeted fixture"}).returning();

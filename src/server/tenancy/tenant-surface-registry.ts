@@ -3364,6 +3364,16 @@ export const tenantSurfaceRegistry = [
     operation: "readCurrentOpportunityVettingInTransaction",
   },
   {
+    id: "opportunity.repository.vetting-prepare",
+    category: "repository",
+    implementationPath: "src/server/repositories/opportunity-repository.ts",
+    surface: "prepareOpportunityVettingAppendInTransaction",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Locks the exact verified Tenant Membership and draft/version/URL; the one-use historical write stays inside the lock-owning transaction and final actor. This is not an authority or policy verdict.",
+    requiredNegativeTestIds: ["opportunity.vetting-append"],
+    operation: "prepareOpportunityVettingAppendInTransaction",
+  },
+  {
     id: "opportunity.repository.vetting-append",
     category: "repository",
     implementationPath: "src/server/repositories/opportunity-repository.ts",

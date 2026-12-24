@@ -141,43 +141,86 @@ export async function prepareOpportunityDraftEditInTransaction(
   };
 }
 
-/** Internal append-only historical checklist persistence. The caller must
- * establish current mutation authority, supply trusted observations (including
- * Platform policy facts), and write the required actor audit in the SAME
- * transaction. This helper is not an authorized vetting completion endpoint,
- * publish permission, override, or fresh Platform policy check. */
+type VettingScope = Readonly<{
+  tenantId: string; opportunityId: string; actorMembershipId: string; expectedVersion: number;
+}>;
+type VettingRow = typeof opportunityVettingRecords.$inferSelect;
+type PreparedVettingAppend = (transaction: Transaction, finalActorMembershipId: string) => Promise<VettingRow>;
+
+/** Internal historical persistence, NOT authority, checklist completion, override or publication.
+ * The caller must establish current authority, supply trusted observations (including Platform
+ * policy facts) and append the required actor audit in the same transaction. */
 export async function appendOpportunityVettingInTransaction(
-  transaction: Transaction,
-  scope: Readonly<{ tenantId: string; opportunityId: string; actorMembershipId: string; expectedVersion: number }>,
-  observations: unknown,
-): Promise<typeof opportunityVettingRecords.$inferSelect | null> {
+  transaction: Transaction, scope: VettingScope, observations: unknown,
+): Promise<VettingRow | null> {
+  const write = await prepareOpportunityVettingAppendInTransaction(transaction, scope, observations);
+  return write ? write(transaction, scope.actorMembershipId) : null;
+}
+
+/** Prepare in the existing authority boundary's resource-lock phase, never after its final
+ * clock/MFA check. No row is written here. The one-use writer is for its original, still-live
+ * transaction and final authoritative actor only. A null result means no write was prepared.
+ * A throw from the write must abort the entire business/audit transaction. */
+export async function prepareOpportunityVettingAppendInTransaction(
+  transaction: Transaction, scope: VettingScope, observations: unknown,
+): Promise<PreparedVettingAppend | null> {
   const { tenantId, opportunityId, actorMembershipId, expectedVersion } = scope;
   const facts = parseOpportunityVettingFacts(observations);
   if (!isUuid(tenantId) || !isUuid(opportunityId) || !isUuid(actorMembershipId) ||
       !facts || facts.tenantId !== tenantId || facts.opportunityId !== opportunityId ||
       facts.checkedVersion !== expectedVersion) return null;
 
+  const actorScope = and(eq(memberships.tenantId, tenantId), eq(memberships.id, actorMembershipId),
+    eq(memberships.lifecycle, "verified"));
+  const draftScope = and(eq(opportunities.tenantId, tenantId), eq(opportunities.id, opportunityId),
+    eq(opportunities.version, expectedVersion), eq(opportunities.lifecycle, "draft"),
+    eq(opportunities.applicationUrl, facts.checkedUrl));
   const actors = await transaction.select({ id: memberships.id }).from(memberships)
-    .where(and(eq(memberships.tenantId, tenantId), eq(memberships.id, actorMembershipId),
-      eq(memberships.lifecycle, "verified"))).for("share");
+    .where(actorScope).for("share");
   if (actors.length !== 1 || actors[0]?.id !== actorMembershipId) return null;
   const locked = await transaction.select({ id: opportunities.id }).from(opportunities)
-    .where(and(eq(opportunities.tenantId, tenantId), eq(opportunities.id, opportunityId),
-      eq(opportunities.version, expectedVersion), eq(opportunities.lifecycle, "draft"),
-      eq(opportunities.applicationUrl, facts.checkedUrl))).for("update");
+    .where(draftScope).for("update");
   if (locked.length !== 1 || locked[0]?.id !== opportunityId) return null;
 
-  const id = randomUUID();
-  const rows = await transaction.insert(opportunityVettingRecords).values({
-    ...facts, id, actorMembershipId, checkedAt: sql`clock_timestamp()`,
-  }).returning();
-  const row = rows[0];
-  if (rows.length !== 1 || !row || row.id !== id || row.actorMembershipId !== actorMembershipId ||
-      !(row.checkedAt instanceof Date) || !Number.isFinite(row.checkedAt.getTime()) ||
-      Object.entries(facts).some(([key, value]) => row[key as keyof typeof facts] !== value)) {
-    throw new Error("Unexpected Opportunity vetting insert result");
-  }
-  return row;
+  // A driver transaction object (and even the outer PostgreSQL transaction ID) can
+  // outlive a rolled-back savepoint. This private transaction-local marker is reverted
+  // with the locks. Only one outstanding prepared checklist is valid per transaction;
+  // a new preparation supersedes the old one. It is not a credential or authority.
+  const marker = randomUUID();
+  const marked = await transaction.execute(sql`select set_config('campushub.vetting_preparation', ${marker}, true) as marker`);
+  if (marked.rows[0]?.marker !== marker) return null;
+
+  let consumed = false;
+  return async (current, finalActorMembershipId) => {
+    if (consumed) throw new Error("Opportunity checklist preparation already used");
+    consumed = true;
+    if (current !== transaction || finalActorMembershipId !== actorMembershipId) {
+      throw new Error("Opportunity checklist preparation context changed");
+    }
+    // No new authority/resource locks after the final authority check. Insert from exactly
+    // the locked actor and draft; guard the real transaction lifetime even on a reused
+    // connection and reject same-transaction changes to a previously validated row.
+    const id = randomUUID();
+    const source = current.select({
+      id: sql`${id}::uuid`.as("id"), tenantId: opportunities.tenantId, opportunityId: opportunities.id,
+      checkedVersion: opportunities.version, checkedUrl: opportunities.applicationUrl,
+      actorMembershipId: memberships.id, checkedAt: sql`clock_timestamp()`.as("checked_at"),
+      providerIdentity: sql`${facts.providerIdentity}::text`.as("provider_identity"), paymentRequirement: sql`${facts.paymentRequirement}::text`.as("payment_requirement"),
+      contactDetails: sql`${facts.contactDetails}::text`.as("contact_details"), awardingBody: sql`${facts.awardingBody}::text`.as("awarding_body"),
+      domainMismatch: sql`${facts.domainMismatch}::boolean`.as("domain_mismatch"), redirect: sql`${facts.redirect}::boolean`.as("redirect"),
+      prohibitedDomain: sql`${facts.prohibitedDomain}::boolean`.as("prohibited_domain"), prohibitedCategory: sql`${facts.prohibitedCategory}::boolean`.as("prohibited_category"),
+      prohibitedBehaviour: sql`${facts.prohibitedBehaviour}::boolean`.as("prohibited_behaviour"),
+    }).from(opportunities).innerJoin(memberships, actorScope)
+      .where(and(draftScope, sql`current_setting('campushub.vetting_preparation', true) = ${marker}`));
+    const rows = await current.insert(opportunityVettingRecords).select(source).returning();
+    const row = rows[0];
+    if (rows.length !== 1 || !row || row.id !== id || row.actorMembershipId !== actorMembershipId ||
+        !(row.checkedAt instanceof Date) || !Number.isFinite(row.checkedAt.getTime()) ||
+        Object.entries(facts).some(([key, value]) => row[key as keyof typeof facts] !== value)) {
+      throw new Error("Unexpected Opportunity vetting insert result");
+    }
+    return row;
+  };
 }
 
 export type RecordedOpportunityVetting = Readonly<{
