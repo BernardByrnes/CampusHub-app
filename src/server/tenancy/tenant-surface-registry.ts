@@ -4181,7 +4181,7 @@ export const tenantSurfaceRegistry = [
     implementationPath: "src/server/publications/read-ordinary-publication-drafts.ts",
     surface: "readOrdinaryPublicationDrafts",
     tenantScope: "TENANT_SCOPED",
-    isolationStrategy: "Ordinary draft list/detail is restricted to exact current MFA, verified Membership, same-Tenant enabled Publication module and current edit authority within the existing transaction boundary.",
+    isolationStrategy: "Ordinary draft list/detail and minimal selected university name are restricted to exact current MFA, verified Membership, same-Tenant enabled Publication module and current edit authority within the existing locked transaction boundary; no label on denial.",
     requiredNegativeTestIds: ["publication.edit"],
     operation: "readOrdinaryPublicationDrafts",
   },

@@ -20,9 +20,11 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error("REDIRECT:" + url); } }));
 vi.mock("@/server/config/env", () => ({ getServerEnv: () => state.env }));
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn(async () => undefined) }));
 vi.mock("@/server/publications/read-ordinary-publication-drafts", () => ({ readOrdinaryPublicationDrafts: state.read }));
 vi.mock("@/server/publications/save-ordinary-publication-draft", () => ({ saveOrdinaryPublicationDraft: state.save }));
 
+const tenantDisplayName = "Synthetic Verified University & Campus";
 const draft: Publication = {
   id: "00000000-0000-4000-8000-000000000011",
   tenantId: "00000000-0000-4000-8000-000000000001",
@@ -38,7 +40,7 @@ beforeEach(() => {
   vi.stubEnv("CAMPUSHUB_AUTH_TEST_INTEGRATION", "1");
   vi.stubEnv("CAMPUSHUB_AUTH_TEST_DATABASE_URL", target);
   state.selectedTenant = "test-campus";
-  state.read.mockReset().mockResolvedValue({ status: "LIST", drafts: [], nextAfterId: null });
+  state.read.mockReset().mockResolvedValue({ status: "LIST", tenantDisplayName, drafts: [], nextAfterId: null });
   state.save.mockReset().mockResolvedValue({ outcome: "UPDATED", publication: draft });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -69,7 +71,7 @@ describe("isolated ordinary Publisher route", () => {
   it("renders authorized list with links and explicit cap, not body", async () => {
     const { body: _body, ...summary } = draft;
     void _body;
-    state.read.mockResolvedValue({ status: "LIST", drafts: [summary], nextAfterId: draft.id });
+    state.read.mockResolvedValue({ status: "LIST", tenantDisplayName, drafts: [summary], nextAfterId: draft.id });
     const html = renderToStaticMarkup(await PublisherPublicationsRoute({}));
     expect(state.read).toHaveBeenCalledWith(state.headers, "test-campus", undefined, undefined);
     expect(html).toContain(draft.title);
@@ -77,6 +79,26 @@ describe("isolated ordinary Publisher route", () => {
     expect(html).toContain("Older drafts");
     expect(html).toContain(`after=${draft.id}`);
     expect(html).not.toContain(draft.body);
+  });
+  it("renders the current verified university and direct session escape on the authorized list and editor", async () => {
+    const list = renderToStaticMarkup(await PublisherPublicationsRoute({}));
+    expect(list).toContain("Synthetic Verified University &amp; Campus");
+    expect(list).toContain("Switch university");
+    expect(list).toContain('href="/select-university"');
+    expect(list).toContain("Sign out");
+    expect(list).not.toContain("Foreign Campus");
+    state.read.mockResolvedValue({ status: "FOUND", tenantDisplayName, draft });
+    const editor = renderToStaticMarkup(await PublisherPublicationsRoute({ searchParams: Promise.resolve({ draft: draft.id }) }));
+    expect(editor).toContain("Synthetic Verified University &amp; Campus");
+    expect(editor).toContain("Switch university");
+    expect(editor).toContain("Sign out");
+    expect(editor).toContain("Back to publications");
+    expect((editor.match(/<form/g) ?? []).length).toBe(2);
+    state.read.mockResolvedValue({ status: "DENIED", tenantDisplayName: "Foreign Campus" });
+    const denied = renderToStaticMarkup(await PublisherPublicationsRoute({}));
+    expect(denied).not.toContain("Foreign Campus");
+    expect(denied).not.toContain("Switch university");
+    expect(denied).not.toContain("Sign out");
   });
   it("passes only a valid older-page identifier and links back to latest", async () => {
     const html = renderToStaticMarkup(await PublisherPublicationsRoute({ searchParams: Promise.resolve({ after: draft.id }) }));
@@ -95,10 +117,12 @@ describe("isolated ordinary Publisher route", () => {
     expect(state.save).not.toHaveBeenCalled();
   });
   async function getSave() {
-    state.read.mockResolvedValue({ status: "FOUND", draft });
+    state.read.mockResolvedValue({ status: "FOUND", tenantDisplayName, draft });
     const page = await PublisherPublicationsRoute({ searchParams: Promise.resolve({ draft: draft.id }) });
     const children = page.props.children as ReactElement<{ action: (previous: DraftEditorState, form: FormData) => Promise<DraftEditorState> }>[];
-    return children[1]!.props.action;
+    const editor = children.find(child => typeof child.props.action === "function");
+      if (!editor) throw new Error("Draft form action missing.");
+      return editor.props.action;
   }
   it("rechecks selected Tenant on save and denies a changed selection", async () => {
     const action = await getSave();

@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { PublicationDraftForm, type DraftEditorState } from "@/components/publisher/publication-draft-form";
-import { PublicationManagementPage, PublicationManagementUnavailable } from "@/components/publisher/publication-management-page";
+import { PublicationManagementPage, PublicationManagementUnavailable, PublicationWorkspaceContext } from "@/components/publisher/publication-management-page";
 import { getServerEnv } from "@/server/config/env";
 import { isUuid } from "@/domain/identifiers/uuid";
 
@@ -42,7 +42,7 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   if (afterId !== undefined && (typeof afterId !== "string" || !isUuid(afterId) || draftId !== undefined)) return <PublicationManagementUnavailable />;
   const { readOrdinaryPublicationDrafts } = await import("@/server/publications/read-ordinary-publication-drafts");
   const result = await readOrdinaryPublicationDrafts(await headers(), selectedTenant, draftId, afterId);
-  if (result.status === "LIST") return <PublicationManagementPage drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} />;
+  if (result.status === "LIST") return <PublicationManagementPage tenantDisplayName={result.tenantDisplayName} drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} />;
   if (result.status !== "FOUND" || draftId === undefined) return <PublicationManagementUnavailable />;
   const publicationId = draftId;
   const tenantSlug = selectedTenant;
@@ -64,7 +64,9 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   }
 
   return <main className="mx-auto max-w-4xl px-4 pt-6">
-    <Link href="/publisher/publications" className="inline-flex min-h-12 items-center text-sm font-semibold underline">Back to publications</Link>
+    <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName} />
+    <p className="mb-2 text-sm leading-6 text-slate-600">Save draft changes before switching universities or signing out.</p>
+    <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
     <PublicationDraftForm key={`${tenantSlug}:${publicationId}`} authorOfficeLabel={result.draft.authorOfficeLabel} draft={result.draft} action={save} />
   </main>;
 }

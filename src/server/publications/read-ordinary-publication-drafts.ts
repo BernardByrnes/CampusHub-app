@@ -10,11 +10,12 @@ import { PostgresPrivilegedMutationAuthority } from "@/server/authorization/post
 import { createRequestContextResolver } from "@/server/context/create-request-context-resolver";
 import { db } from "@/server/db/client";
 import { publications } from "@/server/db/schema/publication";
+import { tenants } from "@/server/db/schema/tenant";
 
 export type OrdinaryDraftSummary = Pick<Publication, "id" | "title" | "type" | "authorOfficeLabel" | "updatedAt" | "version">;
 type DraftReadResult =
-  | Readonly<{ status: "LIST"; drafts: OrdinaryDraftSummary[]; nextAfterId: string | null }>
-  | Readonly<{ status: "FOUND"; draft: Publication }>
+  | Readonly<{ status: "LIST"; tenantDisplayName: string; drafts: OrdinaryDraftSummary[]; nextAfterId: string | null }>
+  | Readonly<{ status: "FOUND"; tenantDisplayName: string; draft: Publication }>
   | Readonly<{ status: "DENIED" | "NOT_FOUND" }>;
 
 /**
@@ -63,10 +64,16 @@ export async function readOrdinaryPublicationDrafts(
         mfaSessionReference: reference,
         prepareResource: async () => true,
         guardedMutation: async () => {
+          // The PMAFB already holds the current scoped Tenant lock. Read only the
+          // name of that exact authorized Tenant; never infer a label from the cookie.
+          const [tenant] = await tx.select({ id: tenants.id, displayName: tenants.displayName })
+            .from(tenants).where(eq(tenants.id, context.tenantId)).limit(1);
+          if (!tenant || tenant.id !== context.tenantId || typeof tenant.displayName !== "string" || tenant.displayName.trim().length === 0) return { status: "DENIED" };
+          const tenantDisplayName = tenant.displayName;
           if (publicationId !== undefined) {
             const [row] = await tx.select().from(publications)
               .where(and(ordinary, eq(publications.id, publicationId))).limit(1);
-            return isPublication(row) ? { status: "FOUND", draft: row } : { status: "NOT_FOUND" };
+            return isPublication(row) ? { status: "FOUND", tenantDisplayName, draft: row } : { status: "NOT_FOUND" };
           }
           // The cursor is only an ordinary same-Tenant row ID. Resolve its
           // sort key in PostgreSQL, preserving full timestamp precision.
@@ -83,7 +90,7 @@ export async function readOrdinaryPublicationDrafts(
             version: publications.version,
           }).from(publications).where(and(ordinary, older))
             .orderBy(desc(publications.updatedAt), desc(publications.id)).limit(51);
-          return { status: "LIST", drafts: rows.slice(0, 50), nextAfterId: rows.length > 50 ? rows[49]!.id : null };
+          return { status: "LIST", tenantDisplayName, drafts: rows.slice(0, 50), nextAfterId: rows.length > 50 ? rows[49]!.id : null };
         },
       });
       return result.ok ? result.value : { status: "DENIED" };
