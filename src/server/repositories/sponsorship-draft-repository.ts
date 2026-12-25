@@ -91,8 +91,11 @@ async function transact(db:Database,work:(tx:Transaction)=>Promise<SponsorshipDr
 }
 async function dbClock(tx:Transaction):Promise<Date>{
   const rows=(await tx.execute(sql`select clock_timestamp() AS at`)).rows;
-  const at=rows.length===1?rows[0]?.at:null;
-  if(!(at instanceof Date)||!Number.isFinite(at.getTime()))throw Error("Unavailable authoritative clock");
+  const raw=rows.length===1?rows[0]?.at:null;
+  // Installed node-postgres Drizzle raw execution may return timestamptz as
+  // text (unlike modeled Date columns). Parse only the exact DB result.
+  const at=raw instanceof Date?raw:typeof raw==="string"?new Date(raw):null;
+  if(!at||!Number.isFinite(at.getTime()))throw Error("Unavailable authoritative clock");
   return at;
 }
 async function lockScope(tx:Transaction,s:Scope):Promise<boolean>{
