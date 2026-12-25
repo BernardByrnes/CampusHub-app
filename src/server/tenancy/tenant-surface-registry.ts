@@ -133,7 +133,7 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
   },
   "global.migrations": {
     category: "migration",
-    implementationPath: "drizzle/0028_quiz_persistence_review_candidate.sql",
+    implementationPath: "drizzle/0029_sponsorship_persistence_review_candidate.sql",
   },
   "fixtures.services.factory": {
     category: "infrastructure",
@@ -592,6 +592,16 @@ export const REVIEWED_NON_CALLABLE_EXPORT_CONTRACTS = [
     expectedAstForm: "CallExpression",
   },
   {
+    implementationPath: "src/server/db/schema/sponsorship.ts",
+    exportName: "sponsors",
+    expectedAstForm: "CallExpression",
+  },
+  {
+    implementationPath: "src/server/db/schema/sponsorship.ts",
+    exportName: "sponsorPlacements",
+    expectedAstForm: "CallExpression",
+  },
+  {
     implementationPath: "src/server/db/schema/organisers.ts",
     exportName: "organisers",
     expectedAstForm: "CallExpression",
@@ -790,6 +800,11 @@ export const REVIEWED_NON_CALLABLE_REEXPORT_CONTRACTS = [
   {
     implementationPath: "src/server/db/schema/index.ts",
     moduleSpecifier: "./quiz",
+    exportForm: "ExportAllDeclaration",
+  },
+  {
+    implementationPath: "src/server/db/schema/index.ts",
+    moduleSpecifier: "./sponsorship",
     exportForm: "ExportAllDeclaration",
   },
 ] as const;
@@ -1775,6 +1790,28 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["quiz-retry-receipts.persistence"],
     databaseObjectName: "quiz_retry_receipts",
     operation: "table:quiz_retry_receipts",
+  },
+  {
+    id: "sponsors.persistence",
+    category: "model",
+    implementationPath: "src/server/db/schema/sponsorship.ts",
+    surface: "sponsors",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Tenant-owned Sponsor identity and monotonic current revision; no contact, personal behavior or authority projection. Custom SQL freezes Tenant and identity.",
+    requiredNegativeTestIds: ["sponsors.persistence"],
+    databaseObjectName: "sponsors",
+    operation: "table:sponsors",
+  },
+  {
+    id: "sponsor-placements.persistence",
+    category: "model",
+    implementationPath: "src/server/db/schema/sponsorship.ts",
+    surface: "sponsor_placements",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Composite same-Tenant Sponsor, optional Campus and creator/approver/suspender Membership references; immutable exact approved material and chronology, versioned suspension. Opaque creative reference is not media authority; no live policy or metrics.",
+    requiredNegativeTestIds: ["sponsor-placements.persistence"],
+    databaseObjectName: "sponsor_placements",
+    operation: "table:sponsor_placements",
   },
   {
     id: "publication.persistence",
@@ -3316,8 +3353,8 @@ export const tenantSurfaceRegistry = [
   {
     id: "global.migrations",
     category: "migration",
-    implementationPath: "drizzle/0028_quiz_persistence_review_candidate.sql",
-    surface: "Drizzle migration history through 0028 (Quiz local candidate unapplied outside disposable tests)",
+    implementationPath: "drizzle/0029_sponsorship_persistence_review_candidate.sql",
+    surface: "Drizzle migration history through 0029 (Quiz and Sponsorship local candidates unapplied outside disposable tests)",
     tenantScope: "GLOBAL_NON_TENANT",
     isolationStrategy: "Migration files change schema ownership constraints and do not serve runtime resource data.",
     requiredNegativeTestIds: [],
@@ -3352,8 +3389,9 @@ export const tenantSurfaceRegistry = [
       "drizzle/0026_opportunity_assessment_audit.sql",
       "drizzle/0027_opportunity_vetting_history_append_only.sql",
       "drizzle/0028_quiz_persistence_review_candidate.sql",
+      "drizzle/0029_sponsorship_persistence_review_candidate.sql",
     ],
-    migrationHead: "drizzle/0028_quiz_persistence_review_candidate.sql",
+    migrationHead: "drizzle/0029_sponsorship_persistence_review_candidate.sql",
   },
   {
     id: "organisers.persistence",

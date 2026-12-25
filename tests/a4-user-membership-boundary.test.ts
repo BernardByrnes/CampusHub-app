@@ -281,6 +281,8 @@ describe("A4 User/Membership boundary", () => {
       "result_revisions",
       "results",
       "role_grants",
+      "sponsor_placements",
+      "sponsors",
       "sports",
       "teams",
       "tenant_academic_year_config",
@@ -351,6 +353,8 @@ describe("A4 User/Membership boundary", () => {
       "result_revisions",
       "results",
       "role_grants",
+      "sponsor_placements",
+      "sponsors",
       "sports",
       "teams",
       "tenant_academic_year_config",
@@ -454,6 +458,13 @@ describe("A4 User/Membership boundary", () => {
       "quiz_attempt_generations.(tenant_id,membership_id,source_id,generation,attempt_id,completed_version)",
       "quiz_completion_sources.(tenant_id,membership_id,source_id,claim_id,ledger_id)",
       "quiz_retry_receipts.(tenant_id,membership_id,source_id,generation,completed_version,accepted_at)",
+      "sponsors.(tenant_id,id)",
+      "sponsor_placements.(tenant_id,id,sponsor_id)",
+      "sponsor_placements.sponsor_version",
+      "sponsor_placements.creative_ref",
+      "sponsor_placements.(tenant_id,creator_membership_id)",
+      "sponsor_placements.(tenant_id,approved_by_membership_id)",
+      "sponsor_placements.(tenant_id,suspended_by_membership_id)",
       "RequestContext.tenantId",
       "RequestContext.membershipId",
       "Publication collection cursor.id",
@@ -513,6 +524,13 @@ describe("A4 User/Membership boundary", () => {
       "xp_event_rsvp_source_claims.tenant_id -> tenants.id",
       "xp_event_rsvp_source_claims.(tenant_id,source_claim_id) -> xp_source_claims.(tenant_id,id)",
       "xp_event_rsvp_source_claims.(tenant_id,event_id) -> events.(tenant_id,id)",
+      "sponsors.tenant_id -> tenants.id",
+      "sponsor_placements.tenant_id -> tenants.id",
+      "sponsor_placements.(tenant_id,sponsor_id) -> sponsors.(tenant_id,id)",
+      "sponsor_placements.(tenant_id,campus_id) -> campuses.(tenant_id,id)",
+      "sponsor_placements.(tenant_id,creator_membership_id) -> memberships.(tenant_id,id)",
+      "sponsor_placements.(tenant_id,approved_by_membership_id) -> memberships.(tenant_id,id)",
+      "sponsor_placements.(tenant_id,suspended_by_membership_id) -> memberships.(tenant_id,id)",
     ]) {
       expect(inventory).toContain(`| \`${identifier}\``);
     }
@@ -548,6 +566,21 @@ describe("A4 User/Membership boundary", () => {
     ]);
     expect(columnNames("quiz_attempt_generations")).toContain("snapshot_key_id");
     expect(columnNames("xp_ledger_entries")).not.toContain("intent_mac");
+  });
+
+  it("keeps Sponsorship resource ownership and governance actors Tenant-local, not student behavior or credentials", () => {
+    expect(columnNames("sponsors")).toEqual(["id","tenant_id","version","name","category","created_at","updated_at"]);
+    const columns=columnNames("sponsor_placements");
+    expect(columns).toEqual(expect.arrayContaining([
+      "tenant_id","sponsor_id","sponsor_version","creative_ref","campus_id",
+      "creator_membership_id","approved_by_membership_id","suspended_by_membership_id",
+    ]));
+    expect(columns.filter(name=>name.endsWith("membership_id")).sort()).toEqual([
+      "approved_by_membership_id","creator_membership_id","suspended_by_membership_id",
+    ]);
+    for(const names of [columnNames("sponsors"),columns]) {
+      expect(names.some(name=>/^(user_id|auth_user_id|identity_subject_id|global_user_id|contact|notes|view_count|click_count|viewer|token|receipt)/.test(name))).toBe(false);
+    }
   });
 
   it("classifies current Membership fields as Tenant-local and guards future Global account fields", () => {

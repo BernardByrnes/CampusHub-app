@@ -267,3 +267,24 @@ Seven locally registered Tenant-owned relations preserve the existing A2/A4 rule
 | `quiz_retry_receipts.(tenant_id,membership_id,source_id,generation,completed_version,accepted_at)` | Exact same-owner private completed-generation link, one opaque idempotency key, separate receipt-purpose key ID/MAC and accepted UTC+48 elapsed hours. Never a behavioral source ID, Global User link, public/support/audit/ledger projection or raw selected answer. Snapshot MAC/key ID private and independent. | Private limited receipt, no actual key/cleanup/rights approval |
 
 The four exact circular/reciprocal deferred foreign keys (edition current snapshot, attempt current generation, typed completion to generation and XP claim) and append-only/terminal/receipt triggers remain custom SQL 0028 constraints as in existing XP reciprocal convention, not modeled as immediate Drizzle FKs. Actual restricted projection/role permissions, signed producer, physical row deletion/backup/rights/key management require their separate A3/A6/A7 and feature reviews. The local migration metadata and real isolated catalog/negative evidence do not establish real release or data policy.
+
+## V1.4 local Sponsorship 0029 identifier inventory — isolated candidate, no serving
+
+| Identifier / relationship | Classification and boundary | Current state |
+| --- | --- | --- |
+| `sponsors.(tenant_id,id)` | Tenant-local Sponsor identity; no Global User, account, private contact or notes. | Local structural candidate |
+| `sponsor_placements.(tenant_id,id,sponsor_id)` | Tenant-local ad/flight and exact same-Tenant Sponsor; one placement identity. | Local structural candidate |
+| `sponsor_placements.sponsor_version` | Immutable exact approved Sponsor name/category revision snapshot, not FK to mutable revision; current Sponsor recheck still required. | Local structural candidate |
+| `sponsor_placements.creative_ref` | Opaque creative reference only; not approved media relation, external URL, asset identity authority or student identifier. A8 held. | Local structural candidate |
+| `sponsor_placements.(tenant_id,creator_membership_id)` | Same-Tenant governance actor, not a student viewing/clicking or behavior identifier. | Local structural candidate |
+| `sponsor_placements.(tenant_id,approved_by_membership_id)` | Same-Tenant approval actor bound exact version/material/affirmation/policy/chronology; not a role or identity proof by itself. | Local structural candidate |
+| `sponsor_placements.(tenant_id,suspended_by_membership_id)` | Same-Tenant safety suspension actor, no student metrics. | Local structural candidate |
+| `sponsors.tenant_id -> tenants.id` | Tenant ownership FK with RESTRICT. | Local structural candidate |
+| `sponsor_placements.tenant_id -> tenants.id` | Tenant ownership FK with RESTRICT. | Local structural candidate |
+| `sponsor_placements.(tenant_id,sponsor_id) -> sponsors.(tenant_id,id)` | Same-Tenant Sponsor FK with RESTRICT. | Local structural candidate |
+| `sponsor_placements.(tenant_id,campus_id) -> campuses.(tenant_id,id)` | Optional exact same-Tenant Campus targeting; university iff null; no assurance/behavior targeting. | Local structural candidate |
+| `sponsor_placements.(tenant_id,creator_membership_id) -> memberships.(tenant_id,id)` | Exact same-Tenant governance actor. | Local structural candidate |
+| `sponsor_placements.(tenant_id,approved_by_membership_id) -> memberships.(tenant_id,id)` | Exact same-Tenant governance approval actor. | Local structural candidate |
+| `sponsor_placements.(tenant_id,suspended_by_membership_id) -> memberships.(tenant_id,id)` | Exact same-Tenant governance suspension actor. | Local structural candidate |
+
+No metrics/event/identity joins, Global User behavior, private sponsor contact, real creative/policy/authority, A6 writer or user-facing serving. A3/A6/A7/A8/A11/FG14/OD09/OD13 applicable gates remain. Exact independently reviewed additive local schema and custom SQL structural guards only; existing/shared/production DB unchanged.

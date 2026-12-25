@@ -11,3 +11,4 @@ export * from "./sports";
 export * from "./events";
 export * from "./opportunities";
 export * from "./tenant";
+export * from "./sponsorship";

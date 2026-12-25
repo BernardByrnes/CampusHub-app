@@ -204,6 +204,13 @@
       "when": 1798189218927,
       "tag": "0028_quiz_persistence_review_candidate",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798200621550,
+      "tag": "0029_sponsorship_persistence_review_candidate",
+      "breakpoints": true
     }
   ]
 }

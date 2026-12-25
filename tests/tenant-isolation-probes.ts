@@ -83,6 +83,8 @@ import {
   quizAttemptGenerations,
   quizCompletionSources,
   quizRetryReceipts,
+  sponsors,
+  sponsorPlacements,
   organisers,
   tenants,
   type MembershipRow,
@@ -2849,6 +2851,55 @@ function xpPersistenceProbe(): void {
   );
 }
 
+function sponsorshipPersistenceProbe(): void {
+  // This is structural A2 evidence, not a raw-SQL Tenant access guarantee,
+  // current Sponsor/asset policy, actual role, or publisher authorization.
+  const belongs = (table: unknown, local: string[], foreign: string[], referenced: string) => {
+    expect(getTableConfig(table as never).foreignKeys.some(fk => {
+      const ref = fk.reference();
+      return getTableConfig(ref.foreignTable).name === referenced &&
+        ref.columns.map(column => column.name).join(",") === local.join(",") &&
+        ref.foreignColumns.map(column => column.name).join(",") === foreign.join(",") &&
+        fk.onDelete === "restrict" && fk.onUpdate === "restrict";
+    })).toBe(true);
+  };
+  for (const model of [sponsors,sponsorPlacements]) {
+    const config=getTableConfig(model);
+    expect(config.columns.find(column=>column.name==="tenant_id")?.notNull).toBe(true);
+    expect(config.uniqueConstraints.some(constraint=>
+      constraint.columns.map(column=>column.name).join(",")==="tenant_id,id")).toBe(true);
+    belongs(model,["tenant_id"],["id"],"tenants");
+    expect(config.columns.map(column=>column.name).some(name=>
+      /^(global_user_id|user_id|auth_user_id|identity_subject_id|membership_id|contact|notes|views|clicks)$/.test(name))).toBe(false);
+  }
+  belongs(sponsorPlacements,["tenant_id","sponsor_id"],["tenant_id","id"],"sponsors");
+  belongs(sponsorPlacements,["tenant_id","campus_id"],["tenant_id","id"],"campuses");
+  for (const actor of ["creator_membership_id","approved_by_membership_id","suspended_by_membership_id"]) {
+    belongs(sponsorPlacements,["tenant_id",actor],["tenant_id","id"],"memberships");
+  }
+  const placement=getTableConfig(sponsorPlacements);
+  expect(placement.columns.find(column=>column.name==="campus_id")?.notNull).toBe(false);
+  expect(placement.columns.find(column=>column.name==="creative_ref")?.notNull).toBe(true);
+  expect(placement.foreignKeys.some(fk=>fk.reference().columns.some(column=>column.name==="creative_ref"))).toBe(false);
+  expect(placement.checks.map(check=>check.name)).toEqual(expect.arrayContaining([
+    "sponsor_placements_scope_shape","sponsor_placements_approval_shape","sponsor_placements_suspension_shape",
+  ]));
+  const ddl=readFileSync(new URL("../drizzle/0029_sponsorship_persistence_review_candidate.sql",import.meta.url),"utf8").replace(/\r\n/g,"\n");
+  const reviewed=readFileSync(new URL("../docs/architecture/sponsorship-persistence-v14/sponsorship.review.sql",import.meta.url),"utf8").replace(/\r\n/g,"\n");
+  expect(ddl.replace(/^--> statement-breakpoint\n/gm,"")).toBe(reviewed);
+  // Drizzle cannot model the reviewed SQL-only transition/removal guards.
+  for (const checkText of [
+    "BEFORE INSERT OR UPDATE ON public.sponsors",
+    "BEFORE INSERT OR UPDATE ON public.sponsor_placements",
+    "NEW.approval_policy_checked_at<OLD.updated_at",
+    "NEW.updated_at IS DISTINCT FROM NEW.approved_at",
+    "NEW.updated_at IS DISTINCT FROM NEW.suspended_at",
+    "BEFORE DELETE ON public.sponsors",
+    "BEFORE DELETE ON public.sponsor_placements",
+    "BEFORE TRUNCATE ON public.sponsors",
+    "BEFORE TRUNCATE ON public.sponsor_placements",
+  ]) expect(ddl).toContain(checkText);
+}
 function quizPersistenceProbe(): void {
   const models = [
     [quizEditions, ["tenant_id", "id"]],
@@ -3503,6 +3554,8 @@ export const tenantIsolationProbeRegistry: Readonly<
   "quiz-attempt-generations.persistence": quizPersistenceProbe,
   "quiz-completion-sources.persistence": quizPersistenceProbe,
   "quiz-retry-receipts.persistence": quizPersistenceProbe,
+  "sponsors.persistence": sponsorshipPersistenceProbe,
+  "sponsor-placements.persistence": sponsorshipPersistenceProbe,
   "quiz.repository-own-scope": quizRepositoryOwnScopeProbe,
   "xp.own-summary-scope": ownXpSummaryScopeProbe,
   "quiz.cap-lock": quizCommonCapLockProbe,

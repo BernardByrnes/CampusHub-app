@@ -68,6 +68,8 @@ function implementationPathForDatabaseObject(
     quiz_attempt_generations: "src/server/db/schema/quiz.ts",
     quiz_completion_sources: "src/server/db/schema/quiz.ts",
     quiz_retry_receipts: "src/server/db/schema/quiz.ts",
+    sponsors: "src/server/db/schema/sponsorship.ts",
+    sponsor_placements: "src/server/db/schema/sponsorship.ts",
     organisers: "src/server/db/schema/organisers.ts",
   };
 
@@ -1995,6 +1997,29 @@ describe("Tenant isolation governance registry", () => {
     expect(discoverUnsupportedOperationFormsFromSource(
       "src/server/db/schema/other.ts",
       'export * from "./quiz";',
+    )).not.toEqual([]);
+  });
+
+  it("recognizes only the two exact Sponsorship declarative bindings and schema barrel edge", () => {
+    for (const name of ["sponsors","sponsorPlacements"]) {
+      expect(discoverUnsupportedOperationFormsFromSource(
+        "src/server/db/schema/sponsorship.ts", `export const ${name} = pgTable("synthetic_table", {});`,
+      )).toEqual([]);
+    }
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/sponsorship.ts", 'export const extraSponsorService = pgTable("extra", {});',
+    )).not.toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/other.ts", 'export const sponsors = pgTable("sponsors", {});',
+    )).not.toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/index.ts", 'export * from "./sponsorship";',
+    )).toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/index.ts", 'export * from "./sponsorship-service";',
+    )).not.toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/other.ts", 'export * from "./sponsorship";',
     )).not.toEqual([]);
   });
 
