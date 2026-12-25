@@ -230,6 +230,67 @@ describe("Event RSVP domain contract", () => {
     }))).toEqual({ allowed: false, code: "ASSURANCE_REQUIRED" });
   });
 
+  it("characterizes all 256 overlapping frozen GSC-14 denial combinations using the existing Event policies", () => {
+    // Independent frozen order: stages 1..8. The final transition is tested separately
+    // only if participation succeeds; this test adapter is not a new runtime evaluator.
+    const order = ["TENANT_SUSPENDED", "MODULE_DISABLED", "RESOURCE_NOT_ACTIVE",
+      "MEMBERSHIP_STATE_INELIGIBLE", "ASSURANCE_REQUIRED", "AUDIENCE_INELIGIBLE",
+      "PREREQUISITE_MISSING", "VERSION_CONFLICT"] as const;
+    const audience = { ...campusAudience, groups: [
+      {dimension:"academic_year" as const,provenancePolicy:"authoritative_only" as const,academicYears:[2]},
+      ...campusAudience.groups,
+    ] };
+    const counts = new Map<string,number>();
+    for (let mask = 0; mask < 256; mask++) {
+      const bad = (step:number) => (mask & (1 << step)) !== 0;
+      const verdict = evaluateEventParticipation(participationInput({
+        tenantStatus:bad(0) ? "suspended" : "active",
+        moduleEnabled:!bad(1),
+        event:event({audienceMode:"targeted",lifecycle:bad(2) ? "draft" : "published"}),
+        membershipLifecycle:bad(3) ? "stale" : "verified",
+        assuranceLevel:bad(4) ? "L0" : "L1",
+        audience,
+        membershipFacts:{...campusFacts,
+          campus:{value:bad(5) ? OTHER_CAMPUS_ID : CAMPUS_ID,provenance:"institution_verified"},
+          academicYear:bad(6) ? {value:null,provenance:"optional"} : {value:2,provenance:"institution_verified"},
+        },
+      }));
+      const first = order.findIndex((_reason,stage)=>bad(stage));
+      if (first < 0 || first === 7) {
+        expect(verdict, "mask="+mask).toEqual({allowed:true});
+        const transition=resolveEventRsvpTransition({state:"going",version:3},{
+          requestedState:"interested",expectedParticipationVersion:bad(7)?2:3,
+        });
+        expect(transition, "mask="+mask).toEqual(first===7 ? {kind:"VERSION_CONFLICT"} : {kind:"UPDATE",nextVersion:4});
+      } else {
+        expect(verdict, "mask="+mask).toEqual({allowed:false,code:order[first]});
+      }
+      const label = first < 0 ? "ALLOWED" : order[first];
+      counts.set(label,(counts.get(label)??0)+1);
+    }
+    expect([...order.map(reason=>counts.get(reason)), counts.get("ALLOWED")]).toEqual([128,64,32,16,8,4,2,1,1]);
+  });
+
+  it("characterizes existing Event thresholds, on-leave domain eligibility and named identity/resource edge precedence",()=>{
+    for(const lifecycle of ["unverified","pending_review","stale","alumni","transferred_out","participation_suspended","suspended","closed"]){
+      expect(evaluateEventParticipation(participationInput({membershipLifecycle:lifecycle,assuranceLevel:"L0",audience:null})),lifecycle)
+        .toEqual({allowed:false,code:"MEMBERSHIP_STATE_INELIGIBLE"});
+    }
+    for(const [visibility,assurance,allowed] of [
+      ["PUBLIC","L0",false],["PUBLIC","L1",true],["MEMBERS","L1",true],
+      ["VERIFIED_MEMBERS","L1",false],["VERIFIED_MEMBERS","L2",true],["MEMBERS","L3",true],
+    ] as const){
+      expect(evaluateEventParticipation(participationInput({event:event({visibility}),assuranceLevel:assurance})))
+        .toEqual(allowed?{allowed:true}:{allowed:false,code:"ASSURANCE_REQUIRED"});
+    }
+    expect(evaluateEventParticipation(participationInput({membershipLifecycle:"on_leave"}))).toEqual({allowed:true});
+    expect(evaluateEventParticipation(participationInput({membershipLifecycle:"on_leave",assuranceLevel:"L0"}))).toEqual({allowed:false,code:"ASSURANCE_REQUIRED"});
+    expect(evaluateEventParticipation(participationInput({membershipBindingValid:false,now:STARTS_AT,assuranceLevel:"L0"}))).toEqual({allowed:false,code:"RESOURCE_NOT_ACTIVE"});
+    expect(evaluateEventParticipation(participationInput({moduleVersion:0,event:null}))).toEqual({allowed:false,code:"MODULE_DISABLED"});
+    expect(evaluateEventParticipation(participationInput({event:event({lifecycle:"cancelled"}),membershipLifecycle:"stale"}))).toEqual({allowed:false,code:"INVALID_STATE"});
+    expect(evaluateEventParticipation(participationInput({membershipBindingValid:false,membershipLifecycle:"stale"}))).toEqual({allowed:false,code:"TENANT_SCOPE_NOT_FOUND"});
+  });
+
   it("implements create, update, withdrawal, conflict, and semantic no-op rules", () => {
     expect(resolveEventRsvpTransition(null, {
       requestedState: "going",
