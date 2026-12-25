@@ -14,6 +14,9 @@ const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const fingerprintKey={id:id(90),material:randomBytes(32)};
 const otherKey={id:id(91),material:randomBytes(32)};
 const wrongSameId={id:fingerprintKey.id,material:randomBytes(32)};
+const receiptKey={id:id(93),material:randomBytes(32)};
+const otherReceiptKey={id:id(94),material:randomBytes(32)};
+const wrongReceiptSameId={id:receiptKey.id,material:randomBytes(32)};
 const tenantId=id(1),membershipId=id(2),editionId=id(3),subject="signed-synthetic-account";
 const edition:QuizEdition={tenantId,id:editionId,day:"2026-12-25",timezone:"Africa/Kampala",
   opensAt:new Date("2026-12-24T21:00:00Z"),closesAt:new Date("2026-12-25T21:00:00Z")};
@@ -49,7 +52,7 @@ function command(attempt:QuizAttempt,n=4,key=id(7),source=snapshot){
 }
 function finish(attempt=start(), overrides:Partial<Parameters<typeof proposeQuizFinalization>[0]>={}){
   return proposeQuizFinalization({facts:facts({databaseTime:afterMidnight}),attempt,command:command(attempt),
-    ownResultReadAllowed:true,fingerprintKey,lockedAwardDay:"2026-12-26",awardedBefore:0,priorClaim:null,...overrides});
+    ownResultReadAllowed:true,fingerprintKey,receiptKey,lockedAwardDay:"2026-12-26",awardedBefore:0,priorClaim:null,...overrides});
 }
 function finalized(result:ReturnType<typeof proposeQuizFinalization>){
   if(result.kind!=="FINALIZE_ATOMIC_CANDIDATE")throw Error("unexpected "+result.kind);
@@ -176,13 +179,13 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
     const later=facts({databaseTime:new Date(expiry.getTime()+1)});
     expect(finish(done.next,{facts:justBefore,command:original})).toEqual({kind:"REPLAY",result:done.result});
     expect(finish(done.next,{facts:justBefore,command:command(open,3)}).kind).toBe("IDEMPOTENCY_CONFLICT");
-    expect(finish(done.next,{facts:atExpiry,command:original,fingerprintKey:undefined})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
+    expect(finish(done.next,{facts:atExpiry,command:original,fingerprintKey:undefined,receiptKey:undefined})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
     expect(finish(done.next,{facts:later,command:command(open,3),fingerprintKey:otherKey})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
     expect(finish(done.next,{facts:later,command:command(open,3,id(89))})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
     const purged:QuizAttempt={...done.next,receipt:null};
     expect(readOwnQuizResult(atExpiry,purged,true)).toEqual(done.result);
     expect(finish(purged,{facts:justBefore,command:original}).kind).toBe("UNAVAILABLE");
-    expect(finish(purged,{facts:atExpiry,command:original,fingerprintKey:undefined})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
+    expect(finish(purged,{facts:atExpiry,command:original,fingerprintKey:undefined,receiptKey:undefined})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
     expect(proposeQuizStart(atExpiry,purged,true,id(8),undefined,true).kind).toBe("ALREADY_COMPLETED");
     expect(finish(done.next,{facts:later,command:original,ownResultReadAllowed:false}).kind).toBe("DENIED");
     expect(finish(done.next,{facts:facts({databaseTime:expiry,membership:{...facts().membership!,identitySubjectId:"foreign"}}),command:original}).kind).toBe("DENIED");
@@ -226,7 +229,7 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
     expect(open.lineage.fingerprintKeyId).toBe(fingerprintKey.id);
     const other=proposeQuizStart(facts(),null,true,id(6),otherKey,true);
     if(other.kind!=="CREATE_ONCE")throw Error("second synthetic start rejected");
-    expect(finalized(finish(other.attempt,{fingerprintKey:otherKey})).next.receipt.intentDigest).not.toEqual(done.next.receipt.intentDigest);
+    expect(finalized(finish(other.attempt,{fingerprintKey:otherKey,receiptKey:otherReceiptKey})).next.receipt.intentDigest).not.toEqual(done.next.receipt.intentDigest);
     expect(done.next.receipt.intentDigest).not.toBe(open.lineage.snapshotDigest);
     expect(JSON.stringify(done.next)).not.toContain(JSON.stringify(command(open).answers));
     expect(JSON.stringify(readOwnQuizResult(facts(),done.next,true))).not.toMatch(/fingerprint|digest|receipt|answer/);
@@ -234,8 +237,15 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
     expect(projectOwnedOpenQuizQuestions(facts(),open,wrongSameId)).toBeNull();
     expect(finish(open,{fingerprintKey:otherKey}).kind).toBe("DENIED");
     expect(finish(open,{fingerprintKey:wrongSameId}).kind).toBe("VERSION_CONFLICT");
-    expect(finish(done.next,{command:command(open),fingerprintKey:otherKey}).kind).toBe("DENIED");
-    expect(finish(done.next,{command:command(open),fingerprintKey:wrongSameId}).kind).toBe("IDEMPOTENCY_CONFLICT");
+    expect(finish(done.next,{command:command(open),fingerprintKey:undefined}).kind).toBe("REPLAY");
+    expect(finish(done.next,{command:command(open),receiptKey:otherReceiptKey}).kind).toBe("DENIED");
+    expect(finish(done.next,{command:command(open),receiptKey:wrongReceiptSameId}).kind).toBe("IDEMPOTENCY_CONFLICT");
+    expect(done.next.receipt.keyId).toBe(receiptKey.id);
+    expect(finish(open,{receiptKey:fingerprintKey}).kind).toBe("DENIED");
+    expect(finish(open,{receiptKey:{id:receiptKey.id,material:fingerprintKey.material}}).kind).toBe("DENIED");
+    expect(finish(open,{receiptKey:undefined}).kind).toBe("DENIED");
+    // Receipt key retirement doesn't invalidate the live question snapshot.
+    expect(projectOwnedOpenQuizQuestions(facts(),open,fingerprintKey)).toHaveLength(5);
   });
   it("requires the trusted own-read outcome before even current-state or version conflicts",()=>{
     const open=start(),done=finalized(finish(open));
