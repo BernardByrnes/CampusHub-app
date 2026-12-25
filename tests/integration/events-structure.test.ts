@@ -192,23 +192,72 @@ type RestrictedEventRuntime = Readonly<{
   roleName: string;
 }>;
 
+/** Cluster-global role operations are allowed only in the documented fresh CI
+ * service or the separately verified, uniquely named disposable role fixture.
+ * Never run them on the shared PC1 :55435 PostgreSQL cluster. */
+async function assertIsolatedRoleFixtureCluster(): Promise<void> {
+  const url = new URL(configuredDatabaseUrl);
+  const name = decodeURIComponent(url.pathname.slice(1));
+  const ci = process.env.CI === "true" && process.env.GITHUB_ACTIONS === "true" &&
+    url.hostname === "127.0.0.1" && url.port === "5432" && name === "campushub_ci" && url.username === "campushub_ci";
+  const disposable = url.hostname === "127.0.0.1" && url.port !== "55435" && url.username === "postgres" &&
+    /^campushub_event_role_[a-f0-9]{16}_auth_test$/.test(name) &&
+    process.env.CAMPUSHUB_EVENT_ROLE_FIXTURE_DB === name &&
+    process.env.CAMPUSHUB_EVENT_ROLE_FIXTURE_PORT === url.port;
+  if (!ci && !disposable) throw new Error("Restricted Event role proof requires an explicitly isolated synthetic PostgreSQL cluster.");
+  const live = (await getPool().query<{ db: string; oid: string; owner: string; port: number; role: string; sameLogin: boolean; systemId: string }>(
+    'select current_database() db,(select oid::text from pg_database where datname=current_database()) oid,(select datdba::text from pg_database where datname=current_database()) owner,inet_server_port() port,current_user role,current_user=session_user as "sameLogin",(select system_identifier::text from pg_control_system()) as "systemId"',
+  )).rows[0];
+  if (!live || live.db !== name || live.port !== 5432 || !live.sameLogin || live.role !== (ci ? "campushub_ci" : "postgres") || (disposable &&
+      (live.oid !== process.env.CAMPUSHUB_EVENT_ROLE_FIXTURE_OID || live.owner !== process.env.CAMPUSHUB_EVENT_ROLE_FIXTURE_OWNER_OID ||
+       live.systemId !== process.env.CAMPUSHUB_EVENT_ROLE_FIXTURE_SYSTEM_ID))) {
+    throw new Error("Isolated Event role fixture identity did not match.");
+  }
+}
+
+// Only this legacy synthetic role, never a production or shared DB grant plan.
+// Explicit column cleanup: table-wide REVOKE does not remove column grants.
+async function removeRestrictedEventFixtureRole(quotedRole: string): Promise<void> {
+  const adminPool = getPool();
+  await adminPool.query(`revoke update (updated_at) on "tenants", "campuses", "memberships", "guild_terms", "role_grants", "organisers" from ${quotedRole}`);
+  await adminPool.query(`revoke update (lifecycle, version, updated_at) on "events" from ${quotedRole}`);
+  await adminPool.query(`revoke select (id, two_factor_enabled), update (updated_at) on "auth_users" from ${quotedRole}`);
+  await adminPool.query(`revoke select (id, user_id, created_at, mfa_verified_at, expires_at), update (updated_at) on "auth_sessions" from ${quotedRole}`);
+  await adminPool.query(`revoke select (id, user_id, verified), update (id) on "auth_two_factors" from ${quotedRole}`);
+  await adminPool.query(`revoke "campushub_runtime" from ${quotedRole}`);
+  await adminPool.query(`revoke all privileges on schema public from ${quotedRole}`);
+  await adminPool.query(`revoke all privileges on all tables in schema public from ${quotedRole}`);
+  await adminPool.query(`drop role ${quotedRole}`);
+}
+
 async function createRestrictedEventRuntime(): Promise<RestrictedEventRuntime> {
+  await assertIsolatedRoleFixtureCluster();
   const adminPool = getPool();
   const roleName = `campushub_event_runtime_${randomUUID().replaceAll("-", "")}`;
   const password = randomUUID().replaceAll("-", "");
   const quotedRole = `"${roleName}"`;
-  await adminPool.query(`create role ${quotedRole} login password '${password}'`);
+  await adminPool.query(`create role ${quotedRole} login nosuperuser nocreatedb nocreaterole nobypassrls noreplication inherit password '${password}'`);
+  let restrictedPool: Pool | undefined;
   try {
     await adminPool.query(`grant usage on schema public to ${quotedRole}`);
     await adminPool.query(`revoke create on schema public from ${quotedRole}`);
     await adminPool.query(`grant "campushub_runtime" to ${quotedRole}`);
     await adminPool.query(
-      `grant select, update on "tenants", "campuses", "memberships", "guild_terms", "role_grants", "events", "event_audience_criteria", "organisers" to ${quotedRole}`,
+      `grant select on "tenants", "campuses", "memberships", "guild_terms", "role_grants", "events", "event_audience_criteria", "organisers" to ${quotedRole}`,
     );
+    // Row locks need a column UPDATE entitlement; restrict direct writes to
+    // lock metadata and the historical tested Event publish columns only.
+    await adminPool.query(`grant update (updated_at) on "tenants", "campuses", "memberships", "guild_terms", "role_grants", "organisers" to ${quotedRole}`);
+    await adminPool.query(`grant update (lifecycle, version, updated_at) on "events" to ${quotedRole}`);
+    // Private current MFA proof reads only exact non-secret identifiers/flags/time.
+    // The factor id lock column remains synthetic-only, not a production grant proposal.
+    await adminPool.query(`grant select (id, two_factor_enabled), update (updated_at) on "auth_users" to ${quotedRole}`);
+    await adminPool.query(`grant select (id, user_id, created_at, mfa_verified_at, expires_at), update (updated_at) on "auth_sessions" to ${quotedRole}`);
+    await adminPool.query(`grant select (id, user_id, verified), update (id) on "auth_two_factors" to ${quotedRole}`);
     const connectionUrl = new URL(configuredDatabaseUrl);
     connectionUrl.username = roleName;
     connectionUrl.password = password;
-    const restrictedPool = new Pool({ connectionString: connectionUrl.toString(), max: 1 });
+    restrictedPool = new Pool({ connectionString: connectionUrl.toString(), max: 1 });
     await restrictedPool.query("select 1");
     return {
       database: drizzle({ client: restrictedPool, schema: tables }) as CampusHubDatabase,
@@ -216,22 +265,16 @@ async function createRestrictedEventRuntime(): Promise<RestrictedEventRuntime> {
       roleName,
     };
   } catch (error) {
-    await adminPool.query(`revoke "campushub_runtime" from ${quotedRole}`).catch(() => undefined);
-    await adminPool.query(`revoke all privileges on schema public from ${quotedRole}`).catch(() => undefined);
-    await adminPool.query(`revoke all privileges on all tables in schema public from ${quotedRole}`).catch(() => undefined);
-    await adminPool.query(`drop role ${quotedRole}`).catch(() => undefined);
+    await restrictedPool?.end();
+    await removeRestrictedEventFixtureRole(quotedRole);
     throw error;
   }
 }
 
 async function destroyRestrictedEventRuntime(runtime: RestrictedEventRuntime): Promise<void> {
   await runtime.pool.end();
-  const adminPool = getPool();
-  const quotedRole = `"${runtime.roleName}"`;
-  await adminPool.query(`revoke "campushub_runtime" from ${quotedRole}`).catch(() => undefined);
-  await adminPool.query(`revoke all privileges on schema public from ${quotedRole}`).catch(() => undefined);
-  await adminPool.query(`revoke all privileges on all tables in schema public from ${quotedRole}`).catch(() => undefined);
-  await adminPool.query(`drop role ${quotedRole}`);
+  await assertIsolatedRoleFixtureCluster();
+  await removeRestrictedEventFixtureRole(`"${runtime.roleName}"`);
 }
 
 function input(graph: Awaited<ReturnType<typeof createGraph>>): CreateEventInput {
@@ -1423,6 +1466,7 @@ describe("real PostgreSQL Event Core", () => {
   );
 
   it("enforces append-only lifecycle history for the runtime role", async () => {
+    await assertIsolatedRoleFixtureCluster();
     const graph = await createGraph();
     const published = await createPublished(graph);
     const attempts: readonly { query: string; values?: readonly string[] }[] = [
@@ -1447,10 +1491,61 @@ describe("real PostgreSQL Event Core", () => {
   });
 
   it("proves the restricted runtime can read and append history without UPDATE privilege", async () => {
+    await assertIsolatedRoleFixtureCluster();
     const graph = await createGraph();
     const draft = await createDraft(graph);
     const runtime = await createRestrictedEventRuntime();
     try {
+      // Actual restricted LOGIN rather than SET ROLE. This legacy synthetic
+      // diagnostic never establishes production A3 or a general scoped permit.
+      const principal = (await runtime.pool.query<{
+        sameLogin: boolean; loginSafe: boolean; schemaCreate: boolean; auditOwner: boolean; dataOwner: boolean;
+      }>(`
+        select current_user=session_user as "sameLogin",
+          (select rolcanlogin and not(rolsuper or rolcreaterole or rolcreatedb or rolbypassrls or rolreplication) from pg_roles where rolname=current_user) as "loginSafe",
+          has_schema_privilege(current_user,'public','CREATE') as "schemaCreate",
+          (pg_has_role(current_user,'campushub_audit_owner','USAGE') or pg_has_role(current_user,'campushub_audit_owner','SET')) as "auditOwner",
+          (pg_has_role(current_user,'campushub_data_owner','USAGE') or pg_has_role(current_user,'campushub_data_owner','SET')) as "dataOwner"
+      `)).rows[0];
+      expect(principal).toEqual({sameLogin:true,loginSafe:true,schemaCreate:false,auditOwner:false,dataOwner:false});
+      const columnPrivilege = async (table: string, column: string, privilege: "SELECT"|"UPDATE") =>
+        (await runtime.pool.query<{allowed:boolean}>("select has_column_privilege(current_user,$1,$2,$3) as allowed",[`public.${table}`,column,privilege])).rows[0]?.allowed;
+      for (const [table,column] of [
+        ["auth_users","id"],["auth_users","two_factor_enabled"],
+        ["auth_sessions","id"],["auth_sessions","user_id"],["auth_sessions","created_at"],["auth_sessions","mfa_verified_at"],["auth_sessions","expires_at"],
+        ["auth_two_factors","id"],["auth_two_factors","user_id"],["auth_two_factors","verified"],
+      ]) expect(await columnPrivilege(table!,column!,"SELECT")).toBe(true);
+      for (const [table,column] of [
+        ["auth_users","name"],["auth_users","email"],["auth_users","email_verified"],["auth_sessions","token"],["auth_sessions","ip_address"],["auth_sessions","user_agent"],
+        ["auth_two_factors","secret"],["auth_two_factors","backup_codes"],["auth_two_factors","locked_until"],["auth_accounts","password"],["auth_verifications","value"],
+      ]) expect(await columnPrivilege(table!,column!,"SELECT")).toBe(false);
+      for (const [table,column] of [
+        ["auth_users","two_factor_enabled"],["auth_sessions","token"],["auth_sessions","user_id"],["auth_sessions","mfa_verified_at"],["auth_sessions","expires_at"],
+        ["auth_two_factors","verified"],["auth_two_factors","user_id"],["auth_two_factors","secret"],["auth_two_factors","backup_codes"],["auth_two_factors","locked_until"],
+        ["tenants","status"],["memberships","lifecycle"],["memberships","assurance_level"],["guild_terms","status"],["guild_terms","ends_at"],
+        ["role_grants","revoked_at"],["role_grants","expires_at"],["tenant_module_states","enabled"],["events","tenant_id"],["events","title"],
+      ]) expect(await columnPrivilege(table!,column!,"UPDATE")).toBe(false);
+      // Real negative operations rollback even if a regression unexpectedly
+      // allows them; never print any returned credential/material or row.
+      async function assertDenied(query: string, values: string[] = []) {
+        const client = await runtime.pool.connect();
+        let denied = false;
+        try {
+          await client.query("BEGIN");
+          try { await client.query(query, values); } catch { denied = true; }
+        } finally { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
+        expect(denied).toBe(true);
+      }
+      for (const q of [
+        'select token from "auth_sessions" where id=$1','select secret from "auth_two_factors" where user_id=$1',
+        'select backup_codes from "auth_two_factors" where user_id=$1','select email from "auth_users" where id=$1',
+        'select password from "auth_accounts" where user_id=$1',
+      ]) await assertDenied(q,[q.includes("auth_sessions")?graph.sessionId:draft.actor.actor.identitySubjectId]);
+      await assertDenied('update "auth_users" set two_factor_enabled=false where id=$1',[draft.actor.actor.identitySubjectId]);
+      await assertDenied('update "auth_sessions" set mfa_verified_at=null where id=$1',[graph.sessionId]);
+      await assertDenied('update "auth_two_factors" set verified=false where user_id=$1',[draft.actor.actor.identitySubjectId]);
+      await assertDenied('update "role_grants" set revoked_at=clock_timestamp() where id=$1',[graph.grantId]);
+      await assertDenied('update "tenants" set status=\'suspended\' where id=$1',[graph.tenantId]);
       const privilegeRows = await runtime.pool.query<{
         canSelect: boolean;
         canInsert: boolean;
