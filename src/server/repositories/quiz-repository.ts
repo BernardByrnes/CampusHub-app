@@ -72,14 +72,6 @@ async function transact(database:Database,context:TrustedRequestContext,guard:Ow
   });}
   catch(error){
     if(rec(error)&&error.quizAbort===abort&&rec(error.outcome))return error.outcome as Failure;
-    // Bounded fixture diagnostic: never log query, arguments, content, identity or secrets.
-    // Actual signed mock-city QA can retain a SQLSTATE/constraint label without exposing data.
-    if(guard&&process.env.CAMPUSHUB_AUTH_TEST_INTEGRATION==="1"&&process.env.CAMPUSHUB_PLAY_QA_CONTENT&&rec(error)){
-      const cause=rec(error.cause)?error.cause:error;
-      const code=typeof cause.code==="string"&&/^[0-9A-Z]{5}$/.test(cause.code)?cause.code:"no-sqlstate";
-      const constraint=typeof cause.constraint==="string"&&/^[a-z_0-9]{1,80}$/.test(cause.constraint)?cause.constraint:"none";
-      console.warn("PLAY_QA_TRANSACTION",code,constraint);
-    }
     return fail();
   }
 }
