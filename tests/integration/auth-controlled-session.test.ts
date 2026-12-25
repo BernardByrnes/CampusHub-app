@@ -641,14 +641,41 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       expect(await readPublisherOpportunityDrafts(validHeaders, "missing-tenant-"+randomUUID())).toEqual({ status: "DENIED" });
       expect(await savePublisherOpportunityDraft(headersFor(old), testTenantSlug, createOpportunity, opportunity)).toEqual(draftDenied);
       expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, createOpportunity, {...opportunity, tenantId})).toMatchObject({ outcome: "DENIED" });
-      const saved = await savePublisherOpportunityDraft(validHeaders, testTenantSlug, createOpportunity, opportunity);
-      expect(saved).toMatchObject({ outcome: "SAVED", version: 1 });
-      if (saved.outcome !== "SAVED") throw new Error("Expected signed Opportunity creation");
-      const id = saved.id;
-      expect(await readPublisherOpportunityDrafts(validHeaders, testTenantSlug, id)).toMatchObject({ status: "FOUND", id, version: 1, draft: opportunity });
+      const disposable = process.env.CAMPUSHUB_OPPORTUNITY_DISPOSABLE_DB;
+      if (disposable !== undefined) {
+        const target = new URL(testDatabaseUrl!);
+        if (!/^campushub_assessment_[a-f0-9]{16}_auth_test$/.test(disposable) ||
+            target.hostname !== "127.0.0.1" || target.port !== "55435" || target.pathname !== "/" + disposable ||
+            (await db.execute(sql`select current_database() as name`)).rows[0]?.name !== disposable) throw new Error("Wrong disposable runner target.");
+      }
+      let id: string;
+      if (disposable) {
+        // The production-facing engineering route remains restricted to the previously
+        // authorized named fixture. Exercise the real internal signed authority directly;
+        // do not broaden/mask that route guard for this independent migration test.
+        expect(await savePublisherOpportunityDraft(validHeaders,testTenantSlug,createOpportunity,opportunity)).toEqual(draftDenied);
+        const { PostgresAuthorizedOpportunityDraftExecutor } = await import("@/server/authorization/postgres-authorized-opportunity-draft");
+        const evaluator = new PostgresAuthorizedOpportunityDraftExecutor(db);
+        const manage = {actor:{identitySubjectId:testUserId,tenantId,membershipId},context:{tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L2"},
+          capability:"opportunity.manage",scope:{tenantId,module:"opportunity",resource:"opportunity"}} as const;
+        const created = await evaluator.saveDraft(manage,tenantId,{kind:"create",draft:opportunity},reference);
+        expect(created).toMatchObject({outcome:"SAVED",opportunity:{version:1}});
+        if(created.outcome!=="SAVED")throw Error("Expected signed internal draft creation");
+        id=created.opportunity.id;
+        const command={kind:"edit",opportunityId:id,expectedVersion:1,draft:{...opportunity,title:"Updated Opportunity"}} as const;
+        expect(await evaluator.saveDraft(manage,tenantId,command,reference)).toMatchObject({outcome:"SAVED",opportunity:{id,version:2}});
+        expect(await evaluator.saveDraft(manage,tenantId,command,reference)).toEqual({outcome:"DENIED",code:"NOT_READY"});
+      } else {
+        const saved = await savePublisherOpportunityDraft(validHeaders, testTenantSlug, createOpportunity, opportunity);
+        expect(saved).toMatchObject({ outcome: "SAVED", version: 1 });
+        if (saved.outcome !== "SAVED") throw new Error("Expected signed Opportunity creation");
+        id = saved.id;
+        expect(await readPublisherOpportunityDrafts(validHeaders, testTenantSlug, id)).toMatchObject({ status: "FOUND", id, version: 1, draft: opportunity });
+        const target={kind:"edit",opportunityId:id,expectedVersion:1} as const;
+        expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, target, {...opportunity, title:"Updated Opportunity"})).toEqual({ outcome: "SAVED", id, version: 2 });
+        expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, target, opportunity)).toEqual({ outcome: "DENIED", code: "NOT_READY" });
+      }
       const edit = { kind: "edit", opportunityId: id, expectedVersion: 1 } as const;
-      expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, edit, {...opportunity, title:"Updated Opportunity"})).toEqual({ outcome: "SAVED", id, version: 2 });
-      expect(await savePublisherOpportunityDraft(validHeaders, testTenantSlug, edit, opportunity)).toEqual({ outcome: "DENIED", code: "NOT_READY" });
       // Integration-only composition. There is deliberately no completion gateway or success
       // audit event. All synthetic publish grants and any historical append below roll back.
       const { PostgresPrivilegedMutationAuthority } = await import("@/server/authorization/postgres-privileged-mutation-authority");
@@ -780,6 +807,79 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
         throw candidateRollback;
       })).rejects.toBe(candidateRollback);
       expect((await db.execute(sql`select count(*)::int as n from opportunity_vetting_records where tenant_id=${tenantId} and opportunity_id=${id}`)).rows[0]?.n).toBe(0);
+      // Real COMMIT and cold-read evidence only on the uniquely named, runner-owned empty database.
+      // Append-only audit rows are intentionally not deleted: the runner removes its entire DB.
+      if (disposable !== undefined) {
+        const url = new URL(testDatabaseUrl!);
+        if (!/^campushub_assessment_[a-f0-9]{16}_auth_test$/.test(disposable) ||
+            url.hostname !== "127.0.0.1" || url.port !== "55435" || url.pathname !== "/" + disposable ||
+            (await db.execute(sql`select current_database() as name`)).rows[0]?.name !== disposable ||
+            !contractInstalled) throw new Error("Explicit migrated disposable fixture is required.");
+        const { createOpportunityDraftInTransaction } = await import("@/server/repositories/opportunity-repository");
+        const committedTenant = randomUUID(), committedActor = randomUUID(), committedTerm = randomUUID(), grantId = randomUUID();
+        const committedDraft = await db.transaction(async tx => {
+          await tx.insert(schema.tenants).values({id:committedTenant,slug:"assessment-"+committedTenant,displayName:"Synthetic recording test",timezone:"Africa/Kampala",status:"active"});
+          await tx.insert(schema.memberships).values({id:committedActor,tenantId:committedTenant,identitySubjectId:testUserId,assuranceLevel:"L2",lifecycle:"verified"});
+          await tx.insert(schema.tenantModuleStates).values({tenantId:committedTenant,module:"opportunity",enabled:true});
+          await tx.insert(schema.guildTerms).values({id:committedTerm,tenantId:committedTenant,label:"Synthetic term",status:"active",startsAt:new Date(now.getTime()-60000),endsAt:new Date(now.getTime()+3600000)});
+          await tx.insert(schema.roleGrants).values({id:grantId,tenantId:committedTenant,membershipId:committedActor,guildTermId:committedTerm,role:"publisher",moduleScope:"opportunity",capability:"opportunity.publish",expiresAt:new Date(now.getTime()+1800000)});
+          const created = await createOpportunityDraftInTransaction(tx,committedTenant,opportunity);
+          if (!created) throw new Error("Synthetic committed draft missing.");
+          return created;
+        });
+        const key = new Uint8Array(32).fill(13);
+        const provider = new StaticAuditIntegrityKeyProvider(1,new Map([[1,key]]));
+        const repo = new DrizzleAuditEventRepository({database:db,keyProvider:provider});
+        const committedRequest = {...request,actor:{...request.actor,tenantId:committedTenant,membershipId:committedActor},scope:{...request.scope,tenantId:committedTenant}};
+        const target = {opportunityId:committedDraft.id,expectedVersion:1,checkedUrl:committedDraft.applicationUrl};
+        const trustedFixture = vi.fn((attempt:import("@/domain/opportunities/opportunity-assessment-source").OpportunityAssessmentAttempt)=>({
+          attemptId:attempt.id,purpose:attempt.purpose,policyRevision:"disposable-synthetic-only",checkedAt:attempt.startedAt,
+          facts:{tenantId:committedTenant,opportunityId:committedDraft.id,checkedVersion:1,checkedUrl:committedDraft.applicationUrl,
+            providerIdentity:"weak",paymentRequirement:"required",contactDetails:"unknown",awardingBody:"unknown",domainMismatch:true,redirect:false,
+            prohibitedDomain:null,prohibitedCategory:false,prohibitedBehaviour:null},
+        }));
+        const executor = new PostgresAuthorizedOpportunityAssessmentExecutor(db,repo,{read:trustedFixture});
+        // Hold an independent physical connection across the writer's COMMIT.
+        const cold = await runtime.pool.connect();
+        try {
+          const coldCounts = async () => (await cold.query("select (select count(*)::int from opportunity_vetting_records where tenant_id=$1) as history,(select count(*)::int from audit_events where tenant_id=$1) as audit",[committedTenant])).rows[0];
+          expect(await coldCounts()).toEqual({history:0,audit:0});
+          const recorded = await executor.recordAssessment(committedRequest,committedTenant,target,reference);
+          if(recorded.outcome!=="RECORDED") throw new Error("Migrated disposable recording unexpectedly denied: "+recorded.code);
+          expect(await coldCounts()).toEqual({history:1,audit:1});
+          const durable = (await cold.query("select h.id,h.payment_requirement,h.prohibited_domain,a.id as audit_id,a.event_type,a.resource_type,a.event_facts,a.actor_membership_id,a.resource_version, o.lifecycle,o.publish_at, (date_trunc('milliseconds',h.checked_at)=a.occurred_at) as authoritative_time from opportunity_vetting_records h join audit_events a on a.tenant_id=h.tenant_id and a.resource_id=h.opportunity_id join opportunities o on o.tenant_id=h.tenant_id and o.id=h.opportunity_id where h.tenant_id=$1 and h.id=$2",[committedTenant,recorded.vettingRecordId])).rows;
+          expect(durable).toEqual([expect.objectContaining({id:recorded.vettingRecordId,payment_requirement:"required",prohibited_domain:null,event_type:"opportunity.assessment_recorded",resource_type:"opportunity",event_facts:{vettingRecordId:recorded.vettingRecordId},actor_membership_id:committedActor,resource_version:1,lifecycle:"draft",publish_at:null,authoritative_time:true})]);
+          expect(await repo.verifyAuditChainForTenant(committedTenant)).toBe(true);
+          const event = await repo.findAuditEventByIdForTenant(committedTenant,durable[0].audit_id);
+          expect(event).not.toBeNull();
+          expect(await repo.findAuditEventByIdForTenant(tenantId,durable[0].audit_id)).toBeNull();
+
+          // The migrated unique index rejects a second audit of the same exact historical row.
+          const link={tenantId:committedTenant,actorMembershipId:committedActor,opportunityId:committedDraft.id,checkedVersion:1,vettingRecordId:recorded.vettingRecordId};
+          await expect(db.transaction(async tx=>{
+            await tx.select({id:schema.tenants.id}).from(schema.tenants).where(eq(schema.tenants.id,committedTenant)).for("update");
+            return repo.appendOpportunityAssessmentInTransaction(tx,link);
+          })).rejects.toMatchObject({cause:{code:"23505",constraint:"audit_events_opportunity_assessment_once"}});
+          await expect(db.transaction(tx=>repo.appendOpportunityAssessmentInTransaction(tx,{...link,actorMembershipId:membershipId}))).rejects.toThrow("record mismatch");
+          // Check the actual new SQL contract even when the application writer is not used.
+          if(!event) throw new Error("Committed audit not found");
+          await expect(db.transaction(tx=>tx.insert(schema.auditEvents).values({...event,id:randomUUID(),sequence:event.sequence+1,eventFacts:{vettingRecordId:randomUUID(),approved:true}}))).rejects.toMatchObject({cause:{code:"23514",constraint:"audit_events_opportunity_assessment_contract"}});
+          await expect(db.transaction(tx=>tx.execute(sql`update audit_events set sequence=sequence where tenant_id=${committedTenant} and id=${event.id}`))).rejects.toMatchObject({cause:{code:"42501"}});
+
+          const noKey = new DrizzleAuditEventRepository({database:db,keyProvider:new StaticAuditIntegrityKeyProvider(1,new Map())});
+          expect(await new PostgresAuthorizedOpportunityAssessmentExecutor(db,noKey,{read:trustedFixture}).recordAssessment(committedRequest,committedTenant,target,reference)).toEqual({outcome:"DENIED",code:"PERSISTENCE_FAILED"});
+          expect(await new PostgresAuthorizedOpportunityAssessmentExecutor(db,repo,{read:()=>null}).recordAssessment(committedRequest,committedTenant,target,reference)).toEqual({outcome:"DENIED",code:"NOT_READY"});
+          expect(await coldCounts()).toEqual({history:1,audit:1});
+          await db.update(schema.roleGrants).set({revokedAt:new Date()}).where(eq(schema.roleGrants.id,grantId));
+          trustedFixture.mockClear();
+          expect(await executor.recordAssessment(committedRequest,committedTenant,target,reference)).toEqual({outcome:"DENIED",code:"PERMISSION_DENIED"});
+          expect(trustedFixture).not.toHaveBeenCalled();
+          expect(await coldCounts()).toEqual({history:1,audit:1});
+          expect(await repo.verifyAuditChainForTenant(committedTenant)).toBe(true);
+          console.info("DISPOSABLE_ASSESSMENT: committed record+audit, independent cold read, exact shape and uniqueness, append-only guard, missing-key rollback, revoked grant denial verified.");
+        } finally {cold.release();}
+      }
+      if (!disposable) {
       const { audienceGroups: _groups, ...fields } = opportunity;
       void _groups;
       const [restricted] = await db.insert(schema.opportunities).values({...fields, type:"internship", visibility:"MEMBERS", audienceMode:"targeted", tenantId, title:"Targeted fixture"}).returning();
@@ -798,6 +898,7 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
       expect(oppSecond.nextAfterId).toBeNull();
       expect(new Set([...oppFirst.drafts,...oppSecond.drafts].map(row=>row.id)).size).toBe(52);
       expect(await readPublisherOpportunityDrafts(validHeaders,testTenantSlug,undefined,restricted!.id)).toEqual({status:"LIST",drafts:[],nextAfterId:null});
+      }
       await db.update(schema.tenantModuleStates).set({ enabled: false }).where(eq(schema.tenantModuleStates.tenantId, tenantId));
       expect(await readPublisherOpportunityDrafts(validHeaders,testTenantSlug,id)).toEqual({status:"DENIED"});
       expect(await savePublisherOpportunityDraft(validHeaders,testTenantSlug,{...edit,expectedVersion:2},opportunity)).toEqual(draftDenied);
