@@ -249,3 +249,5 @@ Membership and Tenant before setting the selection hint. Invalid data,
 revoked session, and provider/read errors fail closed; code fallback remains.
 This independent engineering scope is not A3/Auth production signoff or
 restricted-role permission proof.
+
+V1.4 unexposed Result score draft preparation: no new identity class, cross-Tenant relation or Global User behavior. Literal trusted Tenant ID + actor Membership/provider subject/current MFA reference taken from server-only context; typed command carries exact existing Fixture or Result UUID, scores and expected version only. Prepare scoped Fixture→Result row locks, rebind `(result.tenantId, result.fixtureId)` to exact locked Fixture (draft FK not assumed immutable), existing A6 actor Membership same Tenant, no transport or actor IDs in student DTO. A2 `results.prepared-draft` + `results.authorized-prepared-draft` explicit negatives. Actual restricted role/transport still gated; no new grants or schema.

@@ -49,7 +49,8 @@ export type PrivilegedMutationAuthorityOptions<T> = Readonly<{
   moduleScope: CapabilityModuleScope;
   resource: string;
   /**
-   * Mandatory for Publication create/edit/publish and Opportunity manage/publish. When
+   * Mandatory for Publication create/edit/publish, Opportunity manage/publish,
+   * and exact unexposed Sports result drafts. When
    * supplied, it must match the actor and pass the transaction-local MFA
    * proof. Existing Event/Organiser callers retain their previous contract.
    */
@@ -159,6 +160,11 @@ export class PostgresPrivilegedMutationAuthority {
       const opportunityMutation =
         options.capability === CAPABILITIES.OPPORTUNITY_MANAGE ||
         options.capability === CAPABILITIES.OPPORTUNITY_PUBLISH;
+      const sportsResultMutation = options.capability === CAPABILITIES.SPORT_MANAGE;
+      if (sportsResultMutation &&
+          (options.moduleScope !== "sports" || options.resource !== "result")) {
+        return { ok: false, code: "PERMISSION_DENIED" };
+      }
       if (opportunityMutation &&
           (options.moduleScope !== "opportunity" || options.resource !== "opportunity")) {
         return { ok: false, code: "PERMISSION_DENIED" };
@@ -174,7 +180,7 @@ export class PostgresPrivilegedMutationAuthority {
           ? null
           : parseMfaSessionReference(options.mfaSessionReference);
       if (
-        ((publicationMutation || opportunityMutation) && parsedMfaReference === null) ||
+        ((publicationMutation || opportunityMutation || sportsResultMutation) && parsedMfaReference === null) ||
         (options.mfaSessionReference !== undefined &&
           (parsedMfaReference === null ||
             parsedMfaReference.identitySubjectId !==
@@ -183,9 +189,9 @@ export class PostgresPrivilegedMutationAuthority {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
       const mfaReference = parsedMfaReference;
-      // Privileged Opportunity writes use the same conservative explicit-state gate.
+      // Privileged Opportunity and Sports result drafts use the same explicit-state gate.
       // This does not introduce optional-module configuration or change student reads.
-      const requireEnabledModuleState = publicationMutation || opportunityMutation;
+      const requireEnabledModuleState = publicationMutation || opportunityMutation || sportsResultMutation;
 
       const initialAuthority = await this.lockAndReadAuthority(
         database,

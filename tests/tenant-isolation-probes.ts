@@ -2035,6 +2035,37 @@ async function fixturesStudentPagePersistenceProbe(): Promise<void> {
   expect(compiled.params).toContain(boundary.version);
 }
 
+async function resultPreparedDraftProbe(): Promise<void> {
+  const { prepareResultDraftInTransaction } = await import("@/server/repositories/result-repository");
+  const fixtureId = "00000000-0000-4000-8000-000000000099";
+  const select = vi.fn(), insert = vi.fn(), update = vi.fn();
+  const transaction = {select,insert,update} as never;
+  const command = {kind:"create",fixtureId,homeScore:0,awayScore:0} as const;
+  expect(await prepareResultDraftInTransaction(transaction,"invalid",command)).toEqual({ok:false,code:"NOT_READY"});
+  expect(await prepareResultDraftInTransaction(transaction,tenantAId,{...command,tenantId:tenantBId})).toEqual({ok:false,code:"NOT_READY"});
+  expect(await prepareResultDraftInTransaction(transaction,tenantAId,{kind:"edit",resultId:fixtureId,expectedVersion:2147483647,homeScore:1,awayScore:1})).toEqual({ok:false,code:"NOT_READY"});
+  expect(select).not.toHaveBeenCalled();
+  const lock = vi.fn().mockReturnValue({limit:async()=>[{id:fixtureId,tenantId:tenantBId,state:"completed"}]});
+  select.mockReturnValue({from:()=>({where:()=>({for:lock})})});
+  expect(await prepareResultDraftInTransaction(transaction,tenantAId,command)).toEqual({ok:false,code:"NOT_FOUND"});
+  expect(lock).toHaveBeenCalledWith("update");expect(insert).not.toHaveBeenCalled();expect(update).not.toHaveBeenCalled();
+}
+
+async function resultPreparedDraftAuthorityProbe(): Promise<void> {
+  const { PostgresAuthorizedResultDraftExecutor } = await import("@/server/authorization/postgres-authorized-sports");
+  const transaction = vi.fn(), executor = new PostgresAuthorizedResultDraftExecutor({transaction} as never,{} as never);
+  const request = {actor:{tenantId:tenantAId,membershipId:membershipAId,identitySubjectId:"synthetic"},context:{tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L2"},capability:"sport.manage",scope:{tenantId:tenantAId,module:"sports",resource:"result"}} as const;
+  const command = {kind:"create",fixtureId:"00000000-0000-4000-8000-000000000099",homeScore:0,awayScore:0} as const;
+  const mfa = {identitySubjectId:"synthetic",sessionId:"synthetic-session"};
+  const denied = {outcome:"DENIED",code:"PERMISSION_DENIED"};
+  expect(await executor.saveDraft(request,tenantBId,command,mfa)).toEqual(denied);
+  expect(await executor.saveDraft({...request,scope:{...request.scope,tenantId:tenantBId}},tenantAId,command,mfa)).toEqual(denied);
+  expect(await executor.saveDraft({...request,scope:{...request.scope,resource:"fixture"}},tenantAId,command,mfa)).toEqual(denied);
+  expect(await executor.saveDraft(request,tenantAId,command,{...mfa,identitySubjectId:"foreign"})).toEqual(denied);
+  expect(await executor.saveDraft(request,tenantAId,command,null)).toEqual(denied);
+  expect(transaction).not.toHaveBeenCalled();
+}
+
 async function resultsAuthorizationProbe(): Promise<void> {
   const executor = new PostgresAuthorizedSportsManagementExecutor({
     database: {} as never,
@@ -3149,6 +3180,8 @@ export const tenantIsolationProbeRegistry: Readonly<
   "fixtures.student-page.service": fixturesStudentPageServiceProbe,
   "fixtures.student-page.persistence": fixturesStudentPagePersistenceProbe,
   "results.authorization": resultsAuthorizationProbe,
+  "results.prepared-draft": resultPreparedDraftProbe,
+  "results.authorized-prepared-draft": resultPreparedDraftAuthorityProbe,
   "results.management": resultsManagementProbe,
   "results.history-page.service": resultsHistoryPageServiceProbe,
   "results.history-page.persistence": resultsHistoryPagePersistenceProbe,

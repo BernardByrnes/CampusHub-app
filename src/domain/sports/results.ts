@@ -47,6 +47,27 @@ export type UpdateResultDraftInput = Readonly<{
   awayScore: number;
 }>;
 
+export type ResultDraftCommand =
+  | (Readonly<{ kind: "create" }> & CreateResultInput)
+  | (Readonly<{ kind: "edit"; resultId: string }> & UpdateResultDraftInput);
+
+/** Strict draft-only command. Server authority, Tenant and lifecycle never
+ * come from this payload. Capture primitives before any asynchronous locks. */
+export function parseResultDraftCommand(value: unknown): ResultDraftCommand | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const keys = input.kind === "create" ? ["kind", "fixtureId", "homeScore", "awayScore"]
+    : input.kind === "edit" ? ["kind", "resultId", "expectedVersion", "homeScore", "awayScore"] : null;
+  if (!keys || Object.keys(input).length !== keys.length ||
+      !keys.every(key => Object.prototype.hasOwnProperty.call(input, key))) return null;
+  const homeScore = parseResultScore(input.homeScore), awayScore = parseResultScore(input.awayScore);
+  if (homeScore === null || awayScore === null) return null;
+  if (input.kind === "create" && isUuid(input.fixtureId)) return { kind: "create", fixtureId: input.fixtureId, homeScore, awayScore };
+  const version = parseResultExpectedVersion(input.expectedVersion);
+  return input.kind === "edit" && isUuid(input.resultId) && version !== null && version < RESULT_REVISION_NUMBER_MAX
+    ? { kind: "edit", resultId: input.resultId, expectedVersion: version, homeScore, awayScore } : null;
+}
+
 export type PublishResultInput = Readonly<{
   expectedVersion: number;
 }>;

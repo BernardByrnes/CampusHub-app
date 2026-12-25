@@ -7,6 +7,8 @@ import type {
 } from "@/application/sports/manage-sports";
 import { CAPABILITIES } from "@/domain/authorization/capability";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
+import { parseResultDraftCommand, type Result } from "@/domain/sports/results";
+import { parseMfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import type {
   DeactivateCompetitionInput,
   DeactivateSportInput,
@@ -32,6 +34,7 @@ import {
   type SportsAuditEventFacts,
   type SportsAuditEventType,
   RESULT_AUDIT_EVENT_TYPES,
+  normalizeResultAuditEventFacts,
   type ResultAuditEventFacts,
   type ResultAuditEventType,
 } from "@/domain/audit/audit-event";
@@ -63,10 +66,12 @@ import {
 } from "@/server/repositories/team-repository";
 import {
   DrizzleResultRepository,
+  prepareResultDraftInTransaction,
   type ResultMutationResult,
   type ResultRepositoryTransactionDatabase,
 } from "@/server/repositories/result-repository";
 import { PostgresCapabilityAuthorizer } from "./postgres-capability-authorizer";
+import { PostgresPrivilegedMutationAuthority, type PrivilegedMutationDenied } from "./postgres-privileged-mutation-authority";
 
 type SportsTransactionDatabase =
   & SportRepositoryTransactionDatabase
@@ -143,6 +148,8 @@ async function verifySportsAuditRuntimeDatabaseAuthority(
         and has_table_privilege(current_user, 'public.audit_events', 'SELECT')
         and has_table_privilege(current_user, 'public.audit_events', 'INSERT')
         and not has_table_privilege(current_user, 'public.audit_events', 'UPDATE')
+        and not has_any_column_privilege(current_user, 'public.audit_events', 'UPDATE')
+        and not has_any_column_privilege(current_user, 'public.audit_events', 'REFERENCES')
         and not has_table_privilege(current_user, 'public.audit_events', 'DELETE')
         and not has_table_privilege(current_user, 'public.audit_events', 'TRUNCATE')
         and not has_table_privilege(current_user, 'public.audit_events', 'REFERENCES')
@@ -157,6 +164,8 @@ async function verifySportsAuditRuntimeDatabaseAuthority(
              or authority_role.rolname = 'campushub_audit_owner'
              or authority_role.oid = audit_table.relowner
              or has_table_privilege(authority_role.rolname, 'public.audit_events', 'UPDATE')
+             or has_any_column_privilege(authority_role.rolname, 'public.audit_events', 'UPDATE')
+             or has_any_column_privilege(authority_role.rolname, 'public.audit_events', 'REFERENCES')
              or has_table_privilege(authority_role.rolname, 'public.audit_events', 'DELETE')
              or has_table_privilege(authority_role.rolname, 'public.audit_events', 'TRUNCATE')
              or has_table_privilege(authority_role.rolname, 'public.audit_events', 'TRIGGER')
@@ -1025,5 +1034,81 @@ export class PostgresAuthorizedSportsManagementExecutor
       }
       return result;
     });
+  }
+}
+
+/** Unexposed private score-draft candidate. Legacy Sports transport remains
+ * disconnected. Only a trusted server-resolved request and exact current MFA
+ * reference may enter; the actual A6 restricted database guard is mandatory. */
+export class PostgresAuthorizedResultDraftExecutor {
+  constructor(
+    private readonly database: Pick<CampusHubDatabase, "transaction">,
+    private readonly audit: DrizzleAuditEventRepository,
+  ) {}
+
+  async saveDraft(
+    request: CapabilityAuthorizationRequest, tenantId: string, command: unknown, mfaSessionReference: unknown,
+  ): Promise<Readonly<{ outcome: "SAVED"; result: Result }> | Readonly<{ outcome: "DENIED"; code: PrivilegedMutationDenied["code"] }>> {
+    let denial: PrivilegedMutationDenied["code"] = "PERSISTENCE_FAILED";
+    try {
+      const mfa = parseMfaSessionReference(mfaSessionReference);
+      if (!isUuid(tenantId) || request?.actor?.tenantId !== tenantId ||
+          request?.scope?.tenantId !== tenantId || !isUuid(request.actor.membershipId) ||
+          request.capability !== CAPABILITIES.SPORT_MANAGE || request.scope.module !== "sports" ||
+          request.scope.resource !== "result" || !mfa || mfa.identitySubjectId !== request.actor.identitySubjectId) {
+        return { outcome: "DENIED", code: "PERMISSION_DENIED" };
+      }
+      const target = parseResultDraftCommand(command);
+      if (!target) return { outcome: "DENIED", code: "NOT_READY" };
+      const trustedRequest: CapabilityAuthorizationRequest = {
+        actor: { ...request.actor }, context: { ...request.context }, capability: CAPABILITIES.SPORT_MANAGE,
+        scope: { tenantId, module: "sports", resource: "result" },
+      };
+      return await this.database.transaction(async tx => {
+        let prepared: Awaited<ReturnType<typeof prepareResultDraftInTransaction>> | null = null;
+        const outcome = await new PostgresPrivilegedMutationAuthority().run<Result>(tx, {
+          request: trustedRequest, capability: CAPABILITIES.SPORT_MANAGE, moduleScope: "sports", resource: "result", mfaSessionReference: mfa,
+          prepareResource: async () => {
+            // Keep the real existing verifier. No test hook or SET ROLE is
+            // accepted. Recheck after resource waits, before PMAFB's final clock.
+            if (!(await verifySportsAuditRuntimeDatabaseAuthority(tx))) return "PERSISTENCE_FAILED";
+            prepared = await prepareResultDraftInTransaction(tx, tenantId, target);
+            if (!prepared.ok) return prepared.code;
+            if (!(await verifySportsAuditRuntimeDatabaseAuthority(tx))) return "PERSISTENCE_FAILED";
+            return true;
+          },
+          guardedMutation: async ({ databaseTime, actorMembershipId }) => {
+            if (!prepared?.ok || actorMembershipId !== trustedRequest.actor.membershipId) throw new Error("Missing exact draft authority.");
+            const result = await prepared.write(tx, databaseTime);
+            if (result.draftHomeScore === null || result.draftAwayScore === null) throw new Error("Missing draft scores.");
+            const action = target.kind === "create" ? "draft_created" : "draft_changed";
+            const eventType = action === "draft_created" ? "result.draft_created" : "result.draft_changed";
+            const eventFacts: ResultAuditEventFacts = {
+              action, lifecycle: "draft", version: result.version, fixtureId: result.fixtureId,
+              revisionNumber: null, homeScore: result.draftHomeScore, awayScore: result.draftAwayScore, correctionReason: null,
+            };
+            const event = await this.audit.appendResultMutationInTransaction(tx, {
+              tenantId, actorMembershipId, resourceId: result.id, resourceVersion: result.version,
+              occurredAt: databaseTime, eventType, eventFacts,
+            });
+            const returnedFacts = normalizeResultAuditEventFacts(event.eventFacts, eventType);
+            if (!isUuid(event.id) || event.tenantId !== tenantId || event.actorMembershipId !== actorMembershipId ||
+                event.resourceType !== "result" || event.resourceId !== result.id || event.resourceVersion !== result.version ||
+                event.eventType !== eventType || !(event.occurredAt instanceof Date) || event.occurredAt.getTime() !== databaseTime.getTime() ||
+                !returnedFacts || JSON.stringify(returnedFacts) !== JSON.stringify(eventFacts)) {
+              throw new Error("Result draft audit did not return the exact committed facts.");
+            }
+            return result;
+          },
+        });
+        if (!outcome.ok) {
+          denial = outcome.code;
+          throw new Error("Result draft denied; roll back any partial operation.");
+        }
+        return { outcome: "SAVED", result: outcome.value } as const;
+      });
+    } catch {
+      return { outcome: "DENIED", code: denial };
+    }
   }
 }

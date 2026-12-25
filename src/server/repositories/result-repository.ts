@@ -1,12 +1,13 @@
 import "server-only";
 
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import {
   isResult,
   isResultRevision,
   parseResultExpectedVersion,
+  parseResultDraftCommand,
   parseResultRevisionBoundary,
   parseResultHistoryLimit,
   parseResultReason,
@@ -281,6 +282,92 @@ async function lockFixtureForResult(
     .for("update")
     .limit(1);
   return fixtureRows[0] ?? null;
+}
+
+type PreparedResultDraft = Readonly<{
+  ok: true;
+  write: (sameTransaction: ResultRepositoryTransactionDatabase, databaseTime: Date) => Promise<Result>;
+}>;
+type ResultDraftPreparation = PreparedResultDraft | Readonly<{
+  ok: false;
+  code: "NOT_FOUND" | "NOT_READY" | "VERSION_CONFLICT" | "INVALID_STATE" | "PERSISTENCE_FAILED";
+}>;
+
+/** Internal transaction-only prepare: no write or authorization permit.
+ * Exact Fixture→Result locks are held by the caller's one transaction, which
+ * must run shared fresh authority/MFA after these waits before using the plan. */
+export async function prepareResultDraftInTransaction(
+  transaction: ResultRepositoryTransactionDatabase, tenantId: string, command: unknown,
+): Promise<ResultDraftPreparation> {
+  const target = parseResultDraftCommand(command);
+  if (!isUuid(tenantId) || !target) return { ok: false, code: "NOT_READY" };
+  try {
+    let fixtureId: string;
+    if (target.kind === "create") {
+      fixtureId = target.fixtureId;
+    } else {
+      const references = await transaction.select({ fixtureId: results.fixtureId }).from(results)
+        .where(and(eq(results.tenantId, tenantId), eq(results.id, target.resultId))).limit(1);
+      const reference = references[0];
+      if (references.length !== 1 || !reference || !isUuid(reference.fixtureId)) return { ok: false, code: "NOT_FOUND" };
+      fixtureId = reference.fixtureId;
+    }
+    const fixtureRows = await transaction.select({ id: fixtures.id, tenantId: fixtures.tenantId, state: fixtures.state }).from(fixtures)
+      .where(and(eq(fixtures.tenantId, tenantId), eq(fixtures.id, fixtureId))).for("update").limit(1);
+    const fixture = fixtureRows[0];
+    if (fixtureRows.length !== 1 || !fixture || fixture.id !== fixtureId || fixture.tenantId !== tenantId) return { ok: false, code: "NOT_FOUND" };
+    if (fixture.state !== "completed") return { ok: false, code: "NOT_READY" };
+
+    const lockedRows = await transaction.select().from(results)
+      .where(and(eq(results.tenantId, tenantId), target.kind === "create" ? eq(results.fixtureId, fixtureId) : eq(results.id, target.resultId)))
+      .for("update").limit(1);
+    let prior: Result | null = null;
+    if (target.kind === "create") {
+      // The locked Fixture plus the existing one-per-Fixture uniqueness guard
+      // makes concurrent first creation serializable.
+      if (lockedRows.length !== 0) return { ok: false, code: "INVALID_STATE" };
+    } else {
+      const row = lockedRows[0];
+      prior = row ? toResult(row) : null;
+      // The draft Fixture FK is not inherently immutable. Rebind the final
+      // locked result to the very Fixture that this transaction locked.
+      if (lockedRows.length !== 1 || !prior || prior.id !== target.resultId ||
+          prior.tenantId !== tenantId || prior.fixtureId !== fixtureId) return { ok: false, code: "NOT_FOUND" };
+      if (prior.version !== target.expectedVersion) return { ok: false, code: "VERSION_CONFLICT" };
+      if (prior.lifecycle !== "draft" || prior.currentRevisionNumber !== null) return { ok: false, code: "INVALID_STATE" };
+    }
+    const expectedVersion = target.kind === "create" ? 1 : target.expectedVersion + 1;
+    const previousCreated = prior?.createdAt.getTime();
+    let used = false;
+    return { ok: true, write: async (sameTransaction, databaseTime) => {
+      if (used) throw new Error("Result draft plan already used.");
+      used = true;
+      if (sameTransaction !== transaction || !(databaseTime instanceof Date) || !Number.isFinite(databaseTime.getTime()))
+        throw new Error("Result draft plan requires its lock-owning transaction and final DB clock.");
+      const stamp = new Date(databaseTime.getTime());
+      const rows = target.kind === "create"
+        ? await transaction.insert(results).values({ tenantId, fixtureId, lifecycle: "draft",
+            draftHomeScore: target.homeScore, draftAwayScore: target.awayScore, currentRevisionNumber: null, version: expectedVersion,
+            createdAt: stamp, updatedAt: stamp }).returning()
+        : await transaction.update(results).set({ draftHomeScore: target.homeScore, draftAwayScore: target.awayScore, version: expectedVersion, updatedAt: stamp })
+            .where(and(eq(results.tenantId, tenantId), eq(results.id, target.resultId), eq(results.fixtureId, fixtureId),
+              eq(results.lifecycle, "draft"), eq(results.version, target.expectedVersion), isNull(results.currentRevisionNumber))).returning();
+      const result = rows[0] ? toResult(rows[0]) : null;
+      if (rows.length !== 1 || !result ||
+          result.tenantId !== tenantId || result.fixtureId !== fixtureId || result.lifecycle !== "draft" ||
+          result.currentRevisionNumber !== null || result.version !== expectedVersion ||
+          result.draftHomeScore !== target.homeScore || result.draftAwayScore !== target.awayScore ||
+          (target.kind === "edit" && result.id !== target.resultId) ||
+          result.updatedAt.getTime() !== stamp.getTime() ||
+          result.createdAt.getTime() !== (target.kind === "create" ? stamp.getTime() : previousCreated)) {
+        // Throw after any uncertain or partial write; outer transaction rolls back.
+        throw new Error("Result draft write did not return the exact prepared state.");
+      }
+      return result;
+    } };
+  } catch {
+    return { ok: false, code: "PERSISTENCE_FAILED" };
+  }
 }
 
 export class DrizzleResultRepository {
