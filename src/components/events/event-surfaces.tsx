@@ -94,6 +94,35 @@ export function EventsPage({
   tenantDisplayName: string;
   tenantTimezone: string;
 }>) {
+  const formatDay = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tenantTimezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const dayKey = (value: Date) => {
+    const parts = Object.fromEntries(
+      formatDay.formatToParts(value).map(({ type, value }) => [type, value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
+  const today = dayKey(now);
+  const dayLabel = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tenantTimezone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const days = new Map<string, { label: string; events: EventReadProjection[] }>();
+  // Group only the already authorized, start-time-ordered Discover list.
+  for (const event of items) {
+    const date = dayKey(event.startsAt);
+    const group = days.get(date);
+    if (group) group.events.push(event);
+    else days.set(date, { label: dayLabel.format(event.startsAt), events: [event] });
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-3xl">
@@ -123,85 +152,95 @@ export function EventsPage({
             {studentEventsContent.list.empty}
           </p>
         ) : (
-          <ul role="list" className="mt-8 space-y-4">
-            {items.map((event) => (
-              <li key={event.id}>
-                <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <p
-                    id={`event-status-${event.id}`}
-                    className="text-sm font-semibold text-slate-600"
-                  >
-                    {eventStatus(event, now)}
-                  </p>
-                  <h2 className="mt-2 text-xl font-semibold">
-                    <Link
-                      href={
-                        "/events/" +
-                        encodeURIComponent(event.id) +
-                        "?tenant=" +
-                        encodeURIComponent(tenantSlug)
-                      }
-                      className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
-                      aria-labelledby={`event-title-${event.id}${
-                        event.lifecycle === "cancelled" ||
-                        event.lifecycle === "postponed"
-                          ? ` event-status-${event.id}`
-                          : ""
-                      } event-schedule-${event.id} event-venue-${event.id}${
-                        event.organiserName
-                          ? ` event-organiser-${event.id}`
-                          : ""
-                      }`}
-                      aria-describedby={
-                        event.lifecycle === "postponed" && event.postponedFrom
-                          ? `event-postponed-from-${event.id}`
-                          : undefined
-                      }
-                    >
-                      <span id={`event-title-${event.id}`}>{event.title}</span>
-                    </Link>
-                  </h2>
-                  <p
-                    id={`event-schedule-${event.id}`}
-                    className="mt-3 text-sm text-slate-700"
-                  >
-                    <span className="font-semibold">{studentEventsContent.list.starts}</span>{" "}
-                    <EventDateTime value={event.startsAt} timeZone={tenantTimezone} />
-                    {event.endsAt ? (
-                      <>
-                        {" "}
-                        <span className="font-semibold">{studentEventsContent.list.timeRangeSeparator}</span>{" "}
-                        <EventDateTime value={event.endsAt} timeZone={tenantTimezone} />
-                      </>
-                    ) : null}
-                  </p>
-                  {event.lifecycle === "postponed" && event.postponedFrom ? (
-                    <p
-                      id={`event-postponed-from-${event.id}`}
-                      className="mt-2 text-sm text-slate-700"
-                    >
-                      <span className="font-semibold">{studentEventsContent.postponedFrom}</span>{" "}
-                      <EventDateTime value={event.postponedFrom} timeZone={tenantTimezone} />
-                    </p>
-                  ) : null}
-                  <p id={`event-venue-${event.id}`} className="mt-2 text-sm text-slate-700 whitespace-pre-wrap wrap-anywhere">
-                    <span className="font-semibold">{studentEventsContent.list.venue}</span> {event.venue}
-                  </p>
-                  {event.organiserName ? (
-                    <p
-                      id={`event-organiser-${event.id}`}
-                      className="mt-2 text-sm text-slate-700 wrap-anywhere"
-                    >
-                      <span className="font-semibold">
-                        {studentEventsContent.organiser}:
-                      </span>{" "}
-                      {event.organiserName}
-                    </p>
-                  ) : null}
-                </article>
-              </li>
+          <div className="mt-8 space-y-8">
+            {[...days].map(([date, group]) => (
+              <section key={date} aria-labelledby={`event-day-${date}`}>
+                <h2 id={`event-day-${date}`} className="text-lg font-semibold">
+                  {date === today ? `${studentEventsContent.list.today} · ` : ""}
+                  <time dateTime={date}>{group.label}</time>
+                </h2>
+                <ul role="list" className="mt-3 space-y-4">
+                  {group.events.map((event) => (
+                    <li key={event.id}>
+                      <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <p
+                          id={`event-status-${event.id}`}
+                          className="text-sm font-semibold text-slate-600"
+                        >
+                          {eventStatus(event, now)}
+                        </p>
+                        <h3 className="mt-2 text-xl font-semibold">
+                          <Link
+                            href={
+                              "/events/" +
+                              encodeURIComponent(event.id) +
+                              "?tenant=" +
+                              encodeURIComponent(tenantSlug)
+                            }
+                            className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+                            aria-labelledby={`event-title-${event.id}${
+                              event.lifecycle === "cancelled" ||
+                              event.lifecycle === "postponed"
+                                ? ` event-status-${event.id}`
+                                : ""
+                            } event-schedule-${event.id} event-venue-${event.id}${
+                              event.organiserName
+                                ? ` event-organiser-${event.id}`
+                                : ""
+                            }`}
+                            aria-describedby={
+                              event.lifecycle === "postponed" && event.postponedFrom
+                                ? `event-postponed-from-${event.id}`
+                                : undefined
+                            }
+                          >
+                            <span id={`event-title-${event.id}`}>{event.title}</span>
+                          </Link>
+                        </h3>
+                        <p
+                          id={`event-schedule-${event.id}`}
+                          className="mt-3 text-sm text-slate-700"
+                        >
+                          <span className="font-semibold">{studentEventsContent.list.starts}</span>{" "}
+                          <EventDateTime value={event.startsAt} timeZone={tenantTimezone} />
+                          {event.endsAt ? (
+                            <>
+                              {" "}
+                              <span className="font-semibold">{studentEventsContent.list.timeRangeSeparator}</span>{" "}
+                              <EventDateTime value={event.endsAt} timeZone={tenantTimezone} />
+                            </>
+                          ) : null}
+                        </p>
+                        {event.lifecycle === "postponed" && event.postponedFrom ? (
+                          <p
+                            id={`event-postponed-from-${event.id}`}
+                            className="mt-2 text-sm text-slate-700"
+                          >
+                            <span className="font-semibold">{studentEventsContent.postponedFrom}</span>{" "}
+                            <EventDateTime value={event.postponedFrom} timeZone={tenantTimezone} />
+                          </p>
+                        ) : null}
+                        <p id={`event-venue-${event.id}`} className="mt-2 text-sm text-slate-700 whitespace-pre-wrap wrap-anywhere">
+                          <span className="font-semibold">{studentEventsContent.list.venue}</span> {event.venue}
+                        </p>
+                        {event.organiserName ? (
+                          <p
+                            id={`event-organiser-${event.id}`}
+                            className="mt-2 text-sm text-slate-700 wrap-anywhere"
+                          >
+                            <span className="font-semibold">
+                              {studentEventsContent.organiser}:
+                            </span>{" "}
+                            {event.organiserName}
+                          </p>
+                        ) : null}
+                      </article>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         )}
       </div>
     </main>

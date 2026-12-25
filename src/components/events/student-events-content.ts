@@ -13,6 +13,7 @@ export type StudentEventsContent = Readonly<{
   }>;
   list: Readonly<{
     heading: string;
+    today: string;
     introduction: string;
     timeZoneLabel: (timeZone: string) => string;
     empty: string;
@@ -84,6 +85,7 @@ export const studentEventsContent = {
   },
   list: {
     heading: "Events",
+    today: "Today",
     introduction: "Upcoming and in-progress events published for your campus.",
     timeZoneLabel: (timeZone: string) => `Times shown in ${timeZone}.`,
     empty: "No events are available right now.",

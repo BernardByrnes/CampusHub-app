@@ -2022,3 +2022,29 @@ describe("Student Event presentation", () => {
     expect(backToEventsLink).toContain("focus-visible:outline-slate-950");
   });
 });
+
+
+it("groups the authorized event list by campus-local start date and labels today", () => {
+  const html = renderToStaticMarkup(
+    createElement(EventsPage, {
+      items: [
+        event({ title: "Late campus event", startsAt: new Date("2026-11-30T21:15:00Z") }),
+        event({ id: "22222222-2222-4222-8222-222222222223", title: "Morning campus event", startsAt: new Date("2026-12-01T07:00:00Z") }),
+        event({ id: "22222222-2222-4222-8222-222222222224", title: "Postponed campus event", startsAt: new Date("2026-12-01T21:15:00Z"), lifecycle: "postponed" }),
+      ],
+      now: new Date("2026-11-30T21:05:00Z"),
+      tenantSlug: "campus-a",
+      tenantDisplayName: "Campus A",
+      tenantTimezone: "Africa/Kampala",
+    }),
+  );
+  const groups = Array.from(html.matchAll(/<section aria-labelledby="(event-day-[^"]+)"[^>]*>([\s\S]*?)<\/section>/g));
+  expect(groups.map((group) => group[1])).toEqual(["event-day-2026-12-01", "event-day-2026-12-02"]);
+  expect(visibleTextForId(groups[0]![2]!, "event-day-2026-12-01")).toBe("Today · Tue, 1 Dec 2026");
+  expect(groups[0]![2]).toContain("Late campus event");
+  expect(groups[0]![2]).toContain("Morning campus event");
+  expect(groups[0]![2]).not.toContain("Postponed campus event");
+  expect(visibleTextForId(groups[1]![2]!, "event-day-2026-12-02")).toBe("Wed, 2 Dec 2026");
+  expect(groups[1]![2]).toContain("Postponed campus event");
+  expect(groups[1]![2]).toContain(">Postponed<");
+});
