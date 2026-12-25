@@ -48,12 +48,12 @@ async function editions(s:Scope):Promise<{edition:PlayEditionChoice|null;grace:P
   const l=parseAssuranceLevel(m?.assurance);if(!m||m.lifecycle!=="verified"||!l||!assuranceAtLeast(l,"L1")||!await s.guard.lock(tx,c))return null;
   if(!mod?.enabled)return {edition:null,grace:null};
   const found=await tx.execute(sql`
-   with n as materialized (select clock_timestamp() at),d as (select at,(at at time zone ${t.timezone})::date day from n)
-   select e.id,e.local_day::text day,case when e.local_day=d.day then 'today' else 'grace' end kind
+   with n as materialized (select clock_timestamp() AS observed_at),d as (select observed_at,(observed_at at time zone ${t.timezone})::date AS local_day from n)
+   select e.id,e.local_day::text AS "day",case when e.local_day=d.local_day then 'today' else 'grace' end AS kind
    from quiz_editions e cross join d
    where e.tenant_id=${c.tenantId} and e.timezone=${t.timezone} and (
-     (e.local_day=d.day and e.opens_at<=d.at and d.at<e.closes_at)
-     or (e.closes_at<=d.at and d.at<=e.closes_at+interval '15 minutes' and exists (
+     (e.local_day=d.local_day and e.opens_at<=d.observed_at and d.observed_at<e.closes_at)
+     or (e.closes_at<=d.observed_at and d.observed_at<=e.closes_at+interval '15 minutes' and exists (
        select 1 from quiz_attempts a join quiz_attempt_generations g on g.tenant_id=a.tenant_id and g.membership_id=a.membership_id
         and g.source_id=a.id and g.edition_id=a.edition_id and g.generation=a.current_generation
        where a.tenant_id=e.tenant_id and a.edition_id=e.id and a.membership_id=${c.membershipId} and g.state='open' and g.started_at<e.closes_at

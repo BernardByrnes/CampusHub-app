@@ -29,7 +29,7 @@ export async function readPlaySessionGuard(headers:Headers):Promise<Readonly<{id
    // requires account-wide MFA, even while selected campus uses ordinary Play.
    // Fixture role cannot mutate grants/term/factor policy; not an A3 release claim.
    const result=await tx.execute(sql`
-    with t as materialized (select clock_timestamp() at),
+    with t as materialized (select clock_timestamp() AS observed_at),
     account as (
       select u.two_factor_enabled, s.mfa_verified_at, s.created_at, s.expires_at,
         exists(select 1 from auth_two_factors f where f.user_id=u.id and f.verified=true) factor,
@@ -37,15 +37,15 @@ export async function readPlaySessionGuard(headers:Headers):Promise<Readonly<{id
           join role_grants g on g.tenant_id=m.tenant_id and g.membership_id=m.id
           join guild_terms gt on gt.tenant_id=g.tenant_id and gt.id=g.guild_term_id
           where m.identity_subject_id=u.id and m.lifecycle='verified' and ten.status='active'
-           and gt.status='active' and gt.starts_at<=t.at and gt.ends_at>t.at and g.revoked_at is null
-           and g.expires_at>t.at and g.expires_at<=gt.ends_at) privileged,
-        t.at
+           and gt.status='active' and gt.starts_at<=t.observed_at and gt.ends_at>t.observed_at and g.revoked_at is null
+           and g.expires_at>t.observed_at and g.expires_at<=gt.ends_at) privileged,
+        t.observed_at
       from auth_users u join auth_sessions s on s.user_id=u.id cross join t
       where u.id=${subject} and s.id=${sessionId} and s.token=${token}
     )
-    select (expires_at>at and created_at<=at and
+    select (expires_at>observed_at and created_at<=observed_at and
       (not(two_factor_enabled or privileged) or (two_factor_enabled and factor and
-       mfa_verified_at=created_at and mfa_verified_at<=at))) is true as allowed from account`);
+       mfa_verified_at=created_at and mfa_verified_at<=observed_at))) is true as allowed from account`);
    return result.rows.length===1&&result.rows[0]?.allowed===true;
   }
   const guard:OwnPlaySessionGuard={
