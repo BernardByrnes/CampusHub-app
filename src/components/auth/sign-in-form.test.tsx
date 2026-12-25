@@ -1,4 +1,4 @@
-import { createElement, Fragment, isValidElement, type FormEvent, type FormHTMLAttributes } from "react";
+import { createElement, Fragment, isValidElement, type ClipboardEvent, type FormEvent, type FormHTMLAttributes, type InputHTMLAttributes } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -529,6 +529,83 @@ describe("SignInForm English copy", () => {
     expect(fetchStub.mock.calls[0]?.[0]).toBe("/api/auth/two-factor/verify-totp");
     expect(JSON.parse(String(fetchStub.mock.calls[0]?.[1]?.body))).toEqual({ code: "123456" });
     expect(hookState.router.replace).toHaveBeenCalledExactlyOnceWith("/select-university");
+  });
+
+  function mfaFieldProps(error: string | null = null, pending = false): InputHTMLAttributes<HTMLInputElement> {
+    hookState.values = [pending, error, true];
+    hookState.cursor = 0;
+    hookState.refCursor = 0;
+    const form = SignInForm();
+    const children = form.props.children as unknown[];
+    const stage = children[0];
+    if (!isValidElement<{ children: unknown[] }>(stage)) throw Error("Missing MFA stage");
+    const label = stage.props.children[1];
+    if (!isValidElement<{ children: unknown[] }>(label)) throw Error("Missing MFA label");
+    const field = label.props.children.find(child => isValidElement(child) && child.type === "input");
+    if (!isValidElement<InputHTMLAttributes<HTMLInputElement>>(field)) throw Error("Missing code field");
+    return field.props;
+  }
+
+  function pasteMfa(value: string, error: string | null = null, pending = false) {
+    const props = mfaFieldProps(error, pending);
+    const input = { value: "999999" } as HTMLInputElement;
+    const event = {
+      preventDefault: vi.fn(),
+      clipboardData: { getData: vi.fn(() => value) },
+      currentTarget: input,
+    } as unknown as ClipboardEvent<HTMLInputElement>;
+    if (!props.onPaste) throw Error("Missing MFA clipboard handler");
+    props.onPaste(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    return input;
+  }
+
+  it.each([
+    ["123456", "123456"],
+    ["123 456", "123456"],
+    [" 012\u00a0345\n", "012345"],
+    ["123\u202f456", "123456"],
+    ["123-456", "123456"],
+  ])("pastes exactly six ASCII digits without a request: %s", (value, expected) => {
+    const fetchStub = vi.fn();
+    vi.stubGlobal("fetch", fetchStub);
+    expect(pasteMfa(value).value).toBe(expected);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it.each(["1234567", "123 4567", "12a 456", "１２３ ４５６", "123", "1".repeat(33)])(
+    "rejects malformed/overlong MFA paste, clears stale digits and makes no request: %s",
+    value => {
+      const fetchStub = vi.fn();
+      vi.stubGlobal("fetch", fetchStub);
+      expect(pasteMfa(value).value).toBe("");
+      expect(hookState.values[1]).toBe("Enter or paste exactly six digits from your authenticator app.");
+      expect(renderCurrentForm()).toContain('aria-describedby="sign-in-error"');
+      expect(fetchStub).not.toHaveBeenCalled();
+    },
+  );
+
+  it("clears only the paste-specific error on valid paste and preserves a server rate-limit message", () => {
+    const pasteError = "Enter or paste exactly six digits from your authenticator app.";
+    expect(pasteMfa("123 456", pasteError).value).toBe("123456");
+    expect(hookState.values[1]).toBe(null);
+    expect(pasteMfa("1234567", rateLimitMessage).value).toBe("");
+    expect(hookState.values[1]).toBe(rateLimitMessage);
+    expect(pasteMfa("123456", rateLimitMessage).value).toBe("123456");
+    expect(hookState.values[1]).toBe(rateLimitMessage);
+    expect(pasteMfa("123 456", null, true).value).toBe("999999");
+  });
+
+  it("does not send malformed programmatic form values despite native HTML validation", async () => {
+    const fetchStub = vi.fn();
+    vi.stubGlobal("fetch", fetchStub);
+    const { event, submit } = prepareSubmit(null, true);
+    const data = new FormData();
+    data.set("code", "1234567");
+    await submit(event);
+    expect(fetchStub).not.toHaveBeenCalled();
+    expect(hookState.values[0]).toBe(false);
+    expect(hookState.values[1]).toBe("Enter or paste exactly six digits from your authenticator app.");
   });
 
   it("keeps failed verification in the challenge state", async () => {

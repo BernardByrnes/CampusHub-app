@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type FormEvent, useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, type ClipboardEvent, type FormEvent, useEffect, useRef, useState, useTransition } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -8,6 +8,7 @@ import { authContent } from "@/components/auth/auth-content";
 
 const signInErrorId = "sign-in-error";
 const signInRequestTimeoutMs = 30_000;
+const exactMfaCode = /^[0-9]{6}$/;
 
 export function SignInForm() {
   const router = useRouter();
@@ -46,6 +47,27 @@ export function SignInForm() {
     }
   }, [error, pending, mfaRequired]);
 
+  function pasteMfaCode(event: ClipboardEvent<HTMLInputElement>) {
+    // Native maxlength can truncate a formatted paste to five digits + space,
+    // or silently keep the first six of an overlong value. Accept only an
+    // exact code, with the common 3+3 presentation separators.
+    event.preventDefault();
+    if (pending) return;
+    const value = event.clipboardData.getData("text");
+    const groups = value.length <= 32
+      ? /^([0-9]{3})(?:[ \u00a0\u202f]+|-)?([0-9]{3})$/.exec(value.trim())
+      : null;
+    const pasteError = authContent.signIn.mfaPasteErrorMessage;
+    if (!groups) {
+      event.currentTarget.value = "";
+      // Never overwrite meaningful server failures (especially rate limits).
+      if (error === null || error === pasteError) setError(pasteError);
+      return;
+    }
+    event.currentTarget.value = groups[1] + groups[2];
+    if (error === pasteError) setError(null);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -53,10 +75,16 @@ export function SignInForm() {
       submitter && submitter.ownerDocument.activeElement === submitter
         ? submitter
         : null;
+    const form = new FormData(event.currentTarget);
+    const code = mfaRequired ? form.get("code") : null;
+    if (mfaRequired && (typeof code !== "string" || !exactMfaCode.test(code))) {
+      if (error === null || error === authContent.signIn.mfaPasteErrorMessage) {
+        setError(authContent.signIn.mfaPasteErrorMessage);
+      }
+      return;
+    }
     setRequestPending(true);
     setError(null);
-
-    const form = new FormData(event.currentTarget);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), signInRequestTimeoutMs);
     try {
@@ -67,7 +95,7 @@ export function SignInForm() {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify(mfaRequired ? { code: form.get("code") } : {
+        body: JSON.stringify(mfaRequired ? { code } : {
           email: form.get("email"),
           password: form.get("password"),
           rememberMe: false,
@@ -164,6 +192,12 @@ export function SignInForm() {
               className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
               aria-describedby={error ? signInErrorId : undefined}
               name="code"
+              onPaste={pasteMfaCode}
+              onChange={(event) => {
+                if (error === authContent.signIn.mfaPasteErrorMessage && exactMfaCode.test(event.currentTarget.value)) {
+                  setError(null);
+                }
+              }}
               readOnly={pending}
               required
               type="text"
