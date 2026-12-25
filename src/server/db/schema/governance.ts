@@ -152,6 +152,8 @@ export const roleGrants = pgTable(
       "role_grants_revocation_after_creation",
       sql`${table.revokedAt} IS NULL OR ${table.revokedAt} >= ${table.createdAt}`,
     ),
+    check("role_grants_sponsorship_scope", sql`(${table.capability}::text NOT IN ('sponsor.manage', 'sponsor.placement_create', 'sponsor.placement_approve', 'sponsor.placement_suspend')
+   OR (${table.moduleScope} = 'sponsorship' AND ${table.role} = 'guild_administrator')) IS TRUE`),
   ],
 );
 

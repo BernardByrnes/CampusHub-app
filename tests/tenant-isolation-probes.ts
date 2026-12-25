@@ -584,6 +584,7 @@ function auditPersistenceProbe(): void {
     expect.arrayContaining([
       "audit_events_tenant_resource",
       "audit_events_tenant_event_type",
+      "audit_events_sponsorship_revision_once",
     ]),
   );
   expect(config.checks.map((constraint) => constraint.name)).toEqual(
@@ -597,6 +598,7 @@ function auditPersistenceProbe(): void {
       "audit_events_key_version_positive",
       "audit_events_integrity_format_supported",
       "audit_events_event_contract_supported",
+      "audit_events_sponsorship_contract",
     ]),
   );
 }
@@ -3427,6 +3429,7 @@ export const tenantIsolationProbeRegistry: Readonly<
     expectTenantCompositeIdentity(guildTerms);
   },
   "role-grant.persistence": () => {
+    expect(getTableConfig(roleGrants).checks.map((constraint) => constraint.name)).toContain("role_grants_sponsorship_scope");
     expectTenantOwnedTable(roleGrants);
     expectTenantCompositeIdentity(roleGrants);
     expectForeignKey(

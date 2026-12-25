@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import { CAPABILITIES, type Capability, type CapabilityModuleScope } from "@/domain/authorization/capability";
+import { isSponsorshipCapability } from "@/domain/authorization/capability-vocabulary";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
 import {
   parseMfaSessionReference,
@@ -142,6 +143,11 @@ export class PostgresPrivilegedMutationAuthority {
     options: PrivilegedMutationAuthorityOptions<T>,
   ): Promise<PrivilegedMutationResult<T>> {
     try {
+      // Dormant Sponsor capability labels must never fall into the generic
+      // PMAFB path before the separately reviewed real authority implementation.
+      if (isSponsorshipCapability(options.capability)) {
+        return { ok: false, code: "PERMISSION_DENIED" };
+      }
       if (
         !validRequest(
           options.request,

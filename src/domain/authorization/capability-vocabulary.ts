@@ -13,6 +13,10 @@ export const CAPABILITIES = {
   ORGANISER_MANAGE: "organiser.manage",
   OPPORTUNITY_MANAGE: "opportunity.manage",
   OPPORTUNITY_PUBLISH: "opportunity.publish",
+  SPONSOR_MANAGE: "sponsor.manage",
+  SPONSOR_PLACEMENT_CREATE: "sponsor.placement_create",
+  SPONSOR_PLACEMENT_APPROVE: "sponsor.placement_approve",
+  SPONSOR_PLACEMENT_SUSPEND: "sponsor.placement_suspend",
 } as const;
 
 export type Capability = (typeof CAPABILITIES)[keyof typeof CAPABILITIES];
@@ -28,6 +32,10 @@ export const CAPABILITY_VALUES = [
   CAPABILITIES.ORGANISER_MANAGE,
   CAPABILITIES.OPPORTUNITY_MANAGE,
   CAPABILITIES.OPPORTUNITY_PUBLISH,
+  CAPABILITIES.SPONSOR_MANAGE,
+  CAPABILITIES.SPONSOR_PLACEMENT_CREATE,
+  CAPABILITIES.SPONSOR_PLACEMENT_APPROVE,
+  CAPABILITIES.SPONSOR_PLACEMENT_SUSPEND,
 ] as const satisfies readonly Capability[];
 
 /**
@@ -53,6 +61,14 @@ export const CAPABILITY_MODULE_SCOPES = [
 ] as const;
 
 export type CapabilityModuleScope = (typeof CAPABILITY_MODULE_SCOPES)[number];
+
+/** Dormant vocabulary. No current authorizer/writer may grant these actions. */
+export function isSponsorshipCapability(value: unknown): boolean {
+  return value === CAPABILITIES.SPONSOR_MANAGE ||
+    value === CAPABILITIES.SPONSOR_PLACEMENT_CREATE ||
+    value === CAPABILITIES.SPONSOR_PLACEMENT_APPROVE ||
+    value === CAPABILITIES.SPONSOR_PLACEMENT_SUSPEND;
+}
 
 export function parseCapability(value: unknown): Capability | null {
   return typeof value === "string" && CAPABILITY_VALUES.includes(value as Capability)

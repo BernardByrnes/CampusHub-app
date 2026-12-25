@@ -1,5 +1,6 @@
 import {
   parseCapability,
+  isSponsorshipCapability,
   parseCapabilityModuleScope,
   type Capability,
   type CapabilityModuleScope,
@@ -55,6 +56,8 @@ export function isRoleGrant(value: unknown): value is RoleGrant {
     parseRoleGrantRole(candidate.role) !== null &&
     parseCapability(candidate.capability) !== null &&
     parseCapabilityModuleScope(candidate.moduleScope) !== null &&
+    (!isSponsorshipCapability(candidate.capability) ||
+      (candidate.role === "guild_administrator" && candidate.moduleScope === "sponsorship")) &&
     isValidDate(createdAt) &&
     isValidDate(expiresAt) &&
     expiresAt.getTime() > createdAt.getTime() &&

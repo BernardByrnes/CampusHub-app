@@ -72,12 +72,59 @@ export const auditEvents = pgTable(
     ),
     check(
       "audit_events_event_type_closed",
-      sql`${table.eventType} IN ('publication.published', 'sport.created', 'sport.changed', 'sport.deactivated', 'competition.created', 'competition.changed', 'competition.deactivated', 'team.created', 'team.changed', 'team.deactivated', 'fixture.created', 'fixture.changed', 'fixture.postponed', 'fixture.cancelled', 'fixture.completed', 'fixture.abandoned', 'result.draft_created', 'result.draft_changed', 'result.published', 'result.corrected', 'event.created', 'event.changed', 'event.published', 'event.postponed', 'event.republished', 'event.cancelled', 'organiser.created', 'organiser.changed', 'opportunity.assessment_recorded')`,
+      sql`${table.eventType} IN ('publication.published', 'sport.created', 'sport.changed', 'sport.deactivated', 'competition.created', 'competition.changed', 'competition.deactivated', 'team.created', 'team.changed', 'team.deactivated', 'fixture.created', 'fixture.changed', 'fixture.postponed', 'fixture.cancelled', 'fixture.completed', 'fixture.abandoned', 'result.draft_created', 'result.draft_changed', 'result.published', 'result.corrected', 'event.created', 'event.changed', 'event.published', 'event.postponed', 'event.republished', 'event.cancelled', 'organiser.created', 'organiser.changed', 'opportunity.assessment_recorded', 'sponsor.created', 'sponsor.changed', 'placement.draft_created', 'placement.draft_changed', 'placement.approved', 'placement.suspended')`,
     ),
     check(
       "audit_events_resource_type_closed",
-      sql`${table.resourceType} IN ('publication', 'sport', 'competition', 'team', 'fixture', 'result', 'event', 'organiser', 'opportunity')`,
+      sql`${table.resourceType} IN ('publication', 'sport', 'competition', 'team', 'fixture', 'result', 'event', 'organiser', 'opportunity', 'sponsor', 'placement')`,
     ),
+    check("audit_events_sponsorship_contract", sql`(
+    ((${table.eventType} IN ('sponsor.created','sponsor.changed')) = (${table.resourceType} = 'sponsor'))
+    AND ((${table.eventType} IN ('placement.draft_created','placement.draft_changed','placement.approved','placement.suspended')) = (${table.resourceType} = 'placement'))
+    AND CASE WHEN ${table.resourceType} IN ('sponsor','placement') THEN
+      ${table.resourceVersion} IS NOT NULL AND ${table.resourceVersion} >= 1
+      AND jsonb_typeof(${table.eventFacts}) = 'object'
+      AND jsonb_typeof(${table.eventFacts}->'version') = 'number'
+      AND ${table.eventFacts}->'version' = to_jsonb(${table.resourceVersion})
+      AND ${table.eventFacts}->'action' = to_jsonb(split_part(${table.eventType},'.',2))
+      AND CASE
+        WHEN ${table.eventType} = 'sponsor.created' THEN
+          ${table.resourceVersion} = 1 AND ${table.eventFacts} ?& ARRAY['action','version']
+          AND ${table.eventFacts} - ARRAY['action','version'] = '{}'::jsonb
+        WHEN ${table.eventType} = 'sponsor.changed' THEN
+          ${table.resourceVersion} >= 2 AND ${table.eventFacts} ?& ARRAY['action','version']
+          AND ${table.eventFacts} - ARRAY['action','version'] = '{}'::jsonb
+        WHEN ${table.eventType} = 'placement.draft_created' THEN
+          ${table.resourceVersion} = 1 AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle']
+          AND ${table.eventFacts} - ARRAY['action','version','lifecycle'] = '{}'::jsonb
+          AND ${table.eventFacts}->'lifecycle' = '"draft"'::jsonb
+        WHEN ${table.eventType} = 'placement.draft_changed' THEN
+          ${table.resourceVersion} >= 2 AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle']
+          AND ${table.eventFacts} - ARRAY['action','version','lifecycle'] = '{}'::jsonb
+          AND ${table.eventFacts}->'lifecycle' = '"draft"'::jsonb
+        WHEN ${table.eventType} = 'placement.approved' THEN
+          ${table.resourceVersion} BETWEEN 2 AND 2147483646
+          AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle','approvalDraftVersion','policyVersion','complianceAffirmed']
+          AND ${table.eventFacts} - ARRAY['action','version','lifecycle','approvalDraftVersion','policyVersion','complianceAffirmed'] = '{}'::jsonb
+          AND ${table.eventFacts}->'lifecycle' = '"approved"'::jsonb
+          AND jsonb_typeof(${table.eventFacts}->'approvalDraftVersion') = 'number'
+          AND ${table.eventFacts}->'approvalDraftVersion' = to_jsonb(${table.resourceVersion}::bigint - 1)
+          AND jsonb_typeof(${table.eventFacts}->'policyVersion') = 'string'
+          AND ${table.eventFacts}->>'policyVersion' ~ '^[A-Za-z0-9._-]{1,128}$'
+          AND ${table.eventFacts}->'complianceAffirmed' = 'true'::jsonb
+        WHEN ${table.eventType} = 'placement.suspended' THEN
+          ${table.resourceVersion} >= 3
+          AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle','approvedVersion']
+          AND ${table.eventFacts} - ARRAY['action','version','lifecycle','approvedVersion'] = '{}'::jsonb
+          AND ${table.eventFacts}->'lifecycle' = '"suspended"'::jsonb
+          AND jsonb_typeof(${table.eventFacts}->'approvedVersion') = 'number'
+          AND ${table.eventFacts}->'approvedVersion' = to_jsonb(${table.resourceVersion}::bigint - 1)
+        ELSE false END
+    ELSE true END
+  ) IS TRUE`),
+    uniqueIndex("audit_events_sponsorship_revision_once")
+      .on(table.tenantId,table.resourceType,table.resourceId,table.resourceVersion)
+      .where(sql`${table.eventType} IN ('sponsor.created','sponsor.changed','placement.draft_created','placement.draft_changed','placement.approved','placement.suspended')`),
     // Additive local candidate; the migration must be reviewed and applied explicitly.
     uniqueIndex("audit_events_opportunity_assessment_once")
       .on(table.tenantId, sql`(${table.eventFacts} ->> 'vettingRecordId')`)

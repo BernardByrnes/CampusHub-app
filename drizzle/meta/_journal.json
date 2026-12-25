@@ -211,6 +211,13 @@
       "when": 1798200621550,
       "tag": "0029_sponsorship_persistence_review_candidate",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798203956969,
+      "tag": "0030_sponsorship_authority_audit_review_candidate",
+      "breakpoints": true
     }
   ]
 }

@@ -133,7 +133,7 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
   },
   "global.migrations": {
     category: "migration",
-    implementationPath: "drizzle/0029_sponsorship_persistence_review_candidate.sql",
+    implementationPath: "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
   },
   "fixtures.services.factory": {
     category: "infrastructure",
@@ -1408,7 +1408,7 @@ export const tenantSurfaceRegistry = [
     surface: "role_grants",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "Role Grants are Membership-backed, Tenant-owned rows with same-Tenant Guild Term and Membership foreign keys, closed capability/module values, and revocation/expiry fields.",
+      "Role Grants are Membership-backed, Tenant-owned rows with same-Tenant Guild Term and Membership foreign keys, closed capability/module values, and revocation/expiry fields. Local dormant Sponsorship capability rows are structurally restricted to Guild Administrator/Sponsorship; current authorizers deny those capability names.",
     requiredNegativeTestIds: ["role-grant.persistence"],
     databaseObjectName: "role_grants",
     operation: "table:role_grants",
@@ -1673,7 +1673,7 @@ export const tenantSurfaceRegistry = [
     surface: "audit_events",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "Audit rows are Tenant-owned append-only records with same-Tenant actor Membership identity and database-enforced immutable chain fields.",
+      "Audit rows are Tenant-owned append-only records with same-Tenant actor Membership identity and database-enforced immutable chain fields. Local Sponsor/Placement vocabulary enforces exact closed event/resource/revision facts and one new-family resource revision per Tenant; no actual Sponsor writer or role authority.",
     requiredNegativeTestIds: ["audit.persistence"],
     databaseObjectName: "audit_events",
     operation: "table:audit_events",
@@ -3353,8 +3353,8 @@ export const tenantSurfaceRegistry = [
   {
     id: "global.migrations",
     category: "migration",
-    implementationPath: "drizzle/0029_sponsorship_persistence_review_candidate.sql",
-    surface: "Drizzle migration history through 0029 (Quiz and Sponsorship local candidates unapplied outside disposable tests)",
+    implementationPath: "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
+    surface: "Drizzle migration history through 0030 (Quiz and Sponsorship local candidates including dormant capability/audit vocabulary, unapplied outside disposable tests)",
     tenantScope: "GLOBAL_NON_TENANT",
     isolationStrategy: "Migration files change schema ownership constraints and do not serve runtime resource data.",
     requiredNegativeTestIds: [],
@@ -3390,8 +3390,9 @@ export const tenantSurfaceRegistry = [
       "drizzle/0027_opportunity_vetting_history_append_only.sql",
       "drizzle/0028_quiz_persistence_review_candidate.sql",
       "drizzle/0029_sponsorship_persistence_review_candidate.sql",
+      "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
     ],
-    migrationHead: "drizzle/0029_sponsorship_persistence_review_candidate.sql",
+    migrationHead: "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
   },
   {
     id: "organisers.persistence",

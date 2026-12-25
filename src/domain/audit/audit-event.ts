@@ -45,6 +45,12 @@ export const AUDIT_EVENT_TYPES = [
   "organiser.created",
   "organiser.changed",
   "opportunity.assessment_recorded",
+  "sponsor.created",
+  "sponsor.changed",
+  "placement.draft_created",
+  "placement.draft_changed",
+  "placement.approved",
+  "placement.suspended",
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 
@@ -58,6 +64,8 @@ export const AUDIT_RESOURCE_TYPES = [
   "event",
   "organiser",
   "opportunity",
+  "sponsor",
+  "placement",
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];
 
@@ -104,6 +112,11 @@ export const ORGANISER_AUDIT_EVENT_TYPES = [
 ] as const;
 export type OrganiserAuditEventType = (typeof ORGANISER_AUDIT_EVENT_TYPES)[number];
 export type SportsAuditResourceType = "sport" | "competition" | "team";
+export const SPONSORSHIP_AUDIT_EVENT_TYPES = [
+  "sponsor.created", "sponsor.changed", "placement.draft_created",
+  "placement.draft_changed", "placement.approved", "placement.suspended",
+] as const;
+export type SponsorshipAuditEventType = (typeof SPONSORSHIP_AUDIT_EVENT_TYPES)[number];
 
 export const AUDIT_INTEGRITY_FORMAT_VERSION = 1 as const;
 export const AUDIT_EVENT_CONTRACT_VERSION = 1 as const;
@@ -184,6 +197,10 @@ export type OrganiserAuditEventFacts = Readonly<{
 
 /** A record of assessment activity, not a trust, override or publication verdict. */
 export type OpportunityAssessmentAuditFacts = Readonly<{ vettingRecordId: string }>;
+export type SponsorshipAuditEventFacts = Readonly<{action:"created"|"changed";version:number}> |
+  Readonly<{action:"draft_created"|"draft_changed";lifecycle:"draft";version:number}> |
+  Readonly<{action:"approved";lifecycle:"approved";version:number;approvalDraftVersion:number;policyVersion:string;complianceAffirmed:true}> |
+  Readonly<{action:"suspended";lifecycle:"suspended";version:number;approvedVersion:number}>;
 
 export type AuditEvent = Readonly<{
   id: string;
@@ -202,7 +219,8 @@ export type AuditEvent = Readonly<{
     | ResultAuditEventFacts
     | EventAuditEventFacts
     | OrganiserAuditEventFacts
-    | OpportunityAssessmentAuditFacts;
+    | OpportunityAssessmentAuditFacts
+    | SponsorshipAuditEventFacts;
   previousHash: string;
   currentHash: string;
   keyVersion: number;
@@ -229,7 +247,8 @@ export type AuditIntegrityEnvelopeV1 = Readonly<{
     | ResultAuditEventFacts
     | EventAuditEventFacts
     | OrganiserAuditEventFacts
-    | OpportunityAssessmentAuditFacts;
+    | OpportunityAssessmentAuditFacts
+    | SponsorshipAuditEventFacts;
   previousHash: string;
   keyVersion: number;
 }>;
@@ -809,6 +828,38 @@ export function normalizeOpportunityAssessmentAuditFacts(value: unknown): Opport
     ? { vettingRecordId: value.vettingRecordId.toLowerCase() } : null;
 }
 
+export function normalizeSponsorshipAuditEventFacts(
+  value: unknown, eventType: unknown, resourceType: unknown, resourceVersion: unknown,
+): SponsorshipAuditEventFacts | null {
+  if (!isRecord(value) || Array.isArray(value) || !isPositiveInteger(resourceVersion) ||
+      resourceVersion > 2147483647 || value.version !== resourceVersion) return null;
+  if ((eventType === "sponsor.created" || eventType === "sponsor.changed") && resourceType === "sponsor" &&
+      hasOnlyKeys(value, ["action", "version"])) {
+    if (eventType === "sponsor.created" && value.action === "created" && resourceVersion === 1)
+      return {action:"created",version:resourceVersion};
+    if (eventType === "sponsor.changed" && value.action === "changed" && resourceVersion >= 2)
+      return {action:"changed",version:resourceVersion};
+  }
+  if (resourceType !== "placement") return null;
+  if (hasOnlyKeys(value,["action","lifecycle","version"]) && value.lifecycle === "draft") {
+    if (eventType === "placement.draft_created" && value.action === "draft_created" && resourceVersion === 1)
+      return {action:"draft_created",lifecycle:"draft",version:resourceVersion};
+    if (eventType === "placement.draft_changed" && value.action === "draft_changed" && resourceVersion >= 2)
+      return {action:"draft_changed",lifecycle:"draft",version:resourceVersion};
+  }
+  if (eventType === "placement.approved" && resourceVersion >= 2 && resourceVersion <= 2147483646 &&
+      hasOnlyKeys(value,["action","lifecycle","version","approvalDraftVersion","policyVersion","complianceAffirmed"]) &&
+      value.action === "approved" && value.lifecycle === "approved" && value.approvalDraftVersion === resourceVersion-1 &&
+      typeof value.policyVersion === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(value.policyVersion) && value.complianceAffirmed === true)
+    return {action:"approved",lifecycle:"approved",version:resourceVersion,approvalDraftVersion:resourceVersion-1,
+      policyVersion:value.policyVersion,complianceAffirmed:true};
+  if (eventType === "placement.suspended" && resourceVersion >= 3 &&
+      hasOnlyKeys(value,["action","lifecycle","version","approvedVersion"]) &&
+      value.action === "suspended" && value.lifecycle === "suspended" && value.approvedVersion === resourceVersion-1)
+    return {action:"suspended",lifecycle:"suspended",version:resourceVersion,approvedVersion:resourceVersion-1};
+  return null;
+}
+
 export function normalizeAuditIntegrityEnvelope(
   value: unknown,
 ): AuditIntegrityEnvelopeV1 | null {
@@ -878,7 +929,7 @@ export function normalizeAuditIntegrityEnvelope(
                 : value.eventType === "opportunity.assessment_recorded" &&
                     value.resourceType === "opportunity" && value.resourceVersion <= 2147483647
                   ? normalizeOpportunityAssessmentAuditFacts(value.eventFacts)
-                  : null;
+                  : normalizeSponsorshipAuditEventFacts(value.eventFacts,value.eventType,value.resourceType,value.resourceVersion);
   if (eventFacts === null) {
     return null;
   }

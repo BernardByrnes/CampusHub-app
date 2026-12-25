@@ -135,6 +135,10 @@ describe("Tenant, Membership, and Publication Drizzle schema", () => {
       "organiser.manage",
       "opportunity.manage",
       "opportunity.publish",
+      "sponsor.manage",
+      "sponsor.placement_create",
+      "sponsor.placement_approve",
+      "sponsor.placement_suspend",
     ]);
     expect(roleGrantModuleScopeEnum.enumValues).toContain("publication");
   });
