@@ -1,0 +1,125 @@
+{
+  "base": "5efa35fa7d50f01987f2952b9e19ac6392a74e13",
+  "files": {
+    "src/domain/authorization/capability-vocabulary.ts": {
+      "baseBlob": "b7c82e06f619350f547dbdc49ab9f2f4fe89274b",
+      "edits": [
+        {
+          "old": "  OPPORTUNITY_PUBLISH: \"opportunity.publish\",",
+          "newText": "  OPPORTUNITY_PUBLISH: \"opportunity.publish\",\n  SPONSOR_MANAGE: \"sponsor.manage\",\n  SPONSOR_PLACEMENT_CREATE: \"sponsor.placement_create\",\n  SPONSOR_PLACEMENT_APPROVE: \"sponsor.placement_approve\",\n  SPONSOR_PLACEMENT_SUSPEND: \"sponsor.placement_suspend\",",
+          "n": 1
+        },
+        {
+          "old": "  CAPABILITIES.OPPORTUNITY_PUBLISH,",
+          "newText": "  CAPABILITIES.OPPORTUNITY_PUBLISH,\n  CAPABILITIES.SPONSOR_MANAGE,\n  CAPABILITIES.SPONSOR_PLACEMENT_CREATE,\n  CAPABILITIES.SPONSOR_PLACEMENT_APPROVE,\n  CAPABILITIES.SPONSOR_PLACEMENT_SUSPEND,",
+          "n": 1
+        },
+        {
+          "old": "export function parseCapability(value: unknown): Capability | null {",
+          "newText": "/** Dormant vocabulary. No current authorizer/writer may grant these actions. */\nexport function isSponsorshipCapability(value: unknown): boolean {\n  return value === CAPABILITIES.SPONSOR_MANAGE ||\n    value === CAPABILITIES.SPONSOR_PLACEMENT_CREATE ||\n    value === CAPABILITIES.SPONSOR_PLACEMENT_APPROVE ||\n    value === CAPABILITIES.SPONSOR_PLACEMENT_SUSPEND;\n}\n\nexport function parseCapability(value: unknown): Capability | null {",
+          "n": 1
+        }
+      ]
+    },
+    "src/domain/governance/role-grant.ts": {
+      "baseBlob": "00d9c8be7d7493e341206fdbade1d6f37af6d673",
+      "edits": [
+        {
+          "old": "  parseCapability,",
+          "newText": "  parseCapability,\n  isSponsorshipCapability,",
+          "n": 1
+        },
+        {
+          "old": "    parseCapabilityModuleScope(candidate.moduleScope) !== null &&",
+          "newText": "    parseCapabilityModuleScope(candidate.moduleScope) !== null &&\n    (!isSponsorshipCapability(candidate.capability) ||\n      (candidate.role === \"guild_administrator\" && candidate.moduleScope === \"sponsorship\")) &&",
+          "n": 1
+        }
+      ]
+    },
+    "src/server/authorization/postgres-privileged-mutation-authority.ts": {
+      "baseBlob": "fdde9d64f1f8333afaa728132a7588df4a6cb70c",
+      "edits": [
+        {
+          "old": "import { CAPABILITIES, type Capability, type CapabilityModuleScope } from \"@/domain/authorization/capability\";",
+          "newText": "import { CAPABILITIES, type Capability, type CapabilityModuleScope } from \"@/domain/authorization/capability\";\nimport { isSponsorshipCapability } from \"@/domain/authorization/capability-vocabulary\";",
+          "n": 1
+        },
+        {
+          "old": "      if (\n        !validRequest(",
+          "newText": "      // Dormant Sponsor capability labels must never fall into the generic\n      // PMAFB path before the separately reviewed real authority implementation.\n      if (isSponsorshipCapability(options.capability)) {\n        return { ok: false, code: \"PERMISSION_DENIED\" };\n      }\n      if (\n        !validRequest(",
+          "n": 1
+        }
+      ]
+    },
+    "src/domain/audit/audit-event.ts": {
+      "baseBlob": "646ae4ca13bf499493165eaa3bfde031479a9f2f",
+      "edits": [
+        {
+          "old": "  \"opportunity.assessment_recorded\",",
+          "newText": "  \"opportunity.assessment_recorded\",\n  \"sponsor.created\",\n  \"sponsor.changed\",\n  \"placement.draft_created\",\n  \"placement.draft_changed\",\n  \"placement.approved\",\n  \"placement.suspended\",",
+          "n": 1
+        },
+        {
+          "old": "  \"opportunity\",\n] as const;",
+          "newText": "  \"opportunity\",\n  \"sponsor\",\n  \"placement\",\n] as const;",
+          "n": 1
+        },
+        {
+          "old": "export type SportsAuditResourceType = \"sport\" | \"competition\" | \"team\";",
+          "newText": "export type SportsAuditResourceType = \"sport\" | \"competition\" | \"team\";\nexport const SPONSORSHIP_AUDIT_EVENT_TYPES = [\n  \"sponsor.created\", \"sponsor.changed\", \"placement.draft_created\",\n  \"placement.draft_changed\", \"placement.approved\", \"placement.suspended\",\n] as const;\nexport type SponsorshipAuditEventType = (typeof SPONSORSHIP_AUDIT_EVENT_TYPES)[number];",
+          "n": 1
+        },
+        {
+          "old": "export type OpportunityAssessmentAuditFacts = Readonly<{ vettingRecordId: string }>;",
+          "newText": "export type OpportunityAssessmentAuditFacts = Readonly<{ vettingRecordId: string }>;\nexport type SponsorshipAuditEventFacts = Readonly<{action:\"created\"|\"changed\";version:number}> |\n  Readonly<{action:\"draft_created\"|\"draft_changed\";lifecycle:\"draft\";version:number}> |\n  Readonly<{action:\"approved\";lifecycle:\"approved\";version:number;approvalDraftVersion:number;policyVersion:string;complianceAffirmed:true}> |\n  Readonly<{action:\"suspended\";lifecycle:\"suspended\";version:number;approvedVersion:number}>;",
+          "n": 1
+        },
+        {
+          "old": "    | OpportunityAssessmentAuditFacts;",
+          "newText": "    | OpportunityAssessmentAuditFacts\n    | SponsorshipAuditEventFacts;",
+          "n": 2
+        },
+        {
+          "old": "export function normalizeAuditIntegrityEnvelope(",
+          "newText": "export function normalizeSponsorshipAuditEventFacts(\n  value: unknown, eventType: unknown, resourceType: unknown, resourceVersion: unknown,\n): SponsorshipAuditEventFacts | null {\n  if (!isRecord(value) || Array.isArray(value) || !isPositiveInteger(resourceVersion) ||\n      resourceVersion > 2147483647 || value.version !== resourceVersion) return null;\n  if ((eventType === \"sponsor.created\" || eventType === \"sponsor.changed\") && resourceType === \"sponsor\" &&\n      hasOnlyKeys(value, [\"action\", \"version\"])) {\n    if (eventType === \"sponsor.created\" && value.action === \"created\" && resourceVersion === 1)\n      return {action:\"created\",version:resourceVersion};\n    if (eventType === \"sponsor.changed\" && value.action === \"changed\" && resourceVersion >= 2)\n      return {action:\"changed\",version:resourceVersion};\n  }\n  if (resourceType !== \"placement\") return null;\n  if (hasOnlyKeys(value,[\"action\",\"lifecycle\",\"version\"]) && value.lifecycle === \"draft\") {\n    if (eventType === \"placement.draft_created\" && value.action === \"draft_created\" && resourceVersion === 1)\n      return {action:\"draft_created\",lifecycle:\"draft\",version:resourceVersion};\n    if (eventType === \"placement.draft_changed\" && value.action === \"draft_changed\" && resourceVersion >= 2)\n      return {action:\"draft_changed\",lifecycle:\"draft\",version:resourceVersion};\n  }\n  if (eventType === \"placement.approved\" && resourceVersion >= 2 && resourceVersion <= 2147483646 &&\n      hasOnlyKeys(value,[\"action\",\"lifecycle\",\"version\",\"approvalDraftVersion\",\"policyVersion\",\"complianceAffirmed\"]) &&\n      value.action === \"approved\" && value.lifecycle === \"approved\" && value.approvalDraftVersion === resourceVersion-1 &&\n      typeof value.policyVersion === \"string\" && /^[A-Za-z0-9._-]{1,128}$/.test(value.policyVersion) && value.complianceAffirmed === true)\n    return {action:\"approved\",lifecycle:\"approved\",version:resourceVersion,approvalDraftVersion:resourceVersion-1,\n      policyVersion:value.policyVersion,complianceAffirmed:true};\n  if (eventType === \"placement.suspended\" && resourceVersion >= 3 &&\n      hasOnlyKeys(value,[\"action\",\"lifecycle\",\"version\",\"approvedVersion\"]) &&\n      value.action === \"suspended\" && value.lifecycle === \"suspended\" && value.approvedVersion === resourceVersion-1)\n    return {action:\"suspended\",lifecycle:\"suspended\",version:resourceVersion,approvedVersion:resourceVersion-1};\n  return null;\n}\n\nexport function normalizeAuditIntegrityEnvelope(",
+          "n": 1
+        },
+        {
+          "old": "? normalizeOpportunityAssessmentAuditFacts(value.eventFacts)\n                  : null;",
+          "newText": "? normalizeOpportunityAssessmentAuditFacts(value.eventFacts)\n                  : normalizeSponsorshipAuditEventFacts(value.eventFacts,value.eventType,value.resourceType,value.resourceVersion);",
+          "n": 1
+        }
+      ]
+    },
+    "src/server/db/schema/governance.ts": {
+      "baseBlob": "bec8ef9e26dee5a7f1cc05fc63c3b9d1156e1790",
+      "edits": [
+        {
+          "old": "    check(\n      \"role_grants_revocation_after_creation\",\n      sql`${table.revokedAt} IS NULL OR ${table.revokedAt} >= ${table.createdAt}`,\n    ),",
+          "newText": "    check(\n      \"role_grants_revocation_after_creation\",\n      sql`${table.revokedAt} IS NULL OR ${table.revokedAt} >= ${table.createdAt}`,\n    ),\n    check(\"role_grants_sponsorship_scope\", sql`(${table.capability}::text NOT IN ('sponsor.manage', 'sponsor.placement_create', 'sponsor.placement_approve', 'sponsor.placement_suspend')\n   OR (${table.moduleScope} = 'sponsorship' AND ${table.role} = 'guild_administrator')) IS TRUE`),",
+          "n": 1
+        }
+      ]
+    },
+    "src/server/db/schema/audit.ts": {
+      "baseBlob": "9dbcf25b72cf672bbc87a0488a78448b3b76ce02",
+      "edits": [
+        {
+          "old": "      sql`${table.eventType} IN ('publication.published', 'sport.created', 'sport.changed', 'sport.deactivated', 'competition.created', 'competition.changed', 'competition.deactivated', 'team.created', 'team.changed', 'team.deactivated', 'fixture.created', 'fixture.changed', 'fixture.postponed', 'fixture.cancelled', 'fixture.completed', 'fixture.abandoned', 'result.draft_created', 'result.draft_changed', 'result.published', 'result.corrected', 'event.created', 'event.changed', 'event.published', 'event.postponed', 'event.republished', 'event.cancelled', 'organiser.created', 'organiser.changed', 'opportunity.assessment_recorded')`,",
+          "newText": "      sql`${table.eventType} IN ('publication.published', 'sport.created', 'sport.changed', 'sport.deactivated', 'competition.created', 'competition.changed', 'competition.deactivated', 'team.created', 'team.changed', 'team.deactivated', 'fixture.created', 'fixture.changed', 'fixture.postponed', 'fixture.cancelled', 'fixture.completed', 'fixture.abandoned', 'result.draft_created', 'result.draft_changed', 'result.published', 'result.corrected', 'event.created', 'event.changed', 'event.published', 'event.postponed', 'event.republished', 'event.cancelled', 'organiser.created', 'organiser.changed', 'opportunity.assessment_recorded', 'sponsor.created', 'sponsor.changed', 'placement.draft_created', 'placement.draft_changed', 'placement.approved', 'placement.suspended')`,",
+          "n": 1
+        },
+        {
+          "old": "      sql`${table.resourceType} IN ('publication', 'sport', 'competition', 'team', 'fixture', 'result', 'event', 'organiser', 'opportunity')`,",
+          "newText": "      sql`${table.resourceType} IN ('publication', 'sport', 'competition', 'team', 'fixture', 'result', 'event', 'organiser', 'opportunity', 'sponsor', 'placement')`,",
+          "n": 1
+        },
+        {
+          "old": "    // Additive local candidate; the migration must be reviewed and applied explicitly.",
+          "newText": "    check(\"audit_events_sponsorship_contract\", sql`(\n    ((${table.eventType} IN ('sponsor.created','sponsor.changed')) = (${table.resourceType} = 'sponsor'))\n    AND ((${table.eventType} IN ('placement.draft_created','placement.draft_changed','placement.approved','placement.suspended')) = (${table.resourceType} = 'placement'))\n    AND CASE WHEN ${table.resourceType} IN ('sponsor','placement') THEN\n      ${table.resourceVersion} IS NOT NULL AND ${table.resourceVersion} >= 1\n      AND jsonb_typeof(${table.eventFacts}) = 'object'\n      AND jsonb_typeof(${table.eventFacts}->'version') = 'number'\n      AND ${table.eventFacts}->'version' = to_jsonb(${table.resourceVersion})\n      AND ${table.eventFacts}->'action' = to_jsonb(split_part(${table.eventType},'.',2))\n      AND CASE\n        WHEN ${table.eventType} = 'sponsor.created' THEN\n          ${table.resourceVersion} = 1 AND ${table.eventFacts} ?& ARRAY['action','version']\n          AND ${table.eventFacts} - ARRAY['action','version'] = '{}'::jsonb\n        WHEN ${table.eventType} = 'sponsor.changed' THEN\n          ${table.resourceVersion} >= 2 AND ${table.eventFacts} ?& ARRAY['action','version']\n          AND ${table.eventFacts} - ARRAY['action','version'] = '{}'::jsonb\n        WHEN ${table.eventType} = 'placement.draft_created' THEN\n          ${table.resourceVersion} = 1 AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle']\n          AND ${table.eventFacts} - ARRAY['action','version','lifecycle'] = '{}'::jsonb\n          AND ${table.eventFacts}->'lifecycle' = '\"draft\"'::jsonb\n        WHEN ${table.eventType} = 'placement.draft_changed' THEN\n          ${table.resourceVersion} >= 2 AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle']\n          AND ${table.eventFacts} - ARRAY['action','version','lifecycle'] = '{}'::jsonb\n          AND ${table.eventFacts}->'lifecycle' = '\"draft\"'::jsonb\n        WHEN ${table.eventType} = 'placement.approved' THEN\n          ${table.resourceVersion} BETWEEN 2 AND 2147483646\n          AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle','approvalDraftVersion','policyVersion','complianceAffirmed']\n          AND ${table.eventFacts} - ARRAY['action','version','lifecycle','approvalDraftVersion','policyVersion','complianceAffirmed'] = '{}'::jsonb\n          AND ${table.eventFacts}->'lifecycle' = '\"approved\"'::jsonb\n          AND jsonb_typeof(${table.eventFacts}->'approvalDraftVersion') = 'number'\n          AND ${table.eventFacts}->'approvalDraftVersion' = to_jsonb(${table.resourceVersion}::bigint - 1)\n          AND jsonb_typeof(${table.eventFacts}->'policyVersion') = 'string'\n          AND ${table.eventFacts}->>'policyVersion' ~ '^[A-Za-z0-9._-]{1,128}$'\n          AND ${table.eventFacts}->'complianceAffirmed' = 'true'::jsonb\n        WHEN ${table.eventType} = 'placement.suspended' THEN\n          ${table.resourceVersion} >= 3\n          AND ${table.eventFacts} ?& ARRAY['action','version','lifecycle','approvedVersion']\n          AND ${table.eventFacts} - ARRAY['action','version','lifecycle','approvedVersion'] = '{}'::jsonb\n          AND ${table.eventFacts}->'lifecycle' = '\"suspended\"'::jsonb\n          AND jsonb_typeof(${table.eventFacts}->'approvedVersion') = 'number'\n          AND ${table.eventFacts}->'approvedVersion' = to_jsonb(${table.resourceVersion}::bigint - 1)\n        ELSE false END\n    ELSE true END\n  ) IS TRUE`),\n    uniqueIndex(\"audit_events_sponsorship_revision_once\")\n      .on(table.tenantId,table.resourceType,table.resourceId,table.resourceVersion)\n      .where(sql`${table.eventType} IN ('sponsor.created','sponsor.changed','placement.draft_created','placement.draft_changed','placement.approved','placement.suspended')`),\n    // Additive local candidate; the migration must be reviewed and applied explicitly.",
+          "n": 1
+        }
+      ]
+    }
+  }
+}
