@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
+import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 
 import { SPORTS_NAME_MAX_LENGTH } from "@/domain/sports/sports";
 import { CampusHomeUnavailableState } from "@/components/campus-home/home-states";
@@ -225,11 +226,10 @@ export function StudentResultsPage({
         <h1 id="results-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{studentSportsContent.results.heading}</h1>
         <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">{studentSportsContent.results.introduction}</p>
-        <nav aria-label={studentSportsContent.navigation.accessibleName} className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
-          <Link href={`/?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.campusHome}</Link>
-          <Link href={`/sports/fixtures?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.fixtures}</Link>
-          <StudentSessionActions />
-        </nav>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="results" compact />
+          <div className="flex flex-wrap items-center gap-3"><StudentSessionActions /></div>
+        </div>
         <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-3">
           <input type="hidden" name="tenant" value={tenantSlug} />
           <p id="results-filter-help" className="text-sm text-slate-700 sm:col-span-3">{studentSportsContent.results.filterHelp}</p>

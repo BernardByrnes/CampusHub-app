@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
+import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 
 import type { EventReadProjection } from "@/application/events/read-events";
 
@@ -104,11 +105,11 @@ export function EventsPage({
             <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{tenantDisplayName}</p>
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <TenantHomeLink tenantSlug={tenantSlug} />
             <StudentSessionActions />
           </div>
         </header>
 
+        <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" />
         <h1 className="text-4xl font-semibold tracking-tight">{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">
           {studentEventsContent.list.introduction}

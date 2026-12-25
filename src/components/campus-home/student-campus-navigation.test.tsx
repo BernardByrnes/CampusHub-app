@@ -1,0 +1,42 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/server/auth/actions",()=>({signOutAction:vi.fn()}));
+vi.mock("@/server/events/student-rsvp-action",()=>({changeStudentEventParticipationAction:vi.fn()}));
+import { CampusHomeNavigation } from "./campus-home-navigation";
+import { EventsPage, EventsUnavailableState } from "@/components/events/event-surfaces";
+import { OpportunityCollectionPage, OpportunitiesUnavailable } from "@/components/opportunities/opportunity-surfaces";
+import { StudentFixturesPage } from "@/components/sports/fixture-surfaces";
+import { StudentResultsPage } from "@/components/sports/result-surfaces";
+
+const campus={tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"Africa/Kampala"};
+const cases=[
+ ["Events",()=>renderToStaticMarkup(<EventsPage {...campus} items={[]} now={new Date("2026-12-25T00:00:00Z")}/>)],
+ ["Opportunities",()=>renderToStaticMarkup(<OpportunityCollectionPage campus={campus} opportunities={[]} complete/>)],
+ ["Fixtures",()=>renderToStaticMarkup(<StudentFixturesPage {...campus} items={[]}/>)],
+ ["Results",()=>renderToStaticMarkup(<StudentResultsPage {...campus} items={[]}/>)],
+] as const;
+function nav(html:string){return html.match(/<nav\b(?=[^>]*aria-label="Student navigation")[^>]*>[\s\S]*?<\/nav>/)?.[0]??""}
+function links(html:string){return [...nav(html).matchAll(/<a\b[^>]*>(.*?)<\/a>/g)]}
+const destinations=[["Campus Home","/?tenant=campus-a"],["Fixtures","/sports/fixtures?tenant=campus-a"],["Results","/sports/results?tenant=campus-a"],["Events","/events?tenant=campus-a"],["Opportunities","/opportunities?tenant=campus-a"]];
+describe("compact unified signed student list navigation",()=>{
+ it.each(cases)("offers all five trusted scoped destinations from %s with one exact current page and direct session actions",(current,render)=>{
+  const html=render(),a=links(html);
+  expect(a.map(x=>[x[1],x[0].match(/href="([^"]+)"/)?.[1]])).toEqual(destinations);
+  expect(a.filter(x=>x[0].includes('aria-current="page"')).map(x=>x[1])).toEqual([current]);
+  for(const x of a){expect(x[0]).toContain("min-h-11");expect(x[0]).toContain("min-w-11");expect(x[0]).toContain("focus-visible:outline-2");}
+  expect(html.match(/<a\b[^>]*>Switch university<\/a>/g)).toHaveLength(1);
+  expect(html.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
+  expect(nav(html)).not.toContain("Switch university");
+ });
+ it("Home remains current but older/error flow preserves no incorrect current-page claim",()=>{
+  expect(links(renderToStaticMarkup(<CampusHomeNavigation tenantSlug={campus.tenantSlug}/>)).filter(x=>x[0].includes('aria-current="page"')).map(x=>x[1])).toEqual(["Campus Home"]);
+  expect(links(renderToStaticMarkup(<CampusHomeNavigation tenantSlug={campus.tenantSlug} isCampusHomeLinkCurrent={false}/>)).filter(x=>x[0].includes('aria-current="page"'))).toHaveLength(0);
+  const omit=renderToStaticMarkup(<CampusHomeNavigation tenantSlug={campus.tenantSlug} omitCampusHomeLink/>);
+  expect(links(omit).map(x=>x[1])).toEqual(["Fixtures","Results","Events","Opportunities"]);
+  expect(omit).not.toContain('aria-current="page"');
+ });
+ it("generic denied surfaces do not get scoped module navigation",()=>{
+  expect(nav(renderToStaticMarkup(<EventsUnavailableState/>))).toBe("");
+  expect(nav(renderToStaticMarkup(<OpportunitiesUnavailable/>))).toBe("");
+ });
+});

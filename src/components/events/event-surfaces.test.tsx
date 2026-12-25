@@ -1491,7 +1491,9 @@ describe("Student Event presentation", () => {
       }),
     );
     const listHeader = listHtml.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
-    const campusHomeLink = listHeader?.match(/<a\b[^>]*>Campus Home<\/a>/)?.[0];
+    const listNavigation = listHtml.match(/<nav\b(?=[^>]*aria-label="Student navigation")[^>]*>[\s\S]*?<\/nav>/)?.[0];
+    const campusHomeLink = listNavigation?.match(/<a\b[^>]*>Campus Home<\/a>/)?.[0];
+    expect(listNavigation).toContain('aria-current="page"');
 
     expect(listHeader).toContain('<div class="min-w-0">');
     expect(listHeader).toContain(

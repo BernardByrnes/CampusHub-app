@@ -299,7 +299,8 @@ describe("Student Result surfaces", () => {
 
     expect(html).toContain("University: Campus A");
     expect(html).toContain(`Times shown in ${tenantTimezone}`);
-    expect(html).toContain("Student sports navigation");
+    expect(html).toContain('aria-label="Student navigation"');
+    expect(html.match(/<a\b(?=[^>]*aria-current="page")[^>]*>Results<\/a>/)).not.toBeNull();
     expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
     expect(html?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
     expect(html).toContain(

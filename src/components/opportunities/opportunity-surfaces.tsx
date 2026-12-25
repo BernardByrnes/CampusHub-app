@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
+import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import type { OpportunityCollectionItem, OpportunityDetail } from "@/application/opportunities/read-opportunity";
 import type { OpportunityType } from "@/domain/opportunities/opportunity-vocabulary";
 
@@ -26,7 +27,7 @@ function CampusHeader({ campus, detail = false }: { campus: CampusDisplay; detai
       <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{campus.tenantDisplayName}</p>
     </div>
     <div className="flex flex-wrap items-center gap-4">
-      <Link href={detail ? "/opportunities" + query : "/" + query} className={linkStyle}>{detail ? "All opportunities" : "Campus Home"}</Link>
+      {detail ? <Link href={"/opportunities" + query} className={linkStyle}>All opportunities</Link> : null}
       <StudentSessionActions />
     </div>
   </header>;
@@ -38,6 +39,7 @@ export function OpportunityCollectionPage({ campus, opportunities, complete }: {
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-3xl">
       <CampusHeader campus={campus} />
+      <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" />
       <h1 className="text-4xl font-semibold tracking-tight">Opportunities</h1>
       <p className="mt-3 leading-7 text-slate-700">Explore internships, scholarships, competitions and other opportunities available to you.</p>
       {!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
