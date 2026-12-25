@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { PgDialect, getTableConfig } from "drizzle-orm/pg-core";
 import { expect, vi } from "vitest";
 
@@ -75,6 +76,13 @@ import {
   xpLedgerEntries,
   xpSourceClaims,
   xpEventRsvpSourceClaims,
+  quizEditions,
+  quizSnapshots,
+  quizSnapshotItems,
+  quizAttempts,
+  quizAttemptGenerations,
+  quizCompletionSources,
+  quizRetryReceipts,
   organisers,
   tenants,
   type MembershipRow,
@@ -2838,6 +2846,84 @@ function xpPersistenceProbe(): void {
   );
 }
 
+function quizPersistenceProbe(): void {
+  const models = [
+    [quizEditions, ["tenant_id", "id"]],
+    [quizSnapshots, ["tenant_id", "edition_id", "id"]],
+    [quizSnapshotItems, ["tenant_id", "edition_id", "snapshot_id", "slot"]],
+    [quizAttempts, ["tenant_id", "membership_id", "id"]],
+    [quizAttemptGenerations, ["tenant_id", "membership_id", "source_id", "generation"]],
+    [quizCompletionSources, ["tenant_id", "membership_id", "source_id"]],
+    [quizRetryReceipts, ["tenant_id", "membership_id", "source_id", "generation"]],
+  ] as const;
+  for (const [table, primary] of models) {
+    const config = getTableConfig(table as never);
+    expect(config.columns.some(column => column.name === "tenant_id" && column.notNull)).toBe(true);
+    expect(config.primaryKeys).toHaveLength(1);
+    expect(config.primaryKeys[0]?.columns.map(column => column.name)).toEqual(primary);
+    const columns = config.columns.map(column => column.name);
+    expect(columns).not.toContain("identity_subject_id");
+    expect(columns).not.toContain("user_id");
+    expect(columns).not.toContain("selected_option");
+    expect(columns).not.toContain("answers");
+    if (table !== quizRetryReceipts) {
+      expect(columns).not.toContain("receipt_key");
+      expect(columns).not.toContain("receipt_key_id");
+      expect(columns).not.toContain("intent_mac");
+    }
+  }
+  const scopedFk = (table: unknown, local: readonly string[], foreign: readonly string[]) => {
+    const config = getTableConfig(table as never);
+    expect(config.foreignKeys.some(fk => {
+      const reference = fk.reference();
+      return reference.columns.map(column => column.name).join(",") === local.join(",") &&
+        reference.foreignColumns.map(column => column.name).join(",") === foreign.join(",") &&
+        fk.onDelete === "no action" && fk.onUpdate === "no action";
+    })).toBe(true);
+  };
+  scopedFk(quizEditions, ["tenant_id"], ["id"]);
+  scopedFk(quizSnapshots, ["tenant_id", "edition_id"], ["tenant_id", "id"]);
+  scopedFk(quizSnapshotItems, ["tenant_id", "edition_id", "snapshot_id"], ["tenant_id", "edition_id", "id"]);
+  scopedFk(quizAttempts, ["tenant_id", "membership_id"], ["tenant_id", "id"]);
+  scopedFk(quizAttempts, ["tenant_id", "edition_id", "edition_day"], ["tenant_id", "id", "local_day"]);
+  scopedFk(quizAttemptGenerations, ["tenant_id", "membership_id", "source_id", "edition_id"], ["tenant_id", "membership_id", "id", "edition_id"]);
+  scopedFk(quizAttemptGenerations, ["tenant_id", "edition_id", "snapshot_id", "snapshot_revision"], ["tenant_id", "edition_id", "id", "revision"]);
+  scopedFk(quizRetryReceipts, ["tenant_id", "membership_id", "source_id", "generation", "completed_version", "accepted_at"], ["tenant_id", "membership_id", "source_id", "generation", "completed_version", "accepted_at"]);
+  const uniqueColumns = (table: unknown, columns: readonly string[]) => {
+    expect(getTableConfig(table as never).uniqueConstraints.some(constraint =>
+      constraint.columns.map(column => column.name).join(",") === columns.join(","))).toBe(true);
+  };
+  uniqueColumns(quizEditions, ["tenant_id", "local_day"]);
+  uniqueColumns(quizSnapshots, ["tenant_id", "edition_id", "revision"]);
+  uniqueColumns(quizAttempts, ["tenant_id", "membership_id", "edition_day"]);
+  uniqueColumns(quizAttemptGenerations, ["tenant_id", "membership_id", "source_id", "generation", "completed_version", "accepted_at"]);
+  uniqueColumns(quizCompletionSources, ["tenant_id", "claim_id"]);
+  uniqueColumns(quizCompletionSources, ["tenant_id", "ledger_id"]);
+  const receipt = getTableConfig(quizRetryReceipts);
+  expect(receipt.columns.map(column => column.name)).toEqual([
+    "tenant_id", "membership_id", "source_id", "generation", "completed_version",
+    "accepted_at", "expires_at", "receipt_key", "receipt_key_id", "intent_mac",
+  ]);
+  expect(getTableConfig(quizCompletionSources).columns.find(column => column.name === "source_kind")?.hasDefault).toBe(false);
+
+  // The installed Drizzle metadata cannot express these deferred circular/
+  // reciprocal links. Require their exact custom SQL, and the separately
+  // recorded actual PostgreSQL catalog/negative proof for runtime review.
+  const ddl = readFileSync(new URL("../drizzle/0028_quiz_persistence_review_candidate.sql", import.meta.url), "utf8")
+    .replace(/\s+/g, "");
+  for (const deferred of [
+    "FOREIGN KEY(tenant_id,id,current_snapshot_id,current_snapshot_revision) REFERENCES public.quiz_snapshots(tenant_id,edition_id,id,revision) DEFERRABLE INITIALLY DEFERRED",
+    "FOREIGN KEY(tenant_id,membership_id,id,edition_id,current_generation) REFERENCES public.quiz_attempt_generations(tenant_id,membership_id,source_id,edition_id,generation) DEFERRABLE INITIALLY DEFERRED",
+    "FOREIGN KEY(tenant_id,membership_id,source_id,generation,completed_version) REFERENCES public.quiz_attempt_generations(tenant_id,membership_id,source_id,generation,completed_version) DEFERRABLE INITIALLY DEFERRED",
+    "FOREIGN KEY(tenant_id,claim_id,membership_id,ledger_id,entry_type,rule_id,rule_version,source_kind,source_id,source_occurrence) REFERENCES public.xp_source_claims(tenant_id,id,membership_id,canonical_ledger_entry_id,expected_entry_type,rule_id,rule_version,source_kind,source_reference_id,source_occurrence) DEFERRABLE INITIALLY DEFERRED",
+  ]) expect(ddl).toContain(deferred.replace(/\s+/g, ""));
+  for (const table of models.map(([model]) => getTableConfig(model as never).name)) {
+    expect(ddl).toContain((`BEFORE TRUNCATE ON public.${table} FOR EACH STATEMENT`).replace(/\s+/g, ""));
+  }
+  expect(getTableConfig(xpSourceClaims).checks.map(check => check.name)).toContain("quiz_claim_kind_shape");
+  expect(getTableConfig(xpLedgerEntries).checks.map(check => check.name)).toContain("quiz_ledger_kind_shape");
+}
+
 async function eventRsvpServiceProbe(): Promise<void> {
   let called = false;
   const service = new EventRsvpService({
@@ -3295,6 +3381,13 @@ export const tenantIsolationProbeRegistry: Readonly<
   "xp-ledger.persistence": xpPersistenceProbe,
   "xp-source-claims.persistence": xpPersistenceProbe,
   "xp-event-rsvp-source.persistence": xpPersistenceProbe,
+  "quiz-editions.persistence": quizPersistenceProbe,
+  "quiz-snapshots.persistence": quizPersistenceProbe,
+  "quiz-snapshot-items.persistence": quizPersistenceProbe,
+  "quiz-attempts.persistence": quizPersistenceProbe,
+  "quiz-attempt-generations.persistence": quizPersistenceProbe,
+  "quiz-completion-sources.persistence": quizPersistenceProbe,
+  "quiz-retry-receipts.persistence": quizPersistenceProbe,
   "event-audience.persistence": eventAudiencePersistenceProbe,
   "events.student-routes": eventsStudentRoutesProbe,
   "events.direct": eventPersistenceProbe,

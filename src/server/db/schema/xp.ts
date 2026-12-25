@@ -33,6 +33,7 @@ export const xpSourceKindEnum = pgEnum("xp_source_kind", [
   "daily_quiz_participation",
   "daily_quiz_accuracy",
   "streak_milestone",
+  "daily_quiz_completion",
 ] as const);
 
 export const xpLedgerEntries = pgTable(
@@ -131,7 +132,11 @@ export const xpLedgerEntries = pgTable(
     ),
     check(
       "xp_ledger_entries_rule_shape",
-      sql`${table.ruleId} IN ('verification.complete', 'profile.field', 'poll.participation', 'event.rsvp', 'quiz.participation', 'quiz.accuracy', 'streak.milestone') AND ${table.ruleVersion} >= 1`,
+      sql`${table.ruleId} IN ('verification.complete', 'profile.field', 'poll.participation', 'event.rsvp', 'quiz.participation', 'quiz.accuracy', 'streak.milestone', 'quiz.completion') AND ${table.ruleVersion} >= 1`,
+    ),
+    check(
+      "quiz_ledger_kind_shape",
+      sql`((${table.sourceKind}::text = 'daily_quiz_completion') = (${table.ruleId} = 'quiz.completion') AND (${table.sourceKind}::text <> 'daily_quiz_completion' OR (${table.sourceOccurrence} = 'initial_eligible_quiz_day_completion' AND ${table.ruleVersion} = 1 AND ${table.requestIdempotencyKeyDigest} IS NULL)))`,
     ),
     check(
       "xp_ledger_entries_source_occurrence_nonempty",
@@ -199,7 +204,11 @@ export const xpSourceClaims = pgTable(
     }).onDelete("restrict").onUpdate("cascade"),
     check(
       "xp_source_claims_rule_shape",
-      sql`${table.ruleId} IN ('verification.complete', 'profile.field', 'poll.participation', 'event.rsvp', 'quiz.participation', 'quiz.accuracy', 'streak.milestone') AND ${table.ruleVersion} >= 1`,
+      sql`${table.ruleId} IN ('verification.complete', 'profile.field', 'poll.participation', 'event.rsvp', 'quiz.participation', 'quiz.accuracy', 'streak.milestone', 'quiz.completion') AND ${table.ruleVersion} >= 1`,
+    ),
+    check(
+      "quiz_claim_kind_shape",
+      sql`((${table.sourceKind}::text = 'daily_quiz_completion') = (${table.ruleId} = 'quiz.completion') AND (${table.sourceKind}::text <> 'daily_quiz_completion' OR (${table.sourceOccurrence} = 'initial_eligible_quiz_day_completion' AND ${table.ruleVersion} = 1)))`,
     ),
     check(
       "xp_source_claims_source_occurrence_nonempty",

@@ -57,6 +57,7 @@ const forbiddenGlobalFieldVocabulary = [
   "level",
   "streak",
   "poll",
+  "quiz",
   "voice",
   "engagement",
   "eventActivity",
@@ -241,7 +242,7 @@ describe("A4 User/Membership boundary", () => {
     expect(JSON.stringify(contextB)).not.toContain(membershipA.id);
   });
 
-  it("has no current Global User/account/session persistence", () => {
+  it("keeps Global auth tables limited to credential and session facts", () => {
     const currentTableConfigs = tableConfigs();
     const currentTableNames = currentTableConfigs.map((config) => config.name).sort();
     expect(currentTableNames).toEqual([
@@ -269,6 +270,13 @@ describe("A4 User/Membership boundary", () => {
       "programmes",
       "publication_audience_criteria",
       "publications",
+      "quiz_attempt_generations",
+      "quiz_attempts",
+      "quiz_completion_sources",
+      "quiz_editions",
+      "quiz_retry_receipts",
+      "quiz_snapshot_items",
+      "quiz_snapshots",
       "residences",
       "result_revisions",
       "results",
@@ -332,6 +340,13 @@ describe("A4 User/Membership boundary", () => {
       "programmes",
       "publication_audience_criteria",
       "publications",
+      "quiz_attempt_generations",
+      "quiz_attempts",
+      "quiz_completion_sources",
+      "quiz_editions",
+      "quiz_retry_receipts",
+      "quiz_snapshot_items",
+      "quiz_snapshots",
       "residences",
       "result_revisions",
       "results",
@@ -432,6 +447,13 @@ describe("A4 User/Membership boundary", () => {
       "xpEventRsvpSourceClaim.tenantId",
       "xpEventRsvpSourceClaim.sourceClaimId",
       "xpEventRsvpSourceClaim.eventId",
+      "quiz_editions.(tenant_id,id,local_day)",
+      "quiz_snapshots.(tenant_id,edition_id,id,revision)",
+      "quiz_snapshot_items.(tenant_id,edition_id,snapshot_id,slot,source_question_id,question_id)",
+      "quiz_attempts.(tenant_id,membership_id,id,edition_day)",
+      "quiz_attempt_generations.(tenant_id,membership_id,source_id,generation,attempt_id,completed_version)",
+      "quiz_completion_sources.(tenant_id,membership_id,source_id,claim_id,ledger_id)",
+      "quiz_retry_receipts.(tenant_id,membership_id,source_id,generation,completed_version,accepted_at)",
       "RequestContext.tenantId",
       "RequestContext.membershipId",
       "Publication collection cursor.id",
@@ -494,6 +516,38 @@ describe("A4 User/Membership boundary", () => {
     ]) {
       expect(inventory).toContain(`| \`${identifier}\``);
     }
+  });
+
+  it("keeps Quiz behavior and exact receipts in separate Tenant/Membership-owned relations", () => {
+    const quizTables = tableConfigs().filter(config => config.name.startsWith("quiz_"));
+    expect(quizTables.map(config => config.name).sort()).toEqual([
+      "quiz_attempt_generations",
+      "quiz_attempts",
+      "quiz_completion_sources",
+      "quiz_editions",
+      "quiz_retry_receipts",
+      "quiz_snapshot_items",
+      "quiz_snapshots",
+    ]);
+    for (const config of quizTables) {
+      const columns = columnNames(config.name);
+      expect(columns).toContain("tenant_id");
+      expect(columns.some(name => /^(user_id|auth_user_id|identity_subject_id|global_user_id|answers?|selected_option)/.test(name))).toBe(false);
+      if (["quiz_attempts", "quiz_attempt_generations", "quiz_completion_sources", "quiz_retry_receipts"].includes(config.name)) {
+        expect(columns).toContain("membership_id");
+      }
+      if (config.name !== "quiz_retry_receipts") {
+        expect(columns).not.toContain("receipt_key");
+        expect(columns).not.toContain("receipt_key_id");
+        expect(columns).not.toContain("intent_mac");
+      }
+    }
+    expect(columnNames("quiz_retry_receipts")).toEqual([
+      "tenant_id", "membership_id", "source_id", "generation", "completed_version",
+      "accepted_at", "expires_at", "receipt_key", "receipt_key_id", "intent_mac",
+    ]);
+    expect(columnNames("quiz_attempt_generations")).toContain("snapshot_key_id");
+    expect(columnNames("xp_ledger_entries")).not.toContain("intent_mac");
   });
 
   it("classifies current Membership fields as Tenant-local and guards future Global account fields", () => {

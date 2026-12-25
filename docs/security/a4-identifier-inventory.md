@@ -251,3 +251,19 @@ This independent engineering scope is not A3/Auth production signoff or
 restricted-role permission proof.
 
 V1.4 unexposed Result score draft preparation: no new identity class, cross-Tenant relation or Global User behavior. Literal trusted Tenant ID + actor Membership/provider subject/current MFA reference taken from server-only context; typed command carries exact existing Fixture or Result UUID, scores and expected version only. Prepare scoped Fixture→Result row locks, rebind `(result.tenantId, result.fixtureId)` to exact locked Fixture (draft FK not assumed immutable), existing A6 actor Membership same Tenant, no transport or actor IDs in student DTO. A2 `results.prepared-draft` + `results.authorized-prepared-draft` explicit negatives. Actual restricted role/transport still gated; no new grants or schema.
+
+### V1.4 Quiz local persistence registration (A10 candidate, no runtime authority)
+
+Seven locally registered Tenant-owned relations preserve the existing A2/A4 rule; actual 0028 migration authorized for execution only on separately authorized new task-owned disposable targets, never existing/shared/production. No Global User or cross-Tenant behavioral key, staff bank/replacement permission, live producer or real publication/quiz authority follows.
+
+| Identifier | Ownership / semantics | Candidate boundary |
+|---|---|---|
+| `quiz_editions.(tenant_id,id,local_day)` | One Tenant-local calendar Day; immutable timezone/open/close, exact current snapshot pointer. | Local schema |
+| `quiz_snapshots.(tenant_id,edition_id,id,revision)` | Immutable exact edition revision; source question ID/version and opaque question/option IDs in private snapshot items are provenance placeholders, not actual tenant approval. | Private server only |
+| `quiz_snapshot_items.(tenant_id,edition_id,snapshot_id,slot,source_question_id,question_id)` | Five immutable exact snapshot items with tenant-local source/question IDs and private option/correct-option data, no selected answers or student owner. | Private content snapshot |
+| `quiz_attempts.(tenant_id,membership_id,id,edition_day)` | Stable Membership-owned logical day source, paired same-Tenant Membership and edition; no Global User ID. | Private, one/day |
+| `quiz_attempt_generations.(tenant_id,membership_id,source_id,generation,attempt_id,completed_version)` | Exact source/revision/version lineage and accepted UTC; one-way receipt issuance marker has no answer content. | Private own aggregate; no raw selected answers |
+| `quiz_completion_sources.(tenant_id,membership_id,source_id,claim_id,ledger_id)` | Stable same-Tenant typed combined source/reciprocal claim and exactly matching ledger, independent of receipt, generation replacement or request key; no actual producer enabled. | Immutable local schema |
+| `quiz_retry_receipts.(tenant_id,membership_id,source_id,generation,completed_version,accepted_at)` | Exact same-owner private completed-generation link, one opaque idempotency key, separate receipt-purpose key ID/MAC and accepted UTC+48 elapsed hours. Never a behavioral source ID, Global User link, public/support/audit/ledger projection or raw selected answer. Snapshot MAC/key ID private and independent. | Private limited receipt, no actual key/cleanup/rights approval |
+
+The four exact circular/reciprocal deferred foreign keys (edition current snapshot, attempt current generation, typed completion to generation and XP claim) and append-only/terminal/receipt triggers remain custom SQL 0028 constraints as in existing XP reciprocal convention, not modeled as immediate Drizzle FKs. Actual restricted projection/role permissions, signed producer, physical row deletion/backup/rights/key management require their separate A3/A6/A7 and feature reviews. The local migration metadata and real isolated catalog/negative evidence do not establish real release or data policy.

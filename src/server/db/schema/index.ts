@@ -5,6 +5,7 @@ export * from "./governance";
 export * from "./organization";
 export * from "./organisers";
 export * from "./xp";
+export * from "./quiz";
 export * from "./publication";
 export * from "./sports";
 export * from "./events";

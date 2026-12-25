@@ -197,6 +197,13 @@
       "when": 1798157827065,
       "tag": "0027_opportunity_vetting_history_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798189218927,
+      "tag": "0028_quiz_persistence_review_candidate",
+      "breakpoints": true
     }
   ]
 }

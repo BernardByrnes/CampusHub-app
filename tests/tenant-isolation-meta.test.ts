@@ -61,6 +61,13 @@ function implementationPathForDatabaseObject(
     xp_ledger_entries: "src/server/db/schema/xp.ts",
     xp_source_claims: "src/server/db/schema/xp.ts",
     xp_event_rsvp_source_claims: "src/server/db/schema/xp.ts",
+    quiz_editions: "src/server/db/schema/quiz.ts",
+    quiz_snapshots: "src/server/db/schema/quiz.ts",
+    quiz_snapshot_items: "src/server/db/schema/quiz.ts",
+    quiz_attempts: "src/server/db/schema/quiz.ts",
+    quiz_attempt_generations: "src/server/db/schema/quiz.ts",
+    quiz_completion_sources: "src/server/db/schema/quiz.ts",
+    quiz_retry_receipts: "src/server/db/schema/quiz.ts",
     organisers: "src/server/db/schema/organisers.ts",
   };
 
@@ -1957,6 +1964,38 @@ describe("Tenant isolation governance registry", () => {
         "export const x = pgTable(\"tenants\", {});",
       ),
     ).not.toEqual([]);
+  });
+
+  it("recognizes only the seven exact Quiz declarative bindings and their schema barrel edge", () => {
+    for (const name of [
+      "quizEditions", "quizSnapshots", "quizSnapshotItems", "quizAttempts",
+      "quizAttemptGenerations", "quizCompletionSources", "quizRetryReceipts",
+    ]) {
+      expect(discoverUnsupportedOperationFormsFromSource(
+        "src/server/db/schema/quiz.ts",
+        `export const ${name} = pgTable("quiz_table", {});`,
+      )).toEqual([]);
+    }
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/quiz.ts",
+      'export const extraQuizService = pgTable("quiz_other", {});',
+    )).not.toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/other.ts",
+      'export const quizEditions = pgTable("quiz_editions", {});',
+    )).not.toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/index.ts",
+      'export * from "./quiz";',
+    )).toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/index.ts",
+      'export * from "./quiz-service";',
+    )).not.toEqual([]);
+    expect(discoverUnsupportedOperationFormsFromSource(
+      "src/server/db/schema/other.ts",
+      'export * from "./quiz";',
+    )).not.toEqual([]);
   });
 
   it("keeps schema wildcard re-exports exact and rejects new wildcard or namespace edges", () => {
