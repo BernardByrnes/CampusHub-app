@@ -13,7 +13,6 @@ import type {PlayActionResult} from "@/server/play/play-workspace";
 
 export const metadata:Metadata={title:"Play | CampusHub",robots:{index:false,follow:false}};
 function unavailable(){return <main className="mx-auto max-w-2xl px-4 py-12"><h1 className="text-3xl font-semibold">Play unavailable</h1><p className="mt-3 leading-6 text-slate-700">This local workspace requires a current student session and university.</p><Link href="/" prefetch={false} className="mt-4 inline-flex min-h-11 items-center font-semibold underline">CampusHub home</Link></main>}
-const denied:PlayActionResult={outcome:{kind:"DENIED"},summary:null};
 export default async function PlayPage({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
  await connection();
  if(!isIsolatedPlayEngineeringWorkspace()||Object.keys(await searchParams??{}).length!==0)return unavailable();
@@ -25,12 +24,19 @@ export default async function PlayPage({searchParams}:{searchParams?:Promise<Rec
  async function start(choice:"today"|"grace"):Promise<PlayActionResult>{
   "use server";
   if(!isIsolatedPlayEngineeringWorkspace()||(await cookies()).get("campushub-selected-tenant")?.value!==binding.slug)redirect("/play");
-  const work=await import("@/server/play/play-workspace");return work.startPlayQuiz(await headers(),binding.slug,binding,choice);
+  const work=await import("@/server/play/play-workspace");
+   const outcome=await work.startPlayQuiz(await headers(),binding.slug,binding,choice);
+   if(outcome.outcome.kind==="DENIED")redirect("/play");
+   return outcome;
  }
  async function submit(editionId:string,command:unknown):Promise<PlayActionResult>{
   "use server";
-  if(!isIsolatedPlayEngineeringWorkspace()||(await cookies()).get("campushub-selected-tenant")?.value!==binding.slug)return denied;
-  const work=await import("@/server/play/play-workspace");return work.finalizePlayQuiz(await headers(),binding.slug,binding,editionId,command);
+  // Reconcile a stale tab to the current university instead of retaining its old progress panel.
+   if(!isIsolatedPlayEngineeringWorkspace()||(await cookies()).get("campushub-selected-tenant")?.value!==binding.slug)redirect("/play");
+  const work=await import("@/server/play/play-workspace");
+   const outcome=await work.finalizePlayQuiz(await headers(),binding.slug,binding,editionId,command);
+   if(outcome.outcome.kind==="DENIED")redirect("/play");
+   return outcome;
  }
  return <main className="mx-auto min-h-screen max-w-4xl px-4 py-6 text-slate-950 sm:px-6">
   <header className="mb-5 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4" aria-label="Student university and session">
