@@ -120,6 +120,16 @@
           "n": 1
         }
       ]
+    },
+    "src/server/db/schema/schema.test.ts": {
+      "baseBlob": "e821fa99c3b1605cd65274cc03b027f97c5ccdfe",
+      "edits": [
+        {
+          "old": "      \"opportunity.publish\",\n    ]);",
+          "newText": "      \"opportunity.publish\",\n      \"sponsor.manage\",\n      \"sponsor.placement_create\",\n      \"sponsor.placement_approve\",\n      \"sponsor.placement_suspend\",\n    ]);",
+          "n": 1
+        }
+      ]
     }
   }
 }
