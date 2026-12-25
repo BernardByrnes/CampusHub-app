@@ -282,17 +282,16 @@ function provenancePermitted(
   return policy === "allow_self_declared" || provenance !== "self_declared";
 }
 
-function matchesAttribute<T>(
+type GroupEvidence = "MATCH" | "MISMATCH" | "MISSING";
+
+function classifyAttribute<T>(
   attribute: MembershipAudienceAttribute<T> | undefined,
   targetMatches: (value: T) => boolean,
   policy: PublicationAudienceProvenancePolicy,
-): boolean {
-  return (
-    attribute !== undefined &&
-    attribute.value !== null &&
-    provenancePermitted(attribute.provenance, policy) &&
-    targetMatches(attribute.value)
-  );
+): GroupEvidence {
+  if (attribute === undefined || attribute.value === null ||
+      !provenancePermitted(attribute.provenance, policy)) return "MISSING";
+  return targetMatches(attribute.value) ? "MATCH" : "MISMATCH";
 }
 
 function matchesResidence(
@@ -321,40 +320,74 @@ function matchesResidence(
   );
 }
 
-function matchesGroup(
+function classifyGroup(
   group: PublicationAudienceGroup,
   facts: MembershipAudienceFacts,
-): boolean {
+): GroupEvidence {
   switch (group.dimension) {
     case "campus":
-      return matchesAttribute(
+      return classifyAttribute(
         facts.campus,
         (value) => group.campusIds.includes(value),
         group.provenancePolicy,
       );
     case "academic_division":
-      return matchesAttribute(
+      return classifyAttribute(
         facts.academicDivision,
         (value) => group.academicDivisionIds.includes(value),
         group.provenancePolicy,
       );
     case "programme":
-      return matchesAttribute(
+      return classifyAttribute(
         facts.programme,
         (value) => group.programmeIds.includes(value),
         group.provenancePolicy,
       );
     case "academic_year":
-      return matchesAttribute(
+      return classifyAttribute(
         facts.academicYear,
         (value) => group.academicYears.includes(value),
         group.provenancePolicy,
       );
     case "residence":
+      if (!provenancePermitted(facts.residence.provenance, group.provenancePolicy) ||
+          facts.residence.state === "unknown") return "MISSING";
       return group.residenceTargets.some((target) =>
         matchesResidence(facts.residence, target, group.provenancePolicy),
-      );
+      ) ? "MATCH" : "MISMATCH";
   }
+}
+
+/** Distinguish definitive mismatch from missing authoritative evidence for GSC-14.
+ * This pure classification assumes the caller resolved the exact authenticated Membership;
+ * it still rejects wrong bound facts and does not disclose a field from invalid scope. */
+export type ParticipationAudienceEvidence =
+  Readonly<{ kind: "ELIGIBLE" | "MISMATCH" | "INVALID" }> |
+  Readonly<{ kind: "MISSING"; attribute: PublicationAudienceDimension }>;
+
+export function evaluatePublicationParticipationAudience(
+  definition: unknown, membershipFacts: unknown,
+  binding: Readonly<{ tenantId: string; membershipId: string; resourceId: string }>,
+): ParticipationAudienceEvidence {
+  if (!binding || !isUuid(binding.tenantId) || !isUuid(binding.membershipId) || !isUuid(binding.resourceId) ||
+      !isPublicationAudienceDefinition(definition) || definition.tenantId !== binding.tenantId ||
+      definition.publicationId !== binding.resourceId) return {kind:"INVALID"};
+  if (membershipFacts === null || membershipFacts === undefined) {
+    // Entire-tenant does not require profile attributes; authenticated member admission
+    // remains the calling participation policy's separate responsibility.
+    return definition.mode === "entire_tenant" ? {kind:"ELIGIBLE"} : {kind:"INVALID"};
+  }
+  if (!isMembershipAudienceFacts(membershipFacts) || membershipFacts.tenantId !== binding.tenantId ||
+      membershipFacts.membershipId !== binding.membershipId) return {kind:"INVALID"};
+  const missing = new Set<PublicationAudienceDimension>();
+  for (const group of definition.groups) {
+    const fact = classifyGroup(group,membershipFacts);
+    if (fact === "MISMATCH") return {kind:"MISMATCH"};
+    if (fact === "MISSING") missing.add(group.dimension);
+  }
+  // Report only the first permitted dimension in canonical order, not arbitrary payload order.
+  const attribute = PUBLICATION_AUDIENCE_DIMENSIONS.find(dimension => missing.has(dimension));
+  return attribute ? {kind:"MISSING",attribute} : {kind:"ELIGIBLE"};
 }
 
 /**
@@ -395,7 +428,7 @@ export function evaluatePublicationAudience(
   return {
     evaluated: true,
     eligible: definition.groups.every((group) =>
-      matchesGroup(group, membershipFacts),
+      classifyGroup(group, membershipFacts) === "MATCH",
     ),
   };
 }

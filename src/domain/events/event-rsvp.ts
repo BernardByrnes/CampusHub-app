@@ -6,6 +6,7 @@ import {
   type AssuranceLevel,
 } from "@/domain/authorization/assurance-level";
 import { isUuid } from "@/domain/identifiers/uuid";
+import { evaluateOrderedParticipation } from "@/domain/authorization/participation-evaluation";
 import {
   membershipDefaultParticipationEligible,
   parseMembershipLifecycle,
@@ -230,61 +231,42 @@ export function requiredEventRsvpAssurance(
 export function evaluateEventParticipation(
   input: EventParticipationEvaluationInput,
 ): { allowed: true } | Readonly<{ allowed: false; code: EventRsvpDenialCode }> {
-  const tenantStatus = parseTenantLifecycle(input.tenantStatus);
-  if (tenantStatus === null || !tenantHasFullFunctionality(tenantStatus)) {
-    return { allowed: false, code: "TENANT_SUSPENDED" };
-  }
-
-  // A missing authoritative module row is intentionally indistinguishable
-  // from a disabled module. Active Tenant status never enables Event by itself.
-  if (input.moduleEnabled !== true) {
-    return { allowed: false, code: "MODULE_DISABLED" };
-  }
-  if (typeof input.moduleVersion !== "number" || !Number.isSafeInteger(input.moduleVersion) || input.moduleVersion < 1) {
-    return { allowed: false, code: "MODULE_DISABLED" };
-  }
-
   const event = input.event;
-  if (event === null || event.tenantId.length === 0) {
-    return { allowed: false, code: "NOT_FOUND" };
-  }
-  if (event.lifecycle === "cancelled") {
-    return { allowed: false, code: "INVALID_STATE" };
-  }
-  if (
-    event.lifecycle !== "published" ||
-    !event.rsvpEnabled ||
-    !(input.now instanceof Date) ||
-    Number.isNaN(input.now.getTime()) ||
-    input.now.getTime() >= event.startsAt.getTime() ||
-    isEventPast(event, input.now)
-  ) {
-    return { allowed: false, code: "RESOURCE_NOT_ACTIVE" };
-  }
-
-  // The locked Membership row is authoritative for identity binding. Keep
-  // this semantic step after Tenant/module/Event precedence even though the
-  // physical lock order is Tenant -> module -> Membership -> Event.
-  if (input.membershipBindingValid !== true) {
-    return { allowed: false, code: "TENANT_SCOPE_NOT_FOUND" };
-  }
-
-  const membershipLifecycle = parseMembershipLifecycle(input.membershipLifecycle);
-  if (membershipLifecycle === null || !membershipDefaultParticipationEligible(membershipLifecycle)) {
-    return { allowed: false, code: "MEMBERSHIP_STATE_INELIGIBLE" };
-  }
-
-  const assuranceLevel = parseAssuranceLevel(input.assuranceLevel);
-  if (!assuranceAtLeast(assuranceLevel, requiredEventRsvpAssurance(event.visibility))) {
-    return { allowed: false, code: "ASSURANCE_REQUIRED" };
-  }
-
-  const audience = evaluateEventAudienceForParticipation(input.audience, input.membershipFacts);
-  if (!audience.eligible) {
-    return { allowed: false, code: audience.reason };
-  }
-
-  return { allowed: true };
+  let audience:EventRsvpAudienceEvaluation = {eligible:false,reason:"PREREQUISITE_MISSING"};
+  const result = evaluateOrderedParticipation<Readonly<{code:EventRsvpDenialCode}>>({
+    tenant:()=>{
+      const status=parseTenantLifecycle(input.tenantStatus);
+      return status===null||!tenantHasFullFunctionality(status)?{code:"TENANT_SUSPENDED"}:null;
+    },
+    // Missing authoritative module state never means enabled.
+    module:()=>input.moduleEnabled!==true||typeof input.moduleVersion!=="number"||
+      !Number.isSafeInteger(input.moduleVersion)||input.moduleVersion<1?{code:"MODULE_DISABLED"}:null,
+    resource:()=>{
+      if(event===null||event.tenantId.length===0)return {code:"NOT_FOUND"};
+      if(event.lifecycle==="cancelled")return {code:"INVALID_STATE"};
+      if(event.lifecycle!=="published"||!event.rsvpEnabled||!(input.now instanceof Date)||
+         Number.isNaN(input.now.getTime())||input.now.getTime()>=event.startsAt.getTime()||
+         isEventPast(event,input.now))return {code:"RESOURCE_NOT_ACTIVE"};
+      return null;
+    },
+    // Identity binding is trusted and locked by the caller; semantic precedence is
+    // unchanged despite the physical lock order Tenant -> module -> Membership -> Event.
+    membership:()=>{
+      if(input.membershipBindingValid!==true)return {code:"TENANT_SCOPE_NOT_FOUND"};
+      const lifecycle=parseMembershipLifecycle(input.membershipLifecycle);
+      return lifecycle===null||!membershipDefaultParticipationEligible(lifecycle)?{code:"MEMBERSHIP_STATE_INELIGIBLE"}:null;
+    },
+    assurance:()=>assuranceAtLeast(parseAssuranceLevel(input.assuranceLevel),requiredEventRsvpAssurance(event?.visibility))
+      ?null:{code:"ASSURANCE_REQUIRED"},
+    audience:()=>{
+      audience=evaluateEventAudienceForParticipation(input.audience,input.membershipFacts);
+      return !audience.eligible&&audience.reason==="AUDIENCE_INELIGIBLE"?{code:audience.reason}:null;
+    },
+    verifiedAttributes:()=>audience.eligible?null:{code:audience.reason},
+    // The established RSVP transition/version check remains in its existing caller.
+    prerequisites:()=>null,
+  },{code:"PERSISTENCE_FAILED"});
+  return result.allowed?{allowed:true}:{allowed:false,code:result.denial.code};
 }
 
 export function resolveEventRsvpTransition(
