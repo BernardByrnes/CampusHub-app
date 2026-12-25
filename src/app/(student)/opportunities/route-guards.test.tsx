@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
+
 const read = vi.hoisted(() => vi.fn());
 vi.mock("@/server/opportunities/read-student-opportunities", () => ({ readStudentOpportunities: read }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
@@ -32,6 +34,7 @@ describe("student Opportunity routes", () => {
     const html = renderToStaticMarkup(await ListRoute({ searchParams: Promise.resolve({ tenant: "campus-a" }) }));
     expect(html).toContain("Engineering placement");
     expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
+    expect(html?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
     expect(html).toContain("/opportunities/" + id + "?tenant=campus-a");
     expect(html).toContain("This list may be incomplete");
     expect(html).not.toContain("example.org");
@@ -42,6 +45,7 @@ describe("student Opportunity routes", () => {
     expect(read).toHaveBeenCalledWith({ opportunityId: id, expectedTenantSlug: "campus-a" });
     expect(html).toContain("You will leave CampusHub");
     expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
+    expect(html?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
     expect(html).toContain('href="https://example.org/apply"');
   });
   it("renders expired detail without the application link", async () => {

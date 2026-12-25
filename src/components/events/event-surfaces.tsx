@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
+import { StudentSessionActions } from "@/components/auth/student-session-actions";
 
 import type { EventReadProjection } from "@/application/events/read-events";
 
@@ -105,7 +105,7 @@ export function EventsPage({
           </div>
           <div className="flex flex-wrap items-center gap-4">
             <TenantHomeLink tenantSlug={tenantSlug} />
-            <StudentUniversitySwitchLink />
+            <StudentSessionActions />
           </div>
         </header>
 
@@ -237,7 +237,7 @@ export function EventDetailPage({
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600 wrap-anywhere">
             {tenantDisplayName}
           </p>
-          <StudentUniversitySwitchLink />
+          <StudentSessionActions />
           <p className="mt-3 text-sm font-semibold text-slate-700">
             {eventStatus(event, now)}
           </p>

@@ -1,6 +1,8 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 
 import { StudentFixturesPage } from "./fixture-surfaces";
 
@@ -223,6 +225,7 @@ describe("Student Fixture surface", () => {
     expect(html).toContain("Times shown in Africa/Nairobi");
     expect(html).toContain("Student sports navigation");
     expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
+    expect(html?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
     expect(html).toContain(
       "Browse upcoming and recent fixtures for your campus. Follow and reminder notifications are not part of this release.",
     );

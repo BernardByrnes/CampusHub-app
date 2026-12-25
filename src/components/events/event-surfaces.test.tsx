@@ -6,6 +6,8 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
+
 import type { EventReadProjection } from "@/application/events/read-events";
 
 import {
@@ -1497,6 +1499,7 @@ describe("Student Event presentation", () => {
     );
     expect(campusHomeLink).toContain('href="/?tenant=campus-a"');
     expect(listHeader?.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
+    expect(listHeader?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
 
     const detailHtml = renderToStaticMarkup(
       createElement(EventDetailPage, {
@@ -1516,6 +1519,7 @@ describe("Student Event presentation", () => {
     );
     expect(backToEventsLink).toContain('href="/events?tenant=campus-a"');
     expect(detailHeader?.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
+    expect(detailHeader?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
     expect(detailHtml).toContain("Welcome gathering");
   });
 
@@ -1913,7 +1917,8 @@ describe("Student Event presentation", () => {
     expect(retryLink).toBeDefined();
     expect(retryLink).toContain(`href="/events/${eventId}?tenant=campus-a"`);
     expect(html).not.toContain("name=\"requestedState\"");
-    expect(html.match(/<button\b/g) ?? []).toHaveLength(0);
+    expect(html.match(/<button\b/g) ?? []).toHaveLength(1);
+    expect(html).toContain(">Sign out</button>");
   });
 
   it("reloads a closed Event after an unconfirmed RSVP without showing retry guidance", () => {
@@ -1951,7 +1956,8 @@ describe("Student Event presentation", () => {
     expect(html).not.toContain("Retrying your response…");
     expect(html).not.toContain("Your response: Going.");
     expect(html).not.toContain('name="requestedState"');
-    expect(html.match(/<button\b/g) ?? []).toHaveLength(0);
+    expect(html.match(/<button\b/g) ?? []).toHaveLength(1);
+    expect(html).toContain(">Sign out</button>");
   });
 
   it("keeps the empty response and closed-event copy visible when no response exists", () => {

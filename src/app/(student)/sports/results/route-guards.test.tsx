@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
+
 function expectCampusHomeRetryLink(markup: string) {
   const campusHomeLink = markup.match(
     /<a\b(?=[^>]*href="([^"]*)")(?=[^>]*class="([^"]*)")[^>]*>Back to Campus Home<\/a>/,

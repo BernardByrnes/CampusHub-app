@@ -3,6 +3,8 @@ import { cloneElement, type ReactElement } from "react";
 import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
+
 import type { EventDetailParticipation } from "@/components/events/event-surfaces";
 
 const state = vi.hoisted(() => ({
@@ -513,7 +515,9 @@ describe("Student Event route trusted-context guards", () => {
       expect(streamedMarkup).toContain(expectedSchedule);
       expect(streamedMarkup).toContain('href="/events?tenant=campus-a"');
       expect(streamedMarkup).toContain("Checking your response…");
-      expect(streamedMarkup).not.toMatch(/<button\b/);
+      expect(streamedMarkup.match(/<button\b/g) ?? []).toHaveLength(1);
+      expect(streamedMarkup).toContain(">Sign out</button>");
+      expect(streamedMarkup).not.toContain('name="requestedState"');
 
       const responseMarkup = waitForMarkup("Your response: Interested.");
       settleOwnParticipation({

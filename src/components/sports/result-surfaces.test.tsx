@@ -1,6 +1,8 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 
 import type {
   StudentResultHistoryItem,
@@ -299,6 +301,7 @@ describe("Student Result surfaces", () => {
     expect(html).toContain(`Times shown in ${tenantTimezone}`);
     expect(html).toContain("Student sports navigation");
     expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
+    expect(html?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
     expect(html).toContain(
       "Published final scores for completed Fixtures. Drafts are never shown to students.",
     );
@@ -703,6 +706,7 @@ describe("Student Result surfaces", () => {
     expect(historyUniversityLabel).toContain("University: " + tenantDisplayName);
     expect(historyUniversityLabel).toContain("Times shown in " + tenantTimezone);
     expect(historyHtml.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
+    expect(historyHtml?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
     expect(historyHtml).toContain('href="/?tenant=tenant-a"');
     expect(historyHtml).toContain('href="/sports/fixtures?tenant=tenant-a"');
     expect(historyHtml).toContain('href="/sports/results?tenant=tenant-a"');
@@ -1097,7 +1101,7 @@ describe("Student Result surfaces", () => {
     expect(latestRevisionsLink?.[1]).not.toMatch(/\baria-describedby=/);
     expect(html).toContain(">Earlier revisions</a>");
     expect(html).toContain('aria-label="Correction history pages"');
-    expect((html.match(/min-h-11 min-w-11/g) ?? []).length).toBe(6);
+    expect((html.match(/min-h-11 min-w-11/g) ?? []).length).toBe(7);
     expect(html).toContain("focus-visible:outline-2");
     expect(html).toContain("Revision 48 · Home 48, away 49");
     expect(html).toContain("Revision 49 · Home 49, away 50");

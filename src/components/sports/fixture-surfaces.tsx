@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
+import { StudentSessionActions } from "@/components/auth/student-session-actions";
 
 import type { FixtureListItem } from "@/server/repositories/fixture-repository";
 import { parseFixtureState } from "@/domain/sports/fixtures";
@@ -123,7 +123,7 @@ export function StudentFixturesPage({
         <nav aria-label={studentSportsContent.navigation.accessibleName} className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
           <Link href={`/?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.campusHome}</Link>
           <Link href={`/sports/results?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.results}</Link>
-          <StudentUniversitySwitchLink />
+          <StudentSessionActions />
         </nav>
         <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-3">
           <input type="hidden" name="tenant" value={tenantSlug} />

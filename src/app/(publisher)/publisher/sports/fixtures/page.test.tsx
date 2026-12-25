@@ -1,6 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 
 import { PublisherFixturesManagementPage } from "@/components/sports/fixture-surfaces";
 

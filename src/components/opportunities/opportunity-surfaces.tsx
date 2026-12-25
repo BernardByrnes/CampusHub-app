@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
+import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import type { OpportunityCollectionItem, OpportunityDetail } from "@/application/opportunities/read-opportunity";
 import type { OpportunityType } from "@/domain/opportunities/opportunity-vocabulary";
 
@@ -27,7 +27,7 @@ function CampusHeader({ campus, detail = false }: { campus: CampusDisplay; detai
     </div>
     <div className="flex flex-wrap items-center gap-4">
       <Link href={detail ? "/opportunities" + query : "/" + query} className={linkStyle}>{detail ? "All opportunities" : "Campus Home"}</Link>
-      <StudentUniversitySwitchLink />
+      <StudentSessionActions />
     </div>
   </header>;
 }
