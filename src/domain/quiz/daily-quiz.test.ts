@@ -7,7 +7,7 @@ import {
 import { evaluateQuizParticipation, type QuizParticipationFacts } from "./daily-quiz-policy";
 import {
   projectOwnedOpenQuizQuestions, proposeQuizFinalization, proposeQuizReplacement, proposeQuizStart,
-  readOwnQuizResult, type QuizAttempt,
+  readOwnQuizResult, readOwnQuizAggregate, proposeOwnedCompletedQuizRetry, type QuizAttempt,
 } from "./daily-quiz-attempt";
 
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -191,6 +191,28 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
     expect(finish(done.next,{facts:facts({databaseTime:expiry,membership:{...facts().membership!,identitySubjectId:"foreign"}}),command:original}).kind).toBe("DENIED");
     expect(finish(done.next,{facts:later,command:{...original,generation:2}}).kind).toBe("VERSION_CONFLICT");
     expect(finish(done.next,{facts:facts({databaseTime:new Date(done.next.acceptedAt.getTime()-1)}),command:original}).kind).toBe("UNAVAILABLE");
+  });
+  it("projects and retries an authorized completed aggregate with no snapshot MAC/key or receipt lookup after expiry",()=>{
+    const open=start(),done=finalized(finish(open));
+    const {attemptId,generation,snapshotId,snapshotRevision,version,completedVersion,startedAt}=done.next.lineage;
+    const aggregate={source:done.next.source,editionId:done.next.editionId,
+      lineage:{attemptId,generation,snapshotId,snapshotRevision,version,completedVersion,startedAt},
+      acceptedAt:done.next.acceptedAt,result:done.result};
+    expect(readOwnQuizAggregate(facts(),aggregate,true)).toEqual(done.result);
+    const prior=facts({databaseTime:new Date(done.next.acceptedAt.getTime()+48*60*60_000-1)});
+    expect(proposeOwnedCompletedQuizRetry({facts:prior,aggregate,command:command(open),ownResultReadAllowed:true,receipt:done.next.receipt,receiptKey})).toEqual({kind:"REPLAY",result:done.result});
+    const expired=facts({databaseTime:new Date(done.next.acceptedAt.getTime()+48*60*60_000)});
+    const mustNotReadReceipt={get key(){throw Error("expired receipt was examined")}};
+    const expiredInput={facts:expired,aggregate,command:command(open),ownResultReadAllowed:true,
+      get receipt(){throw Error("expired receipt reference was accessed")},
+      get receiptKey(){throw Error("expired receipt key reference was accessed")}};
+    expect(proposeOwnedCompletedQuizRetry(expiredInput)).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
+    expect(proposeOwnedCompletedQuizRetry({facts:prior,aggregate,command:command(open),ownResultReadAllowed:true,receipt:null,receiptKey:undefined}).kind).toBe("UNAVAILABLE");
+    const foreign=facts({membership:{...facts().membership!,identitySubjectId:"foreign"}});
+    expect(readOwnQuizAggregate(foreign,aggregate,true)).toBeNull();
+    expect(proposeOwnedCompletedQuizRetry({facts:foreign,aggregate,command:command(open),ownResultReadAllowed:true,receipt:mustNotReadReceipt,receiptKey:undefined}).kind).toBe("DENIED");
+    expect(readOwnQuizAggregate(facts(),{...aggregate,lineage:{...aggregate.lineage,completedVersion:99}},true)).toBeNull();
+    expect(JSON.stringify(readOwnQuizAggregate(facts(),aggregate,true))).not.toMatch(/receipt|fingerprint|digest|answer|source/);
   });
   it("verified void replacement keeps source and exact predecessor; prior consumed award must match completed lineage/type/day/amount",()=>{
     const open=start(),complete=finalized(finish(open,{facts:facts({databaseTime:new Date(startTime.getTime()+1000)}),lockedAwardDay:"2026-12-25"}));

@@ -88,6 +88,8 @@ import {
   type MembershipRow,
 } from "@/server/db/schema";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
+import { finalizeOwnQuiz, readOwnQuizResultProjection, startOrResumeOwnQuiz } from "@/server/repositories/quiz-repository";
+import { lockTenantMembershipXpDayInTransaction } from "@/server/repositories/xp-ledger-repository";
 import { DrizzleFixtureRepository } from "@/server/repositories/fixture-repository";
 import { DrizzleResultRepository } from "@/server/repositories/result-repository";
 import { DrizzlePublicationRepository } from "@/server/repositories/publication-repository";
@@ -2924,6 +2926,63 @@ function quizPersistenceProbe(): void {
   expect(getTableConfig(xpLedgerEntries).checks.map(check => check.name)).toContain("quiz_ledger_kind_shape");
 }
 
+async function quizRepositoryOwnScopeProbe(): Promise<void> {
+  const context: TrustedRequestContext = {
+    tenantId: tenantAId, membershipId: membershipAId, identitySubjectId: "signed-subject-a",
+    tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L1",
+  };
+  const editionId = "00000000-0000-4000-8000-0000000000a9";
+  const calls: Array<{table:unknown;where:unknown}> = [];
+  const dialect = new PgDialect();
+  const evidence = {confirmSnapshot:vi.fn(),snapshotKey:vi.fn(),receiptKey:vi.fn()};
+  const tx = {
+    select: vi.fn(() => {
+      const entry: {table:unknown;where:unknown} = {table:null,where:null};
+      const chain = {
+        from: (table:unknown) => {entry.table=table;calls.push(entry);return chain;},
+        where: (predicate:unknown) => {entry.where=predicate;return chain;},
+        limit: () => chain,
+        for: async () => entry.table===tenants? [{id:tenantAId,status:"active",timezone:"Africa/Kampala"}]
+          :entry.table===tenantModuleStates? [{tenantId:tenantAId,module:"quiz",enabled:true,version:1}]
+          :[], // current exact subject/Membership did not match
+      };
+      return chain;
+    }),
+  };
+  const database={transaction:async (operation:(value:unknown)=>Promise<unknown>)=>operation(tx)} as unknown as CampusHubDatabase;
+  for (const run of [
+    ()=>startOrResumeOwnQuiz(database,context,editionId,evidence),
+    ()=>finalizeOwnQuiz(database,context,editionId,{},evidence),
+    ()=>readOwnQuizResultProjection(database,context,editionId),
+  ]) {
+    calls.length=0;
+    await expect(run()).resolves.toEqual({kind:"DENIED"});
+    expect(calls.map(call=>call.table)).toEqual([tenants,tenantModuleStates,memberships]);
+    const membership=dialect.sqlToQuery(calls[2]!.where as never);
+    expect(membership.params).toEqual([tenantAId,membershipAId,context.identitySubjectId]);
+    expect(membership.sql).toContain("identity_subject_id");
+  }
+  expect(evidence.confirmSnapshot).not.toHaveBeenCalled();
+  expect(evidence.snapshotKey).not.toHaveBeenCalled();
+  expect(evidence.receiptKey).not.toHaveBeenCalled();
+  calls.length=0;
+  await expect(startOrResumeOwnQuiz(database,{...context,identitySubjectId:""},editionId,evidence)).resolves.toEqual({kind:"DENIED"});
+  expect(calls).toHaveLength(0);
+}
+
+async function quizCommonCapLockProbe(): Promise<void> {
+  const statements:unknown[]=[];
+  const transaction={execute:async (statement:unknown)=>{statements.push(statement);return {rows:[]};}} as unknown as Parameters<typeof lockTenantMembershipXpDayInTransaction>[0];
+  const dialect=new PgDialect(),day="2026-12-25";
+  await lockTenantMembershipXpDayInTransaction(transaction,tenantAId,membershipAId,day);
+  await lockTenantMembershipXpDayInTransaction(transaction,tenantBId,membershipBId,day);
+  const [a,b]=statements.map(statement=>dialect.sqlToQuery(statement as never));
+  expect(a!.sql).toContain("pg_advisory_xact_lock(hashtextextended(");
+  expect(a!.params).toEqual([tenantAId+":"+membershipAId+":"+day]);
+  expect(b!.params).toEqual([tenantBId+":"+membershipBId+":"+day]);
+  expect(a!.params).not.toEqual(b!.params);
+}
+
 async function eventRsvpServiceProbe(): Promise<void> {
   let called = false;
   const service = new EventRsvpService({
@@ -3388,6 +3447,8 @@ export const tenantIsolationProbeRegistry: Readonly<
   "quiz-attempt-generations.persistence": quizPersistenceProbe,
   "quiz-completion-sources.persistence": quizPersistenceProbe,
   "quiz-retry-receipts.persistence": quizPersistenceProbe,
+  "quiz.repository-own-scope": quizRepositoryOwnScopeProbe,
+  "quiz.cap-lock": quizCommonCapLockProbe,
   "event-audience.persistence": eventAudiencePersistenceProbe,
   "events.student-routes": eventsStudentRoutesProbe,
   "events.direct": eventPersistenceProbe,

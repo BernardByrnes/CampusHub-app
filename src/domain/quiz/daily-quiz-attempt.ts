@@ -39,11 +39,19 @@ export type QuizOwnResult = Readonly<{
   previouslyCreditedXp:number;
   xpDisposition:"AWARD"|"CAPPED"|"PREVIOUSLY_CONSUMED";
 }>;
+export type QuizRetryReceipt = Readonly<{key:string;keyId:string;intentDigest:string}>;
+/** Minimal completed own-result facts. No snapshot fingerprint, receipt or
+ * answer bank content is needed to read a canonical private aggregate. */
+export type QuizCompletedAggregate = Readonly<{
+  source:QuizLogicalSource; editionId:string;
+  lineage:Pick<QuizAttemptLineage,"attemptId"|"generation"|"snapshotId"|"snapshotRevision"|"version"|"startedAt"|"completedVersion">;
+  acceptedAt:Date; result:QuizOwnResult;
+}>;
 export type QuizAttempt =
   | (QuizAttemptCore & Readonly<{state:"open"|"voided"|"abandoned"}>)
   | (QuizAttemptCore & Readonly<{
     state:"completed"; result:QuizOwnResult; acceptedAt:Date;
-    receipt:Readonly<{key:string;keyId:string;intentDigest:string}> | null;
+    receipt:QuizRetryReceipt | null;
   }>);
 export type QuizCompletionClaim = Readonly<{
   candidateKind:"quiz_completion"; source:QuizLogicalSource; editionId:string; editionDigest:string;
@@ -56,7 +64,7 @@ type Command=Readonly<{
   expectedVersion:number;key:string;answers:readonly QuizAnswer[];
 }>;
 
-function editionDigest(edition:QuizEdition):string{
+export function quizEditionIdentityDigest(edition:QuizEdition):string{
   return createHash("sha256").update(JSON.stringify({tenantId:edition.tenantId,id:edition.id,day:edition.day,timezone:edition.timezone,
     opensAt:edition.opensAt.toISOString(),closesAt:edition.closesAt.toISOString()})).digest("hex");
 }
@@ -92,7 +100,7 @@ function validOwnResult(value:unknown):value is QuizOwnResult{
 }
 function validAttempt(value:unknown,edition:QuizEdition):value is QuizAttempt{
   if(!rec(value)||!rec(value.source)||value.source.tenantId!==edition.tenantId||value.source.quizDay!==edition.day||
-    !isUuid(value.source.membershipId)||value.editionId!==edition.id||value.editionDigest!==editionDigest(edition)||!lineageValid(value.lineage,edition)||
+    !isUuid(value.source.membershipId)||value.editionId!==edition.id||value.editionDigest!==quizEditionIdentityDigest(edition)||!lineageValid(value.lineage,edition)||
     !Array.isArray(value.predecessors)||value.predecessors.length!==value.lineage.generation-1)return false;
   const attempts=new Set([value.lineage.attemptId]), snapshots=new Set([value.lineage.snapshotId]);
   let previousRevision=0,previousVersion=0;
@@ -113,19 +121,34 @@ function cloneResult(r:QuizOwnResult):QuizOwnResult{
   return {correct:r.correct,questions:r.questions,potentialXp:r.potentialXp,creditedXp:r.creditedXp,
     previouslyCreditedXp:r.previouslyCreditedXp,xpDisposition:r.xpDisposition};
 }
-function ownReadScope(facts:QuizParticipationFacts,edition:QuizEdition,attempt:QuizAttempt):boolean{
+function ownReadScope(facts:QuizParticipationFacts,edition:QuizEdition,attempt:Pick<QuizAttemptCore,"source">):boolean{
   const s=facts?.scope,m=facts?.membership;
   return !!s&&!!m&&isUuid(s.tenantId)&&isUuid(s.membershipId)&&isUuid(s.editionId)&&
     typeof s.identitySubjectId==="string"&&s.identitySubjectId.trim().length>0&&m.tenantId===s.tenantId&&
     m.id===s.membershipId&&m.identitySubjectId===s.identitySubjectId&&facts.tenant?.id===s.tenantId&&s.editionId===edition.id&&
     edition.tenantId===s.tenantId&&sameSource(attempt.source,ownSource(facts,edition));
 }
+function validCompletedAggregate(value:unknown,edition:QuizEdition):value is QuizCompletedAggregate{
+  if(!rec(value)||!rec(value.source)||value.source.tenantId!==edition.tenantId||value.source.quizDay!==edition.day||
+    !isUuid(value.source.membershipId)||value.editionId!==edition.id||!rec(value.lineage))return false;
+  const l=value.lineage;
+  return isUuid(l.attemptId)&&isQuizVersion(l.generation)&&isUuid(l.snapshotId)&&isQuizVersion(l.snapshotRevision)&&
+    isQuizVersion(l.version)&&l.version>1&&l.completedVersion===l.version&&validOwnResult(value.result)&&
+    isQuizDate(value.acceptedAt)&&quizSubmissionWindow(edition,l.startedAt,value.acceptedAt)==="OPEN";
+}
+/** Called only with a canonical aggregate from the independently authorized
+ * own-scope reader. No receipt, snapshot digest or answer bank is needed. */
+export function readOwnQuizAggregate(facts:QuizParticipationFacts,aggregate:unknown,readAllowed:unknown):QuizOwnResult|null{
+  if(readAllowed!==true||!isQuizEdition(facts?.edition)||!validCompletedAggregate(aggregate,facts.edition)||
+    !ownReadScope(facts,facts.edition,aggregate))return null;
+  return cloneResult(aggregate.result);
+}
 /** Canonical private aggregate result read has a separate trusted read outcome.
  * It does not rerun arbitrary new participation/day/quiz-module policy. */
 export function readOwnQuizResult(facts:QuizParticipationFacts,attempt:unknown,readAllowed:unknown):QuizOwnResult|null{
   if(!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||attempt.state!=="completed"||
     readAllowed!==true||!ownReadScope(facts,facts.edition,attempt))return null;
-  return cloneResult(attempt.result);
+  return readOwnQuizAggregate(facts,attempt,readAllowed);
 }
 function snapshotMatches(facts:QuizParticipationFacts,edition:QuizEdition,lineage:QuizAttemptLineage,key:QuizFingerprintKey):boolean{
   return isQuizSnapshotForEdition(facts.snapshot,edition)&&facts.snapshot.id===lineage.snapshotId&&
@@ -153,7 +176,7 @@ export function proposeQuizStart(
     !isQuizSnapshotForEdition(facts.snapshot,edition))return {kind:"DENIED"} as const;
   const snapshotDigest=quizSnapshotDigest(edition,facts.snapshot,fingerprintKey);
   if(!snapshotDigest)return {kind:"DENIED"} as const;
-  const attempt:QuizAttempt={state:"open",source:ownSource(facts,edition),editionId:edition.id,editionDigest:editionDigest(edition),predecessors:[],
+  const attempt:QuizAttempt={state:"open",source:ownSource(facts,edition),editionId:edition.id,editionDigest:quizEditionIdentityDigest(edition),predecessors:[],
     lineage:{attemptId:newAttemptId,generation:1,snapshotId:facts.snapshot.id,snapshotRevision:facts.snapshot.revision,snapshotDigest,fingerprintKeyId:fingerprintKey.id,
       version:1,startedAt:new Date(facts.databaseTime)}};
   return {kind:"CREATE_ONCE",attempt} as const;
@@ -191,7 +214,7 @@ export function proposeQuizReplacement(
     }};
   return {kind:"REPLACE_VERIFIED_VOID",attempt} as const;
 }
-function parseCommand(value:unknown):Command|null{
+export function parseQuizSubmitCommand(value:unknown):Command|null{
   if(!rec(value)||Object.keys(value).length!==7||
     !["attemptId","generation","snapshotId","snapshotRevision","expectedVersion","key","answers"].every(k=>Object.prototype.hasOwnProperty.call(value,k))||
     !isUuid(value.attemptId)||!isQuizVersion(value.generation)||
@@ -200,12 +223,12 @@ function parseCommand(value:unknown):Command|null{
   return answers?{attemptId:value.attemptId,generation:value.generation,snapshotId:value.snapshotId,
     snapshotRevision:value.snapshotRevision,expectedVersion:value.expectedVersion,key:value.key,answers}:null;
 }
-function intentDigest(command:Command,key:QuizFingerprintKey,attempt:QuizAttempt):string{
+function intentDigest(command:Command,key:QuizFingerprintKey,attempt:Pick<QuizAttemptCore,"source"|"editionId"|"editionDigest">):string{
   // Canonical private digest only, never raw answers in the proposed ledger.
   const {attemptId,generation,snapshotId,snapshotRevision,expectedVersion,answers}=command;
   return privateQuizFingerprint(key,"intent",{source:attempt.source,editionId:attempt.editionId,editionDigest:attempt.editionDigest,attemptId,generation,snapshotId,snapshotRevision,expectedVersion,answers});
 }
-function sameGeneration(command:Command,lineage:QuizAttemptLineage):boolean{
+function sameGeneration(command:Command,lineage:Pick<QuizAttemptLineage,"attemptId"|"generation"|"snapshotId"|"snapshotRevision">):boolean{
   return command.attemptId===lineage.attemptId&&command.generation===lineage.generation&&
     command.snapshotId===lineage.snapshotId&&command.snapshotRevision===lineage.snapshotRevision;
 }
@@ -222,6 +245,34 @@ function matchingPriorClaim(value:unknown,attempt:QuizAttempt,edition:QuizEditio
   const fits=value.awardedBefore+value.potentialXp<=XP_PILOT_DAILY_CAP;
   return value.entryType===(fits?"award":"capped_award")&&value.creditedXp===(fits?value.potentialXp:0);
 }
+/** Own-result retry uses a minimal, previously validated aggregate projection.
+ * The caller establishes actual own scope and exact typed claim lineage.
+ * After expiry, do not even examine a supplied private receipt or key. */
+export function proposeOwnedCompletedQuizRetry(input:Readonly<{
+  facts:QuizParticipationFacts;aggregate:unknown;command:unknown;ownResultReadAllowed:unknown;
+  receipt:unknown;receiptKey:unknown;
+}>){
+  const {facts,aggregate}=input;
+  if(input.ownResultReadAllowed!==true||!isQuizEdition(facts?.edition)||!validCompletedAggregate(aggregate,facts.edition)||
+    !ownReadScope(facts,facts.edition,aggregate))return {kind:"DENIED"} as const;
+  const result=readOwnQuizAggregate(facts,aggregate,true);
+  if(!result)return {kind:"DENIED"} as const;
+  const command=parseQuizSubmitCommand(input.command);
+  if(!command)return {kind:"INVALID_INPUT"} as const;
+  if(!sameGeneration(command,aggregate.lineage))return {kind:"VERSION_CONFLICT"} as const;
+  if(!isQuizDate(facts.databaseTime)||facts.databaseTime<aggregate.acceptedAt)return {kind:"UNAVAILABLE"} as const;
+  if(facts.databaseTime.getTime()-aggregate.acceptedAt.getTime()>=QUIZ_RECEIPT_WINDOW_MS)
+    return {kind:"ALREADY_COMPLETED",receiptExpired:true,result} as const;
+  const receipt=input.receipt;
+  if(!rec(receipt)||!isUuid(receipt.key)||!isUuid(receipt.keyId)||typeof receipt.intentDigest!=="string"||
+    !/^[a-f0-9]{64}$/.test(receipt.intentDigest))return {kind:"UNAVAILABLE"} as const;
+  const receiptKey=input.receiptKey;
+  if(!isQuizFingerprintKey(receiptKey)||receiptKey.id!==receipt.keyId)return {kind:"DENIED"} as const;
+  if(command.key===receipt.key)return intentDigest(command,receiptKey,{
+    source:aggregate.source,editionId:aggregate.editionId,editionDigest:quizEditionIdentityDigest(facts.edition),
+  })===receipt.intentDigest?{kind:"REPLAY",result} as const:{kind:"IDEMPOTENCY_CONFLICT"} as const;
+  return {kind:"ALREADY_COMPLETED",result} as const;
+}
 /** Pure finalize proposal only. Runtime must hold exact same common A10 cap lock,
  * derive fresh DB clock after waits, prove day and source, and commit all facts or
  * none. A late classification has no mutation or XP effect by itself. */
@@ -232,23 +283,14 @@ export function proposeQuizFinalization(input:Readonly<{
   const {facts,attempt,fingerprintKey,receiptKey}=input;
   if(input.ownResultReadAllowed!==true||!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||
     !ownReadScope(facts,facts.edition,attempt))return {kind:"DENIED"} as const;
-  const edition=facts.edition,command=parseCommand(input.command);
+  const edition=facts.edition;
+  if(attempt.state==="completed")return proposeOwnedCompletedQuizRetry({
+    facts,aggregate:attempt,command:input.command,ownResultReadAllowed:input.ownResultReadAllowed,
+    receipt:attempt.receipt,receiptKey,
+  });
+  const command=parseQuizSubmitCommand(input.command);
   if(!command)return {kind:"INVALID_INPUT"} as const;
   if(!sameGeneration(command,attempt.lineage))return {kind:"VERSION_CONFLICT"} as const;
-  if(attempt.state==="completed"){
-    const result=readOwnQuizResult(facts,attempt,input.ownResultReadAllowed);
-    if(!result)return {kind:"DENIED"} as const;
-    // No client time, no sliding expiration. After the approved exact-retry
-    // interval, never claim a material replay or make another scoring/XP write.
-    if(!isQuizDate(facts.databaseTime)||facts.databaseTime<attempt.acceptedAt)return {kind:"UNAVAILABLE"} as const;
-    if(facts.databaseTime.getTime()-attempt.acceptedAt.getTime()>=QUIZ_RECEIPT_WINDOW_MS)
-      return {kind:"ALREADY_COMPLETED",receiptExpired:true,result} as const;
-    if(!attempt.receipt)return {kind:"UNAVAILABLE"} as const;
-    if(!isQuizFingerprintKey(receiptKey)||receiptKey.id!==attempt.receipt.keyId)return {kind:"DENIED"} as const;
-    if(command.key===attempt.receipt.key)return intentDigest(command,receiptKey,attempt)===attempt.receipt.intentDigest?
-      {kind:"REPLAY",result} as const:{kind:"IDEMPOTENCY_CONFLICT"} as const;
-    return {kind:"ALREADY_COMPLETED",result} as const;
-  }
   if(attempt.state!=="open")return {kind:"UNAVAILABLE"} as const;
   if(!isQuizFingerprintKey(fingerprintKey)||fingerprintKey.id!==attempt.lineage.fingerprintKeyId||
     !isQuizFingerprintKey(receiptKey)||receiptKey.id===fingerprintKey.id||

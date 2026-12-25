@@ -140,7 +140,8 @@ async function authoritativeTenantDay(
   return parseTenantDay((rows.rows[0] as { tenant_day?: unknown } | undefined)?.tenant_day);
 }
 
-async function lockTenantMembershipDay(
+/** Shared reviewed Tenant/Membership/authoritative day cap lock. Call only inside the source transaction after source locks. */
+export async function lockTenantMembershipXpDayInTransaction(
   transaction: XpLedgerTransactionDatabase,
   tenantId: string,
   membershipId: string,
@@ -191,7 +192,7 @@ export async function appendEventRsvpAwardInTransaction(
     input.occurredAt,
     input.tenantTimezone,
   );
-  await lockTenantMembershipDay(
+  await lockTenantMembershipXpDayInTransaction(
     transaction,
     input.tenantId,
     input.membershipId,
