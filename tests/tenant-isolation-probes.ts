@@ -89,6 +89,7 @@ import {
 } from "@/server/db/schema";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { finalizeOwnQuiz, readOwnQuizResultProjection, startOrResumeOwnQuiz } from "@/server/repositories/quiz-repository";
+import { readOwnXpSummary } from "@/server/repositories/own-xp-summary-repository";
 import { lockTenantMembershipXpDayInTransaction } from "@/server/repositories/xp-ledger-repository";
 import { DrizzleFixtureRepository } from "@/server/repositories/fixture-repository";
 import { DrizzleResultRepository } from "@/server/repositories/result-repository";
@@ -2970,6 +2971,54 @@ async function quizRepositoryOwnScopeProbe(): Promise<void> {
   expect(calls).toHaveLength(0);
 }
 
+async function ownXpSummaryScopeProbe(): Promise<void> {
+  const context: TrustedRequestContext = {
+    tenantId: tenantAId, membershipId: membershipAId, identitySubjectId: "signed-subject-a",
+    tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L1",
+  };
+  const calls: Array<{table:unknown;where:unknown}> = [], statements: unknown[]=[];
+  const dialect = new PgDialect();
+  let own=false;
+  const tx={
+    select:vi.fn(()=>{
+      const entry:{table:unknown;where:unknown}={table:null,where:null};
+      const chain={
+        from:(table:unknown)=>{entry.table=table;calls.push(entry);return chain;},
+        where:(predicate:unknown)=>{entry.where=predicate;return chain;},
+        limit:()=>chain,
+        for:async()=>entry.table===tenants?[{id:tenantAId,status:"active",timezone:"Africa/Kampala"}]:
+          entry.table===memberships&&own?[{id:membershipAId,tenantId:tenantAId,identitySubjectId:context.identitySubjectId,
+            lifecycle:"verified",assuranceLevel:"L1"}]:[],
+      };
+      return chain;
+    }),
+    execute:async(statement:unknown)=>{
+      statements.push(statement);
+      return {rows:[{tenantDay:"2026-12-25",totalXp:"0",awardedToday:"0",invalidCount:"0",cappedAwardToday:false,recent:[]}]};
+    },
+  };
+  const database={transaction:async(operation:(value:unknown)=>Promise<unknown>)=>operation(tx)} as unknown as CampusHubDatabase;
+  await expect(readOwnXpSummary(database,context)).resolves.toEqual({kind:"DENIED"});
+  expect(calls.map(c=>c.table)).toEqual([tenants,memberships]);
+  expect(dialect.sqlToQuery(calls[1]!.where as never).params).toEqual([tenantAId,membershipAId,context.identitySubjectId]);
+  expect(statements).toHaveLength(0);
+  calls.length=0;own=true;
+  await expect(readOwnXpSummary(database,context)).resolves.toMatchObject({kind:"OWN_XP_SUMMARY",summary:{totalXp:0,awardedToday:0,recent:[]}});
+  expect(calls.map(c=>c.table)).toEqual([tenants,memberships]);
+  expect(statements).toHaveLength(1);
+  const query=dialect.sqlToQuery(statements[0] as never);
+  expect(query.params.slice(0,3)).toEqual(["Africa/Kampala",tenantAId,membershipAId]);
+  expect(query.params).not.toContain(context.identitySubjectId);
+  expect(query.sql).toContain("tenant_id=");
+  expect(query.sql).toContain("membership_id=");
+  expect(query.sql).toContain("clock_timestamp()");
+  expect(query.sql).not.toMatch(/request_idempotency_key_digest|source_reference_id|actor_membership_id|reason_text|source_claim_id|quiz_retry_receipts/);
+  calls.length=0;statements.length=0;
+  await expect(readOwnXpSummary(database,{...context,identitySubjectId:""})).resolves.toEqual({kind:"DENIED"});
+  expect(calls).toHaveLength(0);expect(statements).toHaveLength(0);
+}
+
+
 async function quizCommonCapLockProbe(): Promise<void> {
   const statements:unknown[]=[];
   const transaction={execute:async (statement:unknown)=>{statements.push(statement);return {rows:[]};}} as unknown as Parameters<typeof lockTenantMembershipXpDayInTransaction>[0];
@@ -3448,6 +3497,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "quiz-completion-sources.persistence": quizPersistenceProbe,
   "quiz-retry-receipts.persistence": quizPersistenceProbe,
   "quiz.repository-own-scope": quizRepositoryOwnScopeProbe,
+  "xp.own-summary-scope": ownXpSummaryScopeProbe,
   "quiz.cap-lock": quizCommonCapLockProbe,
   "event-audience.persistence": eventAudiencePersistenceProbe,
   "events.student-routes": eventsStudentRoutesProbe,

@@ -3811,6 +3811,16 @@ export const tenantSurfaceRegistry = [
     operation: "lockTenantMembershipXpDayInTransaction",
   },
   {
+    id: "xp.own-summary",
+    category: "repository",
+    implementationPath: "src/server/repositories/own-xp-summary-repository.ts",
+    surface: "readOwnXpSummary",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Exact active selected Tenant and current own verified Membership bound to server subject, then one consistent snapshot of own ledger with approved shapes and minimal bounded private history; no Quiz module, reward or transport authority.",
+    requiredNegativeTestIds: ["xp.own-summary-scope","xp-ledger.persistence"],
+    operation: "readOwnXpSummary",
+  },
+  {
     id: "quiz.start-resume",
     category: "repository",
     implementationPath: "src/server/repositories/quiz-repository.ts",
