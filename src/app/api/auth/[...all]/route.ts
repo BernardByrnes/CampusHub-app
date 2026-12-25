@@ -9,6 +9,62 @@ function jsonResponse(body: Readonly<{ message: string }>, status: number) {
   });
 }
 
+function providerResponseHeaders(response: Response): Headers {
+  const headers = new Headers({ "Cache-Control": "private, no-store, max-age=0" });
+  // Preserve individual provider cookies, including commas in Expires and
+  // deletion/challenge cookies. Never forward provider body/credential headers
+  // or stale content-length/encoding.
+  for (const cookie of response.headers.getSetCookie()) {
+    headers.append("Set-Cookie", cookie);
+  }
+  if (response.status === 429) {
+    for (const name of ["X-Retry-After", "Retry-After"]) {
+      const value = response.headers.get(name);
+      if (value !== null && /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0) {
+        headers.set(name, value);
+      }
+    }
+  }
+  return headers;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function projectProviderResponse(response: Response, isTotp: boolean): Promise<Response> {
+  const headers = providerResponseHeaders(response);
+  const unavailable = () => Response.json({ message: "Authentication is unavailable" }, { status: 502, headers });
+
+  if (!response.ok) {
+    // The browser needs only the meaningful HTTP status and rate-limit header.
+    // Do not expose provider error text, redirect URLs, or credential metadata.
+    if (response.status < 400 || response.status > 599) return unavailable();
+    return Response.json({
+      message: response.status >= 500 ? "Authentication is unavailable" : "Authentication request failed",
+    }, { status: response.status, headers });
+  }
+
+  const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") return unavailable();
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return unavailable();
+  }
+  if (!record(body)) return unavailable();
+
+  if ("twoFactorRedirect" in body && body.twoFactorRedirect !== false) {
+    if (body.twoFactorRedirect !== true || isTotp || !Array.isArray(body.twoFactorMethods) || !body.twoFactorMethods.includes("totp")) return unavailable();
+    return Response.json({ twoFactorRedirect: true, twoFactorMethods: ["totp"] }, { status: response.status, headers });
+  }
+  if (!record(body.user) || typeof body.user.id !== "string" || body.user.id.trim().length === 0) return unavailable();
+  // The controlled form needs only its own account ID to navigate. The signed
+  // provider cookie is HttpOnly; do not return raw bearer/session/user fields.
+  return Response.json({ user: { id: body.user.id } }, { status: response.status, headers });
+}
+
 /** Controlled engineering sign-in and TOTP challenge only; no enrollment/reset routes. */
 export async function POST(request: Request): Promise<Response> {
   const pathname = new URL(request.url).pathname;
@@ -17,7 +73,12 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse({ message: "Not found" }, 404);
   }
 
-  const auth = getAuth();
+  let auth: ReturnType<typeof getAuth>;
+  try {
+    auth = getAuth();
+  } catch {
+    return jsonResponse({ message: "Authentication is unavailable" }, 503);
+  }
   if (auth === null) {
     return jsonResponse({ message: "Authentication is unavailable" }, 503);
   }
@@ -41,13 +102,10 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
-  const response = await toNextJsHandler(auth).POST(request);
-  const headers = new Headers(response.headers);
-  headers.set("Cache-Control", "private, no-store, max-age=0");
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  try {
+    return await projectProviderResponse(await toNextJsHandler(auth).POST(request), isTotp);
+  } catch {
+    return jsonResponse({ message: "Authentication is unavailable" }, 503);
+  }
 }
 
