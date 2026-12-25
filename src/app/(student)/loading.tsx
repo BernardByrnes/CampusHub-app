@@ -7,6 +7,11 @@ export default function StudentHomeLoading() {
         <p className="mb-4 text-sm font-medium text-slate-700" role="status">
           {campusHomeContent.loadingStatus}
         </p>
+        <noscript>
+          <p className="mb-4 rounded-xl border border-slate-500 bg-white px-4 py-3 text-base leading-6 text-slate-950">
+            {campusHomeContent.noScriptStatus}
+          </p>
+        </noscript>
         <div
           aria-busy="true"
           aria-hidden="true"

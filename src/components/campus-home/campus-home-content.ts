@@ -1,6 +1,7 @@
 export type CampusHomeContent = Readonly<{
   studentHome: string;
   loadingStatus: string;
+  noScriptStatus: string;
   signOut: string;
   skipToCampusUpdates: string;
   navigation: Readonly<{
@@ -75,6 +76,7 @@ export function formatPublicationTimeLabel(
 export const campusHomeContent = {
   studentHome: "Student Home",
   loadingStatus: "Loading student content…",
+  noScriptStatus: "JavaScript is turned off. Turn it on and reload this page to see your campus updates.",
   signOut: "Sign out",
   skipToCampusUpdates: "Skip to campus updates",
   navigation: {
