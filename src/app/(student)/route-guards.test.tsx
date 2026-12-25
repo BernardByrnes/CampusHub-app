@@ -218,6 +218,9 @@ describe("Student Campus Home route cursor guards", () => {
     const html = markup(await route({ searchParams: Promise.resolve({ tenant: "trusted-campus" }) }));
     const highlights = html.match(/<section\b[^>]*aria-labelledby="home-highlights-heading"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "";
     expect(highlights).toContain("Around campus");
+    expect(html).toMatch(/<a\b[^>]*href="#home-highlights-heading"[^>]*>Jump to Around campus<\/a>/);
+    expect(highlights).toMatch(/<h2\b[^>]*id="home-highlights-heading"[^>]*tabindex="-1"/);
+    expect(highlights).toContain("lg:grid-cols-3");
     expect(highlights).toContain("Welcome event");
     expect(highlights).toContain("Campus internship");
     expect(highlights).toContain("Campus Lions vs Campus Bears");
@@ -235,6 +238,7 @@ describe("Student Campus Home route cursor guards", () => {
     state.opportunityReads.mockClear(); state.fixtureReads.mockClear();
     const older = markup(await route({ searchParams: Promise.resolve({ cursor: validCursor }) }));
     expect(older).not.toContain("home-highlights-heading");
+    expect(older).not.toContain("Jump to Around campus");
     expect(state.opportunityReads).not.toHaveBeenCalled();
     expect(state.fixtureReads).not.toHaveBeenCalled();
   });

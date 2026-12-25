@@ -26,7 +26,7 @@ export type CampusHomeContent = Readonly<{
     empty: string;
     viewOlderUpdates: string;
   }>;
-  highlights: Readonly<Record<"heading" | "event" | "opportunity" | "fixture" | "result", string>>;
+  highlights: Readonly<Record<"heading" | "jump" | "event" | "opportunity" | "fixture" | "result", string>>;
   publicationTypes: Readonly<Record<"notice" | "news", string>>;
   priority: string;
   viewLatestUpdates: string;
@@ -104,6 +104,7 @@ export const campusHomeContent = {
   },
   highlights: {
     heading: "Around campus",
+    jump: "Jump to Around campus",
     event: "Upcoming event",
     opportunity: "Opportunity deadline",
     fixture: "Next fixture",

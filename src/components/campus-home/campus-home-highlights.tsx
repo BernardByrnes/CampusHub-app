@@ -31,10 +31,10 @@ export function CampusHomeHighlights({
   }
   return (
     <section className="mt-10" aria-labelledby="home-highlights-heading">
-      <h2 className="text-2xl font-semibold tracking-tight text-slate-950" id="home-highlights-heading">
+      <h2 className="scroll-mt-4 text-2xl font-semibold tracking-tight text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950" id="home-highlights-heading" tabIndex={-1}>
         {copy.heading}
       </h2>
-      <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+      <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((item) => (
           <li className="min-w-0 rounded-xl border border-slate-200 bg-white px-5 py-4" key={item.kind}>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{copy[item.kind]}</p>

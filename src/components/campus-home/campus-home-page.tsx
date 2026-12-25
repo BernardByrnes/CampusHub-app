@@ -71,6 +71,11 @@ export function CampusHomePage({
               ? campusHomeContent.campus.introduction
               : campusHomeContent.campus.olderUpdatesIntroduction}
           </p>
+          {returnCursor === undefined && highlights.length > 0 ? (
+            <a className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950" href="#home-highlights-heading">
+              {campusHomeContent.highlights.jump}
+            </a>
+          ) : null}
         </div>
 
         <div className="mt-10">
