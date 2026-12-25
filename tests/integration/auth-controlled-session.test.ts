@@ -865,6 +865,21 @@ describe.skipIf(!integrationEnabled)("AUTH-01 isolated PostgreSQL session", () =
           if(!event) throw new Error("Committed audit not found");
           await expect(db.transaction(tx=>tx.insert(schema.auditEvents).values({...event,id:randomUUID(),sequence:event.sequence+1,eventFacts:{vettingRecordId:randomUUID(),approved:true}}))).rejects.toMatchObject({cause:{code:"23514",constraint:"audit_events_opportunity_assessment_contract"}});
           await expect(db.transaction(tx=>tx.execute(sql`update audit_events set sequence=sequence where tenant_id=${committedTenant} and id=${event.id}`))).rejects.toMatchObject({cause:{code:"42501"}});
+          if(process.env.CAMPUSHUB_HISTORY_IMMUTABLE_TEST === "1") {
+            // This branch can execute ONLY under the already-verified unique disposable
+            // database guard above; a surprising mutation success is always rolled back.
+            const deniedMutation = async (query: ReturnType<typeof sql>) => {
+              await expect(db.transaction(async tx=>{
+                await tx.execute(query);
+                throw new Error("Unexpected historical mutation accepted; rolling it back");
+              })).rejects.toMatchObject({cause:{code:"42501"}});
+            };
+            await deniedMutation(sql`update opportunity_vetting_records set checked_at=checked_at where tenant_id=${committedTenant} and id=${recorded.vettingRecordId}`);
+            await deniedMutation(sql`delete from opportunity_vetting_records where tenant_id=${committedTenant} and id=${recorded.vettingRecordId}`);
+            await deniedMutation(sql`truncate opportunity_vetting_records`);
+            expect(await coldCounts()).toEqual({history:1,audit:1});
+            expect(await repo.verifyAuditChainForTenant(committedTenant)).toBe(true);
+          }
 
           const noKey = new DrizzleAuditEventRepository({database:db,keyProvider:new StaticAuditIntegrityKeyProvider(1,new Map())});
           expect(await new PostgresAuthorizedOpportunityAssessmentExecutor(db,noKey,{read:trustedFixture}).recordAssessment(committedRequest,committedTenant,target,reference)).toEqual({outcome:"DENIED",code:"PERSISTENCE_FAILED"});

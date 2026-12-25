@@ -10,7 +10,10 @@ const url = process.env.DATABASE_URL;
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !url ||
     url !== process.env.CAMPUSHUB_AUTH_TEST_DATABASE_URL) throw new Error("Dedicated integration target required");
 const target = new URL(url);
-if (target.hostname !== "127.0.0.1" || target.port !== "55435" || target.pathname !== "/campushub_auth_test") {
+const disposableName = process.env.CAMPUSHUB_OPPORTUNITY_DISPOSABLE_DB;
+if (disposableName !== undefined && !/^campushub_assessment_[a-f0-9]{16}_auth_test$/.test(disposableName)) throw new Error("Invalid explicit disposable database name");
+const expectedDatabase = disposableName ?? "campushub_auth_test";
+if (target.hostname !== "127.0.0.1" || target.port !== "55435" || target.pathname !== "/" + expectedDatabase) {
   throw new Error("Wrong isolated test database");
 }
 
@@ -34,7 +37,7 @@ describe("Opportunity PostgreSQL foundation", () => {
     const campusGroup = (id: string) => ({ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: [id] });
     const yearGroup = (year: number) => ({ dimension: "academic_year", provenancePolicy: "authoritative_only", academicYears: [year] });
     try {
-      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe(expectedDatabase);
       await expect(database.transaction(async tx => {
         await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Opportunity Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
         await tx.insert(schema.campuses).values([{ id: local, tenantId: a, label: "Local Campus", status: "active" }, { id: foreign, tenantId: b, label: "Foreign Campus", status: "active" }]);
@@ -69,7 +72,7 @@ describe("Opportunity PostgreSQL foundation", () => {
     const rollback = new Error("intentional fixture rollback");
     const draft = { type: "internship", title: "Original", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date(Date.now() + 86400000), applicationMethod: "Online", applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "targeted", audienceGroups: [{ dimension: "campus", provenancePolicy: "authoritative_only", campusIds: [campus] }] };
     try {
-      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe(expectedDatabase);
       await expect(database.transaction(async tx => {
         await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Opportunity Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
         await tx.insert(schema.campuses).values([{ id: campus, tenantId: a, label: "Local", status: "active" }, { id: foreignCampus, tenantId: b, label: "Foreign", status: "active" }]);
@@ -113,7 +116,7 @@ describe("Opportunity PostgreSQL foundation", () => {
     const rollback = new Error("intentional fixture rollback");
     const draft = { type: "internship", title: "Synthetic placement", description: "Description", providerName: "Provider", eligibility: "Students", deadline: new Date(Date.now() + 86400000), applicationMethod: "Online", applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
     try {
-      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe(expectedDatabase);
       await expect(database.transaction(async tx => {
         await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
         await tx.insert(schema.memberships).values([
@@ -140,23 +143,32 @@ describe("Opportunity PostgreSQL foundation", () => {
         const second = await appendOpportunityVettingInTransaction(tx, scope, { ...facts, paymentRequirement: "unknown" });
         expect(second).toMatchObject({ paymentRequirement: "unknown", checkedVersion: 1, actorMembershipId: actor });
         expect(second!.id).not.toBe(first!.id);
-        // Synthetic precision and corruption cases; the real repository is append-only.
-        const baseTime = new Date(Date.now() - 1000).toISOString();
-        const stamp = (microseconds: number) => sql`${baseTime}::timestamptz + ${microseconds} * interval '1 microsecond'`;
-        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(1) }).where(eq(schema.opportunityVettingRecords.id, first!.id));
-        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(2) }).where(eq(schema.opportunityVettingRecords.id, second!.id));
-        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toMatchObject({
-          id: second!.id, actorMembershipId: actor, exactCheckedAt: baseTime.slice(0, -1) + "002Z",
-          facts: { ...facts, paymentRequirement: "unknown" },
-        });
-        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(1) }).where(eq(schema.opportunityVettingRecords.id, second!.id));
-        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
-        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: stamp(2), checkedUrl: "https://example.org/wrong" }).where(eq(schema.opportunityVettingRecords.id, second!.id));
-        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
-        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: sql`clock_timestamp() + interval '1 hour'`, checkedUrl: facts.checkedUrl }).where(eq(schema.opportunityVettingRecords.id, second!.id));
-        expect(await readCurrentOpportunityVettingInTransaction(tx, scope)).toBeNull();
-        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: second!.checkedAt }).where(eq(schema.opportunityVettingRecords.id, second!.id));
-        await tx.update(schema.opportunityVettingRecords).set({ checkedAt: first!.checkedAt }).where(eq(schema.opportunityVettingRecords.id, first!.id));
+        // Synthetic precision/corruption cases use new rows in disposable savepoints.
+        // Never rewrite historical rows: migration 0027 enforces the repository's contract.
+        for (const scenario of ["ordered", "tie", "wrong-url", "future"] as const) {
+          const undo = new Error("rollback-only precision fixture");
+          await expect(tx.transaction(async nested => {
+            const precision = await createOpportunityDraftInTransaction(nested, a, draft);
+            if (!precision) throw new Error("Missing precision scenario draft");
+            const scoped = { ...scope, opportunityId: precision.id };
+            const preciseFacts = { ...facts, opportunityId: precision.id };
+            const rawClock = (await nested.execute(sql`select clock_timestamp() as stamp`)).rows[0]?.stamp;
+            const baseTime = new Date(new Date(String(rawClock)).getTime() - 1000).toISOString();
+            const stamp = (microseconds: number) => sql`${baseTime}::timestamptz + ${microseconds} * interval '1 microsecond'`;
+            const id1 = randomUUID(), id2 = randomUUID();
+            await nested.insert(schema.opportunityVettingRecords).values([
+              {...preciseFacts,id:id1,actorMembershipId:actor,checkedAt:stamp(1)},
+              {...preciseFacts,id:id2,actorMembershipId:actor,paymentRequirement:"unknown",
+                checkedUrl:scenario==="wrong-url"?"https://example.org/wrong":preciseFacts.checkedUrl,
+                checkedAt:scenario==="future"?sql`clock_timestamp() + interval '1 hour'`:stamp(scenario==="tie"?1:2)},
+            ]);
+            const current = await readCurrentOpportunityVettingInTransaction(nested,scoped);
+            if(scenario==="ordered")expect(current).toMatchObject({id:id2,actorMembershipId:actor,
+              exactCheckedAt:baseTime.slice(0,-1)+"002Z",facts:{...preciseFacts,paymentRequirement:"unknown"}});
+            else expect(current,scenario).toBeNull();
+            throw undo;
+          })).rejects.toBe(undo);
+        }
         const edited = await editOpportunityDraftInTransaction(tx, a, original!.id, 1, { ...draft, applicationUrl: "https://example.org/updated" });
         expect(edited?.version).toBe(2);
         expect(await appendOpportunityVettingInTransaction(tx, scope, facts)).toBeNull();
@@ -190,7 +202,7 @@ describe("Opportunity PostgreSQL foundation", () => {
     const now = Date.now();
     const draft = { type: "internship", title: "Candidate", description: "Description", providerName: "Provider", eligibility: "Eligibility", deadline: new Date(now + 86400000), applicationMethod: "Online", applicationUrl: "https://example.org/apply", visibility: "MEMBERS", audienceMode: "entire_tenant", audienceGroups: [] };
     try {
-      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe(expectedDatabase);
       await expect(database.transaction(async tx => {
         await tx.insert(schema.tenants).values([a,b].map(id => ({ id, slug: "opp-" + id, displayName: "Synthetic Tenant", status: "active" as const, timezone: "Africa/Kampala" })));
         await tx.insert(schema.campuses).values([campus1,campus2].map(id => ({ id, tenantId: a, label: id, status: "active" as const })));
@@ -246,7 +258,7 @@ describe("Opportunity PostgreSQL foundation", () => {
     const pool = new Pool({ connectionString: url });
     const client = await pool.connect();
     try {
-      expect((await client.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+      expect((await client.query("select current_database() as name")).rows[0]?.name).toBe(expectedDatabase);
       await client.query("begin");
       const a = randomUUID(), b = randomUUID(), opportunity = randomUUID(), campus = randomUUID();
       const reviewer = randomUUID(), foreignReviewer = randomUUID();

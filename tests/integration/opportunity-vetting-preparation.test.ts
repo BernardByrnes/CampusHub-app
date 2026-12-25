@@ -11,18 +11,21 @@ import {
 } from "@/server/repositories/opportunity-repository";
 
 const connectionString = process.env.CAMPUSHUB_AUTH_TEST_DATABASE_URL;
+const disposableName = process.env.CAMPUSHUB_OPPORTUNITY_DISPOSABLE_DB;
+if (disposableName !== undefined && !/^campushub_assessment_[a-f0-9]{16}_auth_test$/.test(disposableName)) throw new Error("Invalid explicit disposable database name");
+const expectedDatabase = disposableName ?? "campushub_auth_test";
 const target = connectionString && new URL(connectionString);
 if (process.env.CAMPUSHUB_DB_INTEGRATION !== "1" || !target ||
     process.env.DATABASE_URL !== connectionString ||
     target.hostname !== "127.0.0.1" || target.port !== "55435" ||
-    target.pathname !== "/campushub_auth_test") throw new Error("Dedicated test database required");
+    target.pathname !== "/" + expectedDatabase) throw new Error("Dedicated test database required");
 
 async function openFixture() {
   const pool = new Pool({ connectionString, max: 4 });
   const db = drizzle({ client: pool, schema });
   const tenantId = randomUUID(), actor = randomUUID();
   try {
-    expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe("campushub_auth_test");
+    expect((await pool.query("select current_database() as name")).rows[0]?.name).toBe(expectedDatabase);
     const opportunityId = await db.transaction(async tx => {
       await tx.insert(schema.tenants).values({ id: tenantId, slug: "opp-prep-" + tenantId, displayName: "Synthetic checklist", timezone: "Africa/Kampala", status: "active" });
       await tx.insert(schema.memberships).values({ id: actor, tenantId, identitySubjectId: "opp-prep-" + actor, lifecycle: "verified", assuranceLevel: "L2" });
