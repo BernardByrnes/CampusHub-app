@@ -15,7 +15,10 @@ export function SelectUniversityForm({
 }: Readonly<{ choices?: readonly UniversityChoice[]; incomplete?: boolean; unavailable?: boolean }> = {}) {
   const [error, action, pending] = useActionState(selectUniversityAction, null);
   const [tenantSlug, setTenantSlug] = useState("");
+  const [submissionKind, setSubmissionKind] = useState<"choice" | "manual">("manual");
   const visibleError = pending ? null : error;
+  const choiceError = submissionKind === "choice" && choices.length > 0 ? visibleError : null;
+  const manualError = choiceError ? null : visibleError;
   const focusedSubmitterRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -51,6 +54,7 @@ export function SelectUniversityForm({
                 <form
                   action={action}
                   onSubmitCapture={(event) => {
+                    setSubmissionKind("choice");
                     const submitter = (event.nativeEvent as SubmitEvent).submitter;
                     focusedSubmitterRef.current =
                       submitter && submitter.ownerDocument.activeElement === submitter
@@ -60,7 +64,7 @@ export function SelectUniversityForm({
                 >
                   <input name="tenantSlug" type="hidden" value={slug} />
                   <button
-                    aria-describedby={visibleError ? "university-selection-error" : undefined}
+                    aria-describedby={choiceError ? "university-selection-error" : undefined}
                     className="min-h-12 w-full whitespace-normal break-words rounded-lg border border-slate-500 bg-white px-4 py-3 text-left font-semibold text-slate-950 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:cursor-wait disabled:opacity-60"
                     disabled={pending}
                     type="submit"
@@ -74,6 +78,13 @@ export function SelectUniversityForm({
               </li>
             ))}
           </ul>
+          {choiceError ? (
+            <p className="mt-3 text-sm text-red-800" id="university-selection-error" role="alert">
+              {choiceError === authContent.universitySelection.errorMessage
+                ? authContent.universitySelection.choiceErrorMessage
+                : choiceError}
+            </p>
+          ) : null}
         </section>
       ) : null}
       {incomplete || unavailable ? (
@@ -85,13 +96,14 @@ export function SelectUniversityForm({
         className="mt-3 text-base leading-7 text-slate-700"
         id="university-selection-instruction"
       >
-        {authContent.universitySelection.instruction}{" "}
+        {choices.length ? authContent.universitySelection.manualAlternative : authContent.universitySelection.instruction}{" "}
         {authContent.universitySelection.slugFormatInstruction}
       </p>
       <form
         action={action}
         className="mt-8 grid gap-5"
         onSubmitCapture={(event) => {
+          setSubmissionKind("manual");
           const submitter = (event.nativeEvent as SubmitEvent).submitter;
           focusedSubmitterRef.current =
             submitter && submitter.ownerDocument.activeElement === submitter
@@ -106,12 +118,12 @@ export function SelectUniversityForm({
             autoCorrect="off"
             autoComplete="off"
             aria-describedby={
-              visibleError
+              manualError
                 ? "university-selection-error university-selection-instruction"
                 : "university-selection-instruction"
             }
             aria-invalid={
-              visibleError === authContent.universitySelection.errorMessage ||
+              manualError === authContent.universitySelection.errorMessage ||
               undefined
             }
             className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
@@ -126,13 +138,13 @@ export function SelectUniversityForm({
             value={tenantSlug}
           />
         </label>
-        {visibleError ? (
+        {manualError ? (
           <p
             className="text-sm text-red-800"
             id="university-selection-error"
             role="alert"
           >
-            {visibleError}
+            {manualError}
           </p>
         ) : null}
         <button

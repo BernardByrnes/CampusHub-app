@@ -14,6 +14,7 @@ const actionState = vi.hoisted(() => ({
   error: null as string | null,
   pending: false,
   tenantSlug: "",
+  submissionKind: "manual" as "manual" | "choice",
 }));
 const actionStubs = vi.hoisted(() => ({
   continueAction: vi.fn(),
@@ -39,11 +40,12 @@ vi.mock("react", async (importOriginal) => {
       actionStubs.continueAction,
       actionState.pending,
     ]),
-    useState: vi.fn(() => [
+    useState: vi.fn((initial: unknown) => initial === "manual" ? [
+      actionState.submissionKind,
+      (value: "manual" | "choice") => { actionState.submissionKind = value; },
+    ] : [
       actionState.tenantSlug,
-      (value: string) => {
-        actionState.tenantSlug = value;
-      },
+      (value: string) => { actionState.tenantSlug = value; },
     ]),
     useRef: vi.fn(() => focusState.ref),
     useEffect: vi.fn((effect: () => void) => {
@@ -267,6 +269,7 @@ describe("SelectUniversityPage English copy", () => {
     actionState.error = null;
     actionState.pending = false;
     actionState.tenantSlug = "";
+    actionState.submissionKind = "manual";
     formStatusState.pending = false;
     focusState.ref.current = null;
     focusState.effect = undefined;
@@ -589,6 +592,7 @@ describe("own-account choice presentation", () => {
     actionState.error = null;
     actionState.pending = false;
     actionState.tenantSlug = "";
+    actionState.submissionKind = "manual";
     formStatusState.pending = false;
   });
   it("offers one independent existing selection action per visible choice plus manual fallback and sign out", () => {
@@ -627,8 +631,17 @@ describe("own-account choice presentation", () => {
     expect(waiting.match(/<button\b[^>]*>A<\/button>/)?.[0]).toContain("disabled");
     actionState.pending = false;
     actionState.error = authContent.universitySelection.errorMessage;
+    actionState.submissionKind = "choice";
     const rejected = renderToStaticMarkup(SelectUniversityPage({ choices }));
     expect(rejected.match(/<button\b[^>]*>A<\/button>/)?.[0]).toContain('aria-describedby="university-selection-error"');
-    expect(rejected).toContain(authContent.universitySelection.errorMessage);
+    expect(rejected).toContain(authContent.universitySelection.choiceErrorMessage);
+    expect(rejected.indexOf("university-selection-error\" role=\"alert")).toBeLessThan(rejected.indexOf("university-selection-instruction"));
+    expect(rejected).toContain("Or use your university code.");
+    expect(rejected.match(/id="university-selection-error"/g)).toHaveLength(1);
+    expect(rejected.match(/<input\b(?=[^>]*type="text")[^>]*>/)?.[0]).not.toContain("aria-invalid");
+    actionState.submissionKind = "manual";
+    const manualRejected = renderToStaticMarkup(SelectUniversityPage({ choices }));
+    expect(manualRejected).toContain(authContent.universitySelection.errorMessage);
+    expect(manualRejected).not.toContain(authContent.universitySelection.choiceErrorMessage);
   });
 });
