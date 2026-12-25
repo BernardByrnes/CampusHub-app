@@ -8,6 +8,8 @@ import type {
   CampusHomeRequest,
 } from "@/application/content/campus-home";
 import { decodePublicationCursor } from "@/domain/content/publication-collection";
+import { isUuid } from "@/domain/identifiers/uuid";
+import type { CampusHomeHighlight } from "@/components/campus-home/campus-home-highlights";
 
 import { CampusHomePage } from "@/components/campus-home/campus-home-page";
 import { campusHomeContent } from "@/components/campus-home/campus-home-content";
@@ -47,6 +49,10 @@ const resolveCampusHomeContext = cache((expectedTenantSlug: string | undefined) 
   }),
 );
 
+// Provisional V1.4 local display cap, not a new ranking/visibility policy.
+// The existing authorized collection reader owns every cursor boundary.
+const HOME_PUBLICATION_PAGE_SIZE = 3;
+
 const loadCampusHomeFeed = cache(
   async (
     trustedRequest: CampusHomeRequest,
@@ -59,6 +65,7 @@ const loadCampusHomeFeed = cache(
       return await createCampusHomeService().getFeed({
         ...trustedRequest,
         cursor,
+        limit: HOME_PUBLICATION_PAGE_SIZE,
         now: new Date(),
       });
     } catch {
@@ -66,6 +73,86 @@ const loadCampusHomeFeed = cache(
     }
   },
 );
+
+function nonEmpty(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function futureDate(value: unknown, now: Date): value is Date {
+  return value instanceof Date && Number.isFinite(value.getTime()) && value >= now;
+}
+
+async function readOpportunityHighlight(tenantSlug: string, trustedRequest: CampusHomeRequest, now: Date): Promise<CampusHomeHighlight | null> {
+  try {
+    const { readStudentOpportunities } = await import("@/server/opportunities/read-student-opportunities");
+    const result = await readStudentOpportunities({ expectedTenantSlug: tenantSlug });
+    // Only the existing scoped, current-session collection projection is eligible.
+    if (result.status !== "COLLECTION" || result.tenantSlug !== tenantSlug ||
+        result.tenantDisplayName !== trustedRequest.tenantDisplayName ||
+        result.tenantTimezone !== trustedRequest.tenantTimezone) return null;
+    const item = result.opportunities.find((item) =>
+      item && item.state === "active" && isUuid(item.id) &&
+      nonEmpty(item.title) && futureDate(item.deadline, now),
+    );
+    return item ? { kind: "opportunity", id: item.id, title: item.title, at: item.deadline } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readSportsHighlight(trustedRequest: CampusHomeRequest, now: Date): Promise<CampusHomeHighlight | null> {
+  const scope = { trustedContext: trustedRequest.context, requestedTenantId: trustedRequest.context.tenantId };
+  try {
+    const { createListFixturesService } = await import("@/server/sports/create-fixture-services");
+    const result = await createListFixturesService().listStudentFixturePage({ ...scope, filters: { state: "scheduled" } });
+    if (result.outcome === "READY") {
+      const item = result.items.find((item) =>
+        item?.fixture.tenantId === scope.requestedTenantId && item.fixture.state === "scheduled" &&
+        futureDate(item.fixture.startsAt, now) && nonEmpty(item.homeTeamName) && nonEmpty(item.awayTeamName),
+      );
+      if (item) return { kind: "fixture", title: item.homeTeamName + " vs " + item.awayTeamName, at: item.fixture.startsAt };
+    }
+  } catch {
+    // Optional summary only. Existing Fixtures list remains available.
+  }
+  try {
+    const [{ ListResultsService }, { DrizzleResultRepository }] = await Promise.all([
+      import("@/application/sports/list-results"), import("@/server/repositories/result-repository"),
+    ]);
+    const result = await new ListResultsService({ results: new DrizzleResultRepository() }).listStudentResultPage(scope);
+    if (result.outcome === "READY") {
+      const item = result.items.find((item) =>
+        item && isUuid(item.resultId) && nonEmpty(item.homeTeamName) && nonEmpty(item.awayTeamName) &&
+        Number.isSafeInteger(item.homeScore) && item.homeScore >= 0 &&
+        Number.isSafeInteger(item.awayScore) && item.awayScore >= 0,
+      );
+      if (item) return { kind: "result", title: item.homeTeamName + " vs " + item.awayTeamName, homeScore: item.homeScore, awayScore: item.awayScore };
+    }
+  } catch {
+    // Do not turn optional-module failure into a broken or false empty Home.
+  }
+  return null;
+}
+
+async function loadHomeHighlights(
+  tenantSlug: string,
+  trustedRequest: CampusHomeRequest,
+  feed: Extract<CampusHomeFeedResult, { outcome: "READY" }>,
+): Promise<readonly CampusHomeHighlight[]> {
+  const now = new Date();
+  const event = Array.isArray(feed.events) ? feed.events.find((item) =>
+    item && !item.past && (item.lifecycle === "published" || item.lifecycle === "postponed") &&
+    isUuid(item.id) && nonEmpty(item.title) && futureDate(item.startsAt, now),
+  ) : undefined;
+  const [opportunity, sports] = await Promise.all([
+    readOpportunityHighlight(tenantSlug, trustedRequest, now),
+    readSportsHighlight(trustedRequest, now),
+  ]);
+  return [
+    ...(event ? [{ kind: "event" as const, id: event.id, title: event.title, at: event.startsAt }] : []),
+    ...(opportunity ? [opportunity] : []),
+    ...(sports ? [sports] : []),
+  ];
+}
 
 export async function generateMetadata({
   searchParams,
@@ -141,6 +228,7 @@ export default async function StudentHomePage({
       items={result.items}
       nextCursor={result.nextCursor}
       returnCursor={cursor ?? undefined}
+      highlights={cursor === undefined ? await loadHomeHighlights(access.tenantSlug, access.request, result) : []}
     />
   );
 }

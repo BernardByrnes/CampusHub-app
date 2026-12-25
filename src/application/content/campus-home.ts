@@ -259,7 +259,7 @@ export class CampusHomeService {
       );
 
     let eventResult: Awaited<ReturnType<ReadEventService["listEvents"]>> | null = null;
-    if (this.dependencies.events !== undefined) {
+    if (this.dependencies.events !== undefined && input.cursor == null) {
       try {
         eventResult = await this.dependencies.events.listEvents({
           tenantId: input.context.tenantId,
@@ -282,7 +282,11 @@ export class CampusHomeService {
       items,
       nextCursor: result.nextCursor,
       ...(eventResult?.outcome === "OK"
-        ? { events: eventResult.items.slice(0, 1).map(mapEventToCard) }
+        ? { events: eventResult.items.filter((event) =>
+              event.tenantId === input.context.tenantId && !event.past &&
+              (event.lifecycle === "published" || event.lifecycle === "postponed") &&
+              isValidDate(event.startsAt) && event.startsAt >= input.now,
+            ).slice(0, 1).map(mapEventToCard) }
         : {}),
     };
   }

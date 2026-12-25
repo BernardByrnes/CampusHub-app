@@ -8,7 +8,7 @@ import { ListPublicationsService } from "./list-publications";
 import { ReadPublicationService } from "./read-publication";
 import type { Publication } from "@/domain/content/publication";
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
-import type { PublicationCollectionQuery } from "@/domain/content/publication-collection";
+import { encodePublicationCursor, type PublicationCollectionQuery } from "@/domain/content/publication-collection";
 import type { EventReadProjection, ReadEventService } from "@/application/events/read-events";
 
 const tenantAId = "00000000-0000-4000-8000-000000000001";
@@ -150,7 +150,10 @@ describe("CampusHomeService", () => {
     const listEvents = vi.fn(async (input: Parameters<ReadEventService["listEvents"]>[0]) => {
       expect(input.limit).toBe(50);
       expect(input.surface).toBe("home");
-      return { outcome: "OK" as const, items: [firstEvent, secondEvent] };
+      const foreignEvent = { ...firstEvent, id: "00000000-0000-4000-8000-000000000033", tenantId: tenantBId, title: "Foreign event" };
+      const cancelledEvent = { ...firstEvent, id: "00000000-0000-4000-8000-000000000034", lifecycle: "cancelled" as const, title: "Cancelled event" };
+      const ongoingEvent = { ...firstEvent, id: "00000000-0000-4000-8000-000000000035", startsAt: new Date("2026-01-15T10:00:00Z"), title: "Already started" };
+      return { outcome: "OK" as const, items: [foreignEvent, cancelledEvent, ongoingEvent, firstEvent, secondEvent] };
     });
     const { home } = createService([], new Map(), { listEvents });
 
@@ -160,6 +163,12 @@ describe("CampusHomeService", () => {
       outcome: "READY",
       events: [{ id: firstEvent.id, title: firstEvent.title, venue: firstEvent.venue, organiserId: firstEvent.organiserId, organiserName: firstEvent.organiserName }],
     });
+    expect(listEvents).toHaveBeenCalledOnce();
+    const cursor = encodePublicationCursor({ id: publicationAId, publishAt: new Date("2026-01-10T12:00:00Z") });
+    expect(cursor).not.toBeNull();
+    const older = await home.getFeed({ ...homeRequest, now, cursor });
+    expect(older).toMatchObject({ outcome: "READY" });
+    expect(older).not.toHaveProperty("events");
     expect(listEvents).toHaveBeenCalledOnce();
   });
 

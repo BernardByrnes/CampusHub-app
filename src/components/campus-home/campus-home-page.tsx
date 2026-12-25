@@ -5,6 +5,7 @@ import { signOutAction } from "@/server/auth/actions";
 
 import { campusHomeContent } from "./campus-home-content";
 import { CampusHomeNavigation } from "./campus-home-navigation";
+import { CampusHomeHighlights, type CampusHomeHighlight } from "./campus-home-highlights";
 import { PublicationFeed } from "./publication-feed";
 
 export function CampusHomePage({
@@ -14,6 +15,7 @@ export function CampusHomePage({
   items,
   nextCursor,
   returnCursor,
+  highlights = [],
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -21,6 +23,7 @@ export function CampusHomePage({
   items: readonly CampusHomePublicationCard[];
   nextCursor: string | null;
   returnCursor?: string;
+  highlights?: readonly CampusHomeHighlight[];
 }>) {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -79,6 +82,9 @@ export function CampusHomePage({
             returnCursor={returnCursor}
           />
         </div>
+        {returnCursor === undefined ? (
+          <CampusHomeHighlights items={highlights} tenantSlug={tenantSlug} tenantTimezone={tenantTimezone} />
+        ) : null}
       </div>
     </main>
   );

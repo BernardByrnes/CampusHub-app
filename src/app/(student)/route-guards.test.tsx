@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   getFeedCalls: [] as unknown[],
   feedResult: null as unknown,
   getFeedThrows: false,
+  opportunityReads: vi.fn(),
+  fixtureReads: vi.fn(),
+  resultReads: vi.fn(),
 }));
 
 vi.mock("next/server", () => ({
@@ -46,6 +49,19 @@ vi.mock("@/server/home/create-campus-home-service", () => {
     },
   };
 });
+
+vi.mock("@/server/opportunities/read-student-opportunities", () => ({
+  readStudentOpportunities: state.opportunityReads,
+}));
+vi.mock("@/server/sports/create-fixture-services", () => ({
+  createListFixturesService: () => ({ listStudentFixturePage: state.fixtureReads }),
+}));
+vi.mock("@/application/sports/list-results", () => ({
+  ListResultsService: class { listStudentResultPage = state.resultReads; },
+}));
+vi.mock("@/server/repositories/result-repository", () => ({
+  DrizzleResultRepository: class {},
+}));
 
 vi.mock("@/server/auth/actions", () => ({
   signOutAction: vi.fn(),
@@ -119,6 +135,9 @@ function resetState(): void {
     nextCursor: null,
   };
   state.getFeedThrows = false;
+  state.opportunityReads.mockReset().mockResolvedValue({ status: "COLLECTION", tenantSlug: "trusted-campus", tenantDisplayName: "Trusted Campus", tenantTimezone: "Africa/Nairobi", opportunities: [], complete: true });
+  state.fixtureReads.mockReset().mockResolvedValue({ outcome: "READY", items: [] });
+  state.resultReads.mockReset().mockResolvedValue({ outcome: "READY", items: [] });
 }
 
 describe("Student Campus Home route cursor guards", () => {
@@ -145,7 +164,7 @@ describe("Student Campus Home route cursor guards", () => {
     ]);
     expect(state.feedServicesCreated).toBe(1);
     expect(state.getFeedCalls).toEqual([
-      { ...trustedRequest, cursor, now: expect.any(Date) },
+      { ...trustedRequest, cursor, limit: 3, now: expect.any(Date) },
     ]);
     expect((output as { props: Record<string, unknown> }).props).toMatchObject({
       tenantTimezone: trustedRequest.tenantTimezone,
@@ -173,6 +192,87 @@ describe("Student Campus Home route cursor guards", () => {
     } else {
       expect(campusHomeAttributes).not.toMatch(/\baria-current(?:\s|=|$)/);
     }
+  });
+
+  it("composes bounded authorized highlights on newest Home only, in deterministic order and linking internally", async () => {
+    state.access = readyAccess();
+    const eventId = "00000000-0000-4000-8000-000000000061";
+    const oppId = "00000000-0000-4000-8000-000000000062";
+    const later = new Date("2099-01-01T10:00:00Z");
+    state.feedResult = {
+      outcome: "READY", tenantDisplayName: "Trusted Campus", items: [], nextCursor: nextPageCursor,
+      events: [
+        { id: eventId, title: "Welcome event", startsAt: later, past: false, lifecycle: "published" },
+        { id: "00000000-0000-4000-8000-000000000063", title: "Extra event", startsAt: later, past: false, lifecycle: "published" },
+      ],
+    };
+    state.opportunityReads.mockResolvedValue({ status: "COLLECTION", tenantSlug: "trusted-campus", tenantDisplayName: "Trusted Campus", tenantTimezone: "Africa/Nairobi", complete: false, opportunities: [
+      { id: oppId, title: "Campus internship", state: "active", deadline: later, applicationUrl: "https://foreign.invalid/apply" },
+      { id: "00000000-0000-4000-8000-000000000064", title: "Extra opportunity", state: "active", deadline: later },
+    ] });
+    state.fixtureReads.mockResolvedValue({ outcome: "READY", items: [
+      { fixture: { tenantId, state: "scheduled", startsAt: later }, homeTeamName: "Campus Lions", awayTeamName: "Campus Bears" },
+      { fixture: { tenantId, state: "scheduled", startsAt: later }, homeTeamName: "Extra team", awayTeamName: "Extra away" },
+    ] });
+    const { default: route } = await import("./page");
+    const html = markup(await route({ searchParams: Promise.resolve({ tenant: "trusted-campus" }) }));
+    const highlights = html.match(/<section\b[^>]*aria-labelledby="home-highlights-heading"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "";
+    expect(highlights).toContain("Around campus");
+    expect(highlights).toContain("Welcome event");
+    expect(highlights).toContain("Campus internship");
+    expect(highlights).toContain("Campus Lions vs Campus Bears");
+    expect(highlights.indexOf("Welcome event")).toBeLessThan(highlights.indexOf("Campus internship"));
+    expect(highlights.indexOf("Campus internship")).toBeLessThan(highlights.indexOf("Campus Lions"));
+    expect(highlights).not.toMatch(/Extra|foreign\.invalid|identitySubjectId/);
+    expect(highlights).toContain('href="/events/' + eventId + '?tenant=trusted-campus"');
+    expect(highlights).toContain('href="/opportunities/' + oppId + '?tenant=trusted-campus"');
+    expect(highlights).toContain('href="/sports/fixtures?tenant=trusted-campus"');
+    expect(state.opportunityReads).toHaveBeenCalledExactlyOnceWith({ expectedTenantSlug: "trusted-campus" });
+    expect(state.fixtureReads).toHaveBeenCalledExactlyOnceWith({
+      trustedContext: trustedRequest.context, requestedTenantId: tenantId, filters: { state: "scheduled" },
+    });
+    expect(state.resultReads).not.toHaveBeenCalled();
+    state.opportunityReads.mockClear(); state.fixtureReads.mockClear();
+    const older = markup(await route({ searchParams: Promise.resolve({ cursor: validCursor }) }));
+    expect(older).not.toContain("home-highlights-heading");
+    expect(state.opportunityReads).not.toHaveBeenCalled();
+    expect(state.fixtureReads).not.toHaveBeenCalled();
+  });
+
+  it("optional denied/foreign/malformed highlights cannot leak, and valid results remain useful independently", async () => {
+    state.access = readyAccess();
+    state.feedResult = { outcome: "READY", tenantDisplayName: "Trusted Campus", items: [], nextCursor: null, events: [
+      { id: "00000000-0000-4000-8000-000000000061", title: "Past private event", startsAt: new Date("2000-01-01T10:00:00Z"), past: true, lifecycle: "published" },
+    ] };
+    state.opportunityReads.mockResolvedValue({ status: "COLLECTION", tenantSlug: "foreign-campus", opportunities: [
+      { id: "00000000-0000-4000-8000-000000000062", title: "Foreign private internship", deadline: new Date("2099-01-01T10:00:00Z"), state: "active" },
+    ] });
+    state.fixtureReads.mockResolvedValue({ outcome: "READY", items: [{ fixture: { tenantId: "foreign", startsAt: new Date("2099-01-01T10:00:00Z"), state: "scheduled" }, homeTeamName: "Foreign private fixture", awayTeamName: "Other" }] });
+    state.resultReads.mockResolvedValue({ outcome: "READY", items: [
+      { homeTeamName: "Campus North", awayTeamName: "Campus South", homeScore: 2, awayScore: 1, resultId: "00000000-0000-4000-8000-000000000099" },
+    ] });
+    const { default: route } = await import("./page");
+    const html = markup(await route({}));
+    const highlights = html.match(/<section\b[^>]*aria-labelledby="home-highlights-heading"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "";
+    expect(highlights).toContain("Campus North");
+    expect(highlights).toContain("Campus South");
+    expect(highlights).toContain("2–1");
+    expect(highlights).not.toMatch(/Foreign private|Past private/);
+    expect(state.resultReads).toHaveBeenCalledExactlyOnceWith({ trustedContext: trustedRequest.context, requestedTenantId: tenantId });
+    state.opportunityReads.mockRejectedValue(new Error("PRIVATE_OPPORTUNITY_ERROR"));
+    state.fixtureReads.mockRejectedValue(new Error("PRIVATE_FIXTURE_ERROR"));
+    state.resultReads.mockRejectedValue(new Error("PRIVATE_RESULT_ERROR"));
+    expect(markup(await route({}))).not.toMatch(/PRIVATE_|home-highlights-heading/);
+  });
+
+  it("never invokes optional Home readers for denied context or malformed cursor", async () => {
+    const { default: route } = await import("./page");
+    await route({});
+    state.access = readyAccess();
+    await route({ searchParams: Promise.resolve({ cursor: "invalid" }) });
+    expect(state.opportunityReads).not.toHaveBeenCalled();
+    expect(state.fixtureReads).not.toHaveBeenCalled();
+    expect(state.resultReads).not.toHaveBeenCalled();
   });
 
   it("uses the older updates title for authorized item and empty continuations", async () => {
@@ -219,7 +319,7 @@ describe("Student Campus Home route cursor guards", () => {
         { mode: "current", expectedTenantSlug: "trusted-campus" },
       ]);
       expect(state.getFeedCalls).toEqual([
-        { ...trustedRequest, cursor: validCursor, now: expect.any(Date) },
+        { ...trustedRequest, cursor: validCursor, limit: 3, now: expect.any(Date) },
       ]);
       routeTitleExports.push(
         ...Object.keys(routeModule).filter(
@@ -304,7 +404,7 @@ describe("Student Campus Home route cursor guards", () => {
       }
       if (scenario.feedCalls) {
         expect(state.getFeedCalls).toEqual([
-          { ...trustedRequest, cursor: validCursor, now: expect.any(Date) },
+          { ...trustedRequest, cursor: validCursor, limit: 3, now: expect.any(Date) },
         ]);
       } else {
         expect(state.feedServicesCreated).toBe(0);
@@ -629,7 +729,7 @@ describe("Student Campus Home route cursor guards", () => {
     expect(html).not.toContain("PRIVATE_FEED_FAILURE_CANARY");
     expect(state.feedServicesCreated).toBe(1);
     expect(state.getFeedCalls).toEqual([
-      { ...trustedRequest, cursor: validCursor, now: expect.any(Date) },
+      { ...trustedRequest, cursor: validCursor, limit: 3, now: expect.any(Date) },
     ]);
     expect(state.contextRequests).toEqual([
       { mode: "current", expectedTenantSlug: "trusted-campus" },
