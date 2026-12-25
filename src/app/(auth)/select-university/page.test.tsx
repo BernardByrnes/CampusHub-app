@@ -71,7 +71,7 @@ vi.mock("@/server/auth/actions", () => ({
 import { signOutAction } from "@/server/auth/actions";
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
 import SelectUniversityError from "./error";
-import SelectUniversityPage from "./page";
+import { SelectUniversityForm as SelectUniversityPage } from "@/components/auth/select-university-form";
 
 describe("SelectUniversityError", () => {
   it("renders fixed selection recovery copy with an accessible fresh-GET link", () => {
@@ -581,5 +581,54 @@ describe("SelectUniversityPage English copy", () => {
       errorHtml,
       "university-selection-error university-selection-instruction",
     );
+  });
+});
+
+describe("own-account choice presentation", () => {
+  beforeEach(() => {
+    actionState.error = null;
+    actionState.pending = false;
+    actionState.tenantSlug = "";
+    formStatusState.pending = false;
+  });
+  it("offers one independent existing selection action per visible choice plus manual fallback and sign out", () => {
+    const choices = [{ slug: "a", displayName: "A & Co" }, { slug: "b", displayName: "<B>" }];
+    const html = renderToStaticMarkup(SelectUniversityPage({ choices }));
+    expect(html).toContain("Your universities");
+    expect(html).toContain("A &amp; Co");
+    expect(html).toContain("&lt;B&gt;");
+    expect(html).toContain('name="tenantSlug"');
+    expect(html.match(/<form\b/g)).toHaveLength(4);
+    expect(html).toContain("University code");
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("foreign");
+    const choiceForms = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/g)?.slice(0, 2) ?? [];
+    expect(choiceForms[0]).toContain('type="hidden"');
+    expect(choiceForms[0]).toContain('value="a"');
+    expect(choiceForms[1]).toContain('value="b"');
+    expect(choiceForms.every(f => (f.match(/name="tenantSlug"/g) ?? []).length === 1)).toBe(true);
+  });
+  it("disambiguates identical own university names using their already allowed codes", () => {
+    const html = renderToStaticMarkup(SelectUniversityPage({ choices: [{ slug: "campus-a", displayName: "Campus" }, { slug: "campus-b", displayName: "Campus" }] }));
+    expect(html).toContain(">campus-a</span>");
+    expect(html).toContain(">campus-b</span>");
+  });
+  it("keeps fallback available on incomplete/unavailable choice read without sensitive explanation", () => {
+    const html = renderToStaticMarkup(SelectUniversityPage({ choices: [], unavailable: true }));
+    expect(html).toContain("You can still use your university code below.");
+    expect(html).toContain("University code");
+    expect(html).not.toContain("Your universities");
+    expect(renderToStaticMarkup(SelectUniversityPage({ choices: [{ slug: "a", displayName: "A" }], incomplete: true }))).toContain("You can still use your university code below.");
+  });
+  it("all choice submits disabled while pending and tied to current safe error after denial", () => {
+    const choices = [{ slug: "a", displayName: "A" }];
+    actionState.pending = true;
+    const waiting = renderToStaticMarkup(SelectUniversityPage({ choices }));
+    expect(waiting.match(/<button\b[^>]*>A<\/button>/)?.[0]).toContain("disabled");
+    actionState.pending = false;
+    actionState.error = authContent.universitySelection.errorMessage;
+    const rejected = renderToStaticMarkup(SelectUniversityPage({ choices }));
+    expect(rejected.match(/<button\b[^>]*>A<\/button>/)?.[0]).toContain('aria-describedby="university-selection-error"');
+    expect(rejected).toContain(authContent.universitySelection.errorMessage);
   });
 });

@@ -297,6 +297,56 @@ async function authStudentContextProbe(): Promise<void> {
   expect(unverifiedMembership).toEqual({ status: "DENIED" });
 }
 
+async function ownUniversityChoicesProbe(): Promise<void> {
+  vi.resetModules();
+  const headers = new Headers({ cookie: "campushub-selected-tenant=foreign-campus", "x-subject": "foreign" });
+  const session = vi.fn().mockResolvedValue({ user: { id: "signed-x" } });
+  const select = vi.fn();
+  const where = vi.fn();
+  const limit = vi.fn();
+  select.mockReturnValue({ from: () => ({ innerJoin: () => ({ where }) }) });
+  where.mockReturnValue({ orderBy: () => ({ limit }) });
+  limit.mockResolvedValue([{ slug: "campus-a", displayName: "A" }]);
+  vi.doMock("next/headers", () => ({ headers: async () => headers }));
+  vi.doMock("@/server/auth/auth", () => ({ getAuth: () => ({ api: { getSession: session } }) }));
+  vi.doMock("@/server/db/client", () => ({ db: { select } }));
+
+  try {
+    const { readOwnUniversityChoices } = await import("@/server/auth/read-own-university-choices");
+    const read = readOwnUniversityChoices as (...args: unknown[]) => Promise<unknown>;
+    await expect(read({ identitySubjectId: "foreign", tenantSlug: "foreign-campus" })).resolves.toEqual({
+      status: "READY", choices: [{ slug: "campus-a", displayName: "A" }], incomplete: false,
+    });
+    expect(session).toHaveBeenCalledExactlyOnceWith({ headers, query: { disableCookieCache: true } });
+    expect(Object.keys(select.mock.calls[0]?.[0])).toEqual(["slug", "displayName"]);
+    const firstWhere = new PgDialect().sqlToQuery(where.mock.calls[0]?.[0]);
+    expect(firstWhere.params).toEqual(["signed-x", "verified", "active"]);
+    expect(firstWhere.sql).toContain('"memberships"."identity_subject_id"');
+    expect(firstWhere.sql).toContain('"memberships"."lifecycle"');
+    expect(firstWhere.sql).toContain('"tenants"."status"');
+    expect(limit).toHaveBeenCalledExactlyOnceWith(21);
+
+    session.mockResolvedValueOnce({ user: { id: "signed-y" } });
+    limit.mockResolvedValueOnce([]);
+    await expect(read()).resolves.toEqual({ status: "READY", choices: [], incomplete: false });
+    expect(new PgDialect().sqlToQuery(where.mock.lastCall?.[0]).params).toEqual(["signed-y", "verified", "active"]);
+
+    select.mockClear();
+    session.mockResolvedValueOnce(null);
+    await expect(read()).resolves.toEqual({ status: "AUTH_REQUIRED" });
+    expect(select).not.toHaveBeenCalled();
+
+    session.mockResolvedValueOnce({ user: { id: "signed-x" } });
+    limit.mockResolvedValueOnce([{ slug: "campus-a", displayName: "A", identitySubjectId: "foreign" }]);
+    await expect(read()).resolves.toEqual({ status: "UNAVAILABLE" });
+  } finally {
+    vi.doUnmock("next/headers");
+    vi.doUnmock("@/server/auth/auth");
+    vi.doMock("@/server/db/client", () => ({ db: {} }));
+    vi.resetModules();
+  }
+}
+
 async function membershipIdProbe(): Promise<void> {
   const database = {
     select: () => {
@@ -3007,6 +3057,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "membership.persistence": membershipPersistenceProbe,
   "membership.context": membershipContextProbe,
   "auth.student-context": authStudentContextProbe,
+  "auth.own-university-choices": ownUniversityChoicesProbe,
   "membership.identity-tenant": membershipContextProbe,
   "membership.id-tenant": membershipIdProbe,
   "membership.audience-facts": membershipAudienceFactsProbe,

@@ -26,6 +26,8 @@ export type AuthContent = Readonly<{
     instruction: string;
     slugFormatInstruction: string;
     universitySlugLabel: string;
+    choicesHeading: string;
+    choicesFallback: string;
     submitLabel: string;
     pendingLabel: string;
     signOutLabel: string;
@@ -67,6 +69,8 @@ export const authContent = {
     slugFormatInstruction:
       "Use up to 80 characters. Use lowercase letters and digits, with single hyphens between groups.",
     universitySlugLabel: "University code",
+    choicesHeading: "Your universities",
+    choicesFallback: "You can still use your university code below.",
     submitLabel: "Continue",
     pendingLabel: "Checking access…",
     signOutLabel: "Sign out",

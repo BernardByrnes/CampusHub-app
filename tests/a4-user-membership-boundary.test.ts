@@ -568,6 +568,16 @@ describe("A4 User/Membership boundary", () => {
     ).toEqual([]);
   });
 
+  it("documents the narrow account-self choice exception without broadening ordinary Membership operations", () => {
+    const inventory = readFileSync(inventoryPath, "utf8");
+    expect(inventory).toContain("ACCOUNT_SELF_MEMBERSHIP_DISCOVERY");
+    expect(inventory).toContain("read-own-university-choices.ts#readOwnUniversityChoices");
+    expect(inventory).toContain("current uncached signed provider subject");
+    expect(inventory).toContain("not a global exemption");
+    expect(inventory).toContain("cross-university behavioral join");
+    expect(inventory).toContain("not A3/Auth production signoff");
+  });
+
   it("documents the future global behavioral prohibition and neutral security boundary", () => {
     const adr = readFileSync(adrPath, "utf8");
     const inventory = readFileSync(inventoryPath, "utf8");

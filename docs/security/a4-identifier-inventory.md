@@ -17,7 +17,7 @@ key, even if a future account model contains it.
 | --- | --- | --- | --- |
 | `tenant.id` | Tenant root and Tenant-bound foreign keys | PostgreSQL UUID primary key. | `CURRENT` |
 | `tenant.slug` | Tenant lookup/routing hint | Validated lower-case slug; not an authorization grant. | `CURRENT` |
-| identitySubjectId | External/global identity seam | Opaque non-empty Better Auth user ID used only with an explicit Tenant to locate Membership. | CURRENT |
+| identitySubjectId | External/global identity seam | Opaque non-empty Better Auth user ID ordinarily paired with an explicit Tenant to locate Membership; see exact account-self selection exception below. | CURRENT |
 | authUser.id | Global Auth identity | Better Auth account key; supplied as the identity subject for one explicit Tenant-bound Membership lookup. | CURRENT |
 | authSession.id | Global Auth session | Revocable session record; it does not own Tenant resources or Memberships. | CURRENT |
 | authSession.userId | Global Auth session relation | References one global Auth user; it is not a Tenant membership list. | CURRENT |
@@ -226,8 +226,26 @@ Memberships and activity.
 - `membership.id` is a Tenant-local resource identifier and is never exposed
   as evidence that another Tenant Membership exists.
 - `authUser.id` is the current opaque `identitySubjectId`; it may locate one Membership only when paired with the
-  active Tenant; its global scope does not authorize a Membership list.
+  active Tenant for ordinary Membership/resource resolution. Global scope does not authorize Membership enumeration. The sole separately reviewed account-self choice exception below projects only eligible Tenant slug/name, not Memberships.
 - A cursor contains position only. Its ID/timestamp cannot override the
   requested Tenant scope.
 - Future audit, export, analytics, notification, jobs, search, cache, media,
   and Auth identifier classes require their own reviewed Tenant boundary.
+
+### V1.4 engineering candidate — account-self University selection exception
+
+`ACCOUNT_SELF_MEMBERSHIP_DISCOVERY` is an exact A2 registry class for
+`src/server/auth/read-own-university-choices.ts#readOwnUniversityChoices`
+and `src/app/(auth)/select-university/page.tsx#default (SelectUniversityPage)`. It is
+not a global exemption or a generic Membership repository operation. The
+current uncached signed provider subject is the only identity input. Join
+its verified Membership relation to active Tenants, project exactly
+`slug` and `displayName`, canonical slug order, fixed cap + 1. No
+Membership ID, identity, profile, assurance, behavior, other account or
+unrelated institution is serialized. No subject/tenant request parameter,
+cookie, global directory, cache or cross-university behavioral join grants
+authority. The existing selection action resolves again against live
+Membership and Tenant before setting the selection hint. Invalid data,
+revoked session, and provider/read errors fail closed; code fallback remains.
+This independent engineering scope is not A3/Auth production signoff or
+restricted-role permission proof.

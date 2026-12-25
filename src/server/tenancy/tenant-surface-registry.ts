@@ -24,6 +24,7 @@ export const TENANT_SCOPE_CLASSIFICATIONS = [
   "TENANT_ROOT",
   "TENANT_SCOPED",
   "GLOBAL_NON_TENANT",
+  "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY",
   "FUTURE_NOT_IMPLEMENTED",
 ] as const;
 
@@ -43,8 +44,8 @@ type ImplementedTenantScopeClassification = Exclude<
 export const TENANT_SCOPE_MATRIX = {
   model: ["TENANT_ROOT", "TENANT_SCOPED", "GLOBAL_NON_TENANT"],
   repository: ["TENANT_ROOT", "TENANT_SCOPED"],
-  application_service: ["TENANT_SCOPED", "GLOBAL_NON_TENANT"],
-  route: ["TENANT_SCOPED", "GLOBAL_NON_TENANT"],
+  application_service: ["TENANT_SCOPED", "GLOBAL_NON_TENANT", "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY"],
+  route: ["TENANT_SCOPED", "GLOBAL_NON_TENANT", "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY"],
   job: ["TENANT_SCOPED", "GLOBAL_NON_TENANT"],
   export: ["TENANT_SCOPED", "GLOBAL_NON_TENANT"],
   search_index: ["TENANT_SCOPED", "GLOBAL_NON_TENANT"],
@@ -4018,6 +4019,26 @@ export const tenantSurfaceRegistry = [
     operation: "selectUniversityAction",
   },
   {
+    id: "auth.own-university-choices",
+    category: "application_service",
+    implementationPath: "src/server/auth/read-own-university-choices.ts",
+    surface: "readOwnUniversityChoices",
+    tenantScope: "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY",
+    isolationStrategy: "Current uncached, provider-signed subject only; active Tenant and verified Membership join; bounded slug/name projection, no caller identifiers.",
+    requiredNegativeTestIds: ["auth.own-university-choices"],
+    operation: "readOwnUniversityChoices",
+  },
+  {
+    id: "auth.own-university-selector",
+    category: "route",
+    implementationPath: "src/app/(auth)/select-university/page.tsx",
+    surface: "SelectUniversityPage",
+    tenantScope: "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY",
+    isolationStrategy: "Request-bound own-account choices only; independent existing selection action rechecks current subject and Tenant. No implicit selection.",
+    requiredNegativeTestIds: ["auth.own-university-choices"],
+    operation: "default",
+  },
+  {
     id: "global.auth.sign-out",
     category: "application_service",
     implementationPath: "src/server/auth/actions.ts",
@@ -4040,6 +4061,7 @@ export const GOVERNED_SURFACE_ROOTS = [
 export const GOVERNED_SINGLE_FILE_PREFIXES = [
   "src/middleware",
   "src/proxy",
+  "src/app/(auth)/select-university/page",
 ] as const;
 
 export const FUTURE_TENANT_SURFACE_CATEGORIES = [
@@ -4180,6 +4202,23 @@ function isApprovedTenantRootContract(
   );
 }
 
+// Individually reviewed, account-self membership discovery is neither a Tenant
+// resource query nor a global exemption. No other surfaces may inherit it.
+const accountSelfDiscoveryContracts = [
+  {
+    id: "auth.own-university-choices",
+    category: "application_service",
+    implementationPath: "src/server/auth/read-own-university-choices.ts",
+    operation: "readOwnUniversityChoices",
+  },
+  {
+    id: "auth.own-university-selector",
+    category: "route",
+    implementationPath: "src/app/(auth)/select-university/page.tsx",
+    operation: "default",
+  },
+] as const;
+
 function isApprovedGlobalNonTenantContract(
   entry: TenantSurfaceRegistryEntry,
 ): boolean {
@@ -4306,6 +4345,33 @@ export function validateTenantSurfaceRegistry(
         if (!input.isolationProbeIds.has(probeId)) {
           errors.push(`missing isolation probe ${probeId} required by ${entry.id}`);
         }
+      }
+    }
+
+    const accountSelfContract = accountSelfDiscoveryContracts.find((contract) =>
+      contract.id === entry.id ||
+      (contract.implementationPath === entry.implementationPath && contract.operation === entry.operation),
+    );
+    if (accountSelfContract || entry.tenantScope === "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY") {
+      if (
+        entry.tenantScope !== "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY" ||
+        !accountSelfContract ||
+        entry.id !== accountSelfContract.id ||
+        entry.category !== accountSelfContract.category ||
+        entry.implementationPath !== accountSelfContract.implementationPath ||
+        entry.operation !== accountSelfContract.operation ||
+        entry.databaseObjectName !== undefined ||
+        entry.globalExemptionReason !== undefined ||
+        !isNonEmptyString(entry.isolationStrategy)
+      ) {
+        errors.push(`ACCOUNT_SELF_MEMBERSHIP_DISCOVERY entry does not match its reviewed contract: ${entry.id}`);
+      }
+      if (
+        entry.requiredNegativeTestIds.length !== 1 ||
+        entry.requiredNegativeTestIds[0] !== "auth.own-university-choices" ||
+        !input.isolationProbeIds.has("auth.own-university-choices")
+      ) {
+        errors.push(`ACCOUNT_SELF_MEMBERSHIP_DISCOVERY entry lacks exact negative-test obligation: ${entry.id}`);
       }
     }
 

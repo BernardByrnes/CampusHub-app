@@ -260,6 +260,46 @@ describe("Tenant isolation governance registry", () => {
     });
   }
 
+  it("governs only the reviewed account-self discovery reader and selector, not a broad auth exception", () => {
+    const ids = ["auth.own-university-choices", "auth.own-university-selector"];
+    const entries = currentRegistryBaseline.registry.filter(entry => ids.includes(entry.id));
+    expect(entries).toHaveLength(2);
+    for (const entry of entries) {
+      expect(entry.tenantScope).toBe("ACCOUNT_SELF_MEMBERSHIP_DISCOVERY");
+      expect(entry.requiredNegativeTestIds).toEqual(["auth.own-university-choices"]);
+      expect(entry.globalExemptionReason).toBeUndefined();
+    }
+    expect(discoverGovernedImplementationPathsFromRelativePaths([
+      "src/app/(auth)/select-university/page.tsx",
+      "src/app/(auth)/select-university/page.test.tsx",
+      "src/app/(auth)/other/page.tsx",
+    ])).toEqual(["src/app/(auth)/select-university/page.tsx"]);
+    const reader = entries.find(entry => entry.id === ids[0])!;
+    const badEntries: TenantSurfaceRegistryEntry[] = [
+      { ...reader, id: "auth.arbitrary-account-read" },
+      { ...reader, implementationPath: "src/server/auth/auth.ts" },
+      { ...reader, operation: "findOtherAccount" },
+      { ...reader, tenantScope: "TENANT_SCOPED" },
+      { ...reader, requiredNegativeTestIds: [] },
+      { ...reader, requiredNegativeTestIds: ["fixture.probe"] },
+      { ...reader, globalExemptionReason: "Not an allowed global operation." },
+      fixtureEntry({ id: "foreign.account-query", category: "application_service", tenantScope: "ACCOUNT_SELF_MEMBERSHIP_DISCOVERY", requiredNegativeTestIds: ["auth.own-university-choices"] }),
+    ];
+    for (const bad of badEntries) {
+      const errors = validateTenantSurfaceRegistry(fixtureInput({
+        registry: [bad],
+        discoveredTenantModels: [],
+        governedImplementationPaths: [],
+        isolationProbeIds: new Set(["auth.own-university-choices", "fixture.probe"]),
+      }));
+      expect(errors).toContainEqual(expect.stringContaining("ACCOUNT_SELF_MEMBERSHIP_DISCOVERY entry"));
+    }
+    const missingProbe = validateTenantSurfaceRegistry(fixtureInput({
+      registry: [reader], discoveredTenantModels: [], governedImplementationPaths: [], isolationProbeIds: new Set(),
+    }));
+    expect(missingProbe).toContainEqual(expect.stringContaining("lacks exact negative-test obligation"));
+  });
+
   it("discovers every governed source extension, including alternate server and API files", () => {
     const discovered = discoverGovernedImplementationPathsFromRelativePaths([
       "src/app/api/future/route.ts",
