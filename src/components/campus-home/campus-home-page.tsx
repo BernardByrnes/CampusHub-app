@@ -4,6 +4,7 @@ import { StudentUniversitySwitchLink } from "@/components/auth/student-universit
 import { signOutAction } from "@/server/auth/actions";
 
 import { campusHomeContent } from "./campus-home-content";
+import { CampusHomeJumpLink } from "./campus-home-jump-link";
 import { CampusHomeNavigation } from "./campus-home-navigation";
 import { CampusHomeHighlights, type CampusHomeHighlight } from "./campus-home-highlights";
 import { PublicationFeed } from "./publication-feed";
@@ -28,12 +29,12 @@ export function CampusHomePage({
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-3xl">
-        <a
+        <CampusHomeJumpLink
           className="sr-only rounded-sm bg-white px-5 py-3 text-sm font-semibold text-slate-950 underline underline-offset-4 focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:min-w-11 focus:items-center focus:justify-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
-          href="#campus-updates-heading"
+          target="campus-updates-heading"
         >
           {campusHomeContent.skipToCampusUpdates}
-        </a>
+        </CampusHomeJumpLink>
         <header className="mb-10 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
           <div className="min-w-0">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
@@ -72,9 +73,9 @@ export function CampusHomePage({
               : campusHomeContent.campus.olderUpdatesIntroduction}
           </p>
           {returnCursor === undefined && highlights.length > 0 ? (
-            <a className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950" href="#home-highlights-heading">
+            <CampusHomeJumpLink className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950" target="home-highlights-heading">
               {campusHomeContent.highlights.jump}
-            </a>
+            </CampusHomeJumpLink>
           ) : null}
         </div>
 
