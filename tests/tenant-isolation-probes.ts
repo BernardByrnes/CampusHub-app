@@ -92,7 +92,7 @@ import {
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { finalizeOwnQuiz, readOwnQuizResultProjection, startOrResumeOwnQuiz } from "@/server/repositories/quiz-repository";
 import { readOwnXpSummary } from "@/server/repositories/own-xp-summary-repository";
-import { createSponsor,changeSponsor,createSponsorPlacementDraft,changeSponsorPlacementDraft,type SyntheticSponsorshipPorts } from "@/server/repositories/sponsorship-draft-repository";
+import { createSponsor,changeSponsor,createSponsorPlacementDraft,changeSponsorPlacementDraft,approveSponsorPlacementDraft,suspendSponsorPlacement,type SyntheticSponsorshipPorts } from "@/server/repositories/sponsorship-draft-repository";
 import { lockTenantMembershipXpDayInTransaction } from "@/server/repositories/xp-ledger-repository";
 import { DrizzleFixtureRepository } from "@/server/repositories/fixture-repository";
 import { DrizzleResultRepository } from "@/server/repositories/result-repository";
@@ -2867,10 +2867,14 @@ async function sponsorshipRepositoryScopeProbe(): Promise<void> {
     ()=>changeSponsor(database,invalidScope,{sponsorId,expectedVersion:1,name:"Synthetic",category:"cinema"},ports),
     ()=>createSponsorPlacementDraft(database,invalidScope,{sponsorId,...draft},ports),
     ()=>changeSponsorPlacementDraft(database,invalidScope,{placementId:sponsorId,expectedVersion:1,...draft},ports),
+    ()=>approveSponsorPlacementDraft(database,invalidScope,{placementId:sponsorId,expectedVersion:1,affirmed:true,confirmedPolicyVersion:"synthetic"},{...ports,readApprovePolicy:vi.fn()}),
+    ()=>suspendSponsorPlacement(database,invalidScope,{placementId:sponsorId,expectedVersion:2},ports),
   ])expect(await invoke()).toEqual({kind:"DENIED"});
   await expect(createSponsor(database,context,{name:"Synthetic",category:"cinema",tenantId:tenantBId},ports)).resolves.toEqual({kind:"INVALID_INPUT"});
   await expect(createSponsorPlacementDraft(database,context,{sponsorId,...draft,tenantId:tenantBId},ports)).resolves.toEqual({kind:"INVALID_INPUT"});
   await expect(changeSponsorPlacementDraft(database,context,{placementId:sponsorId,expectedVersion:1,...draft,identitySubjectId:"forged"},ports)).resolves.toEqual({kind:"INVALID_INPUT"});
+  await expect(approveSponsorPlacementDraft(database,context,{placementId:sponsorId,expectedVersion:1,affirmed:true,confirmedPolicyVersion:"synthetic",tenantId:tenantBId},{...ports,readApprovePolicy:vi.fn()})).resolves.toEqual({kind:"INVALID_INPUT"});
+  await expect(suspendSponsorPlacement(database,context,{placementId:sponsorId,expectedVersion:2,identitySubjectId:"forged"},ports)).resolves.toEqual({kind:"INVALID_INPUT"});
   expect(transaction).not.toHaveBeenCalled();
   expect(ports.readAuthority).not.toHaveBeenCalled();expect(ports.readSavePolicy).not.toHaveBeenCalled();expect(ports.appendAudit).not.toHaveBeenCalled();
 }

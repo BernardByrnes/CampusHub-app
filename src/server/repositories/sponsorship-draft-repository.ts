@@ -5,7 +5,7 @@ import type {TrustedRequestContext} from "@/domain/authorization/trusted-request
 import {isUuid} from "@/domain/identifiers/uuid";
 import {parseAssuranceLevel} from "@/domain/authorization/assurance-level";
 import {
-  createSponsorshipDraft,editSponsorshipDraft,normalizeSponsorDestination,parseSponsorshipMaterial,
+  createSponsorshipDraft,editSponsorshipDraft,approveSponsorshipDraft,suspendSponsorshipPlacement,normalizeSponsorDestination,parseSponsorshipMaterial,
   type SponsorshipMaterial,type SponsorshipPlacement,
 } from "@/domain/sponsorship/sponsorship";
 import type {CampusHubDatabase} from "@/server/db/client";
@@ -18,20 +18,22 @@ type Database=Pick<CampusHubDatabase,"transaction">;
 type Transaction=Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
 type SponsorRow=typeof sponsors.$inferSelect;
 type PlacementRow=typeof sponsorPlacements.$inferSelect;
-type Operation="sponsor.create"|"sponsor.change"|"placement.create"|"placement.change";
-type ConceptualCapability="sponsor.manage"|"sponsor.placement_create";
+type Operation="sponsor.create"|"sponsor.change"|"placement.create"|"placement.change"|"placement.approve"|"placement.suspend";
+type ConceptualCapability="sponsor.manage"|"sponsor.placement_create"|"sponsor.placement_approve"|"sponsor.placement_suspend";
 type ResourceType="sponsor"|"placement";
 type Scope=Readonly<{tenantId:string;membershipId:string;identitySubjectId:string}>;
 export type SyntheticAuthorityRequest=Readonly<Scope & {
   operation:Operation;capability:ConceptualCapability;resourceType:ResourceType;resourceId:string;
-  phase:"initial"|"final";
+  phase:"initial"|"final";expectedVersion?:number;
 }>;
 export type SyntheticSaveAttempt=Readonly<{id:string;tenantId:string;placementId:string;version:number;material:SponsorshipMaterial;startedAt:string}>;
 type AuditFacts=Readonly<{action:"created"|"changed";version:number}>|
-  Readonly<{action:"draft_created"|"draft_changed";lifecycle:"draft";version:number}>;
+  Readonly<{action:"draft_created"|"draft_changed";lifecycle:"draft";version:number}>|
+  Readonly<{action:"approved";lifecycle:"approved";version:number;approvalDraftVersion:number;policyVersion:string;complianceAffirmed:true}>|
+  Readonly<{action:"suspended";lifecycle:"suspended";version:number;approvedVersion:number}>;
 export type SyntheticSponsorshipAudit=Readonly<{
   tenantId:string;actorMembershipId:string;resourceType:ResourceType;resourceId:string;resourceVersion:number;
-  eventType:"sponsor.created"|"sponsor.changed"|"placement.draft_created"|"placement.draft_changed";
+  eventType:"sponsor.created"|"sponsor.changed"|"placement.draft_created"|"placement.draft_changed"|"placement.approved"|"placement.suspended";
   occurredAt:string;eventFacts:AuditFacts;
 }>;
 /** Mandatory server-only ports. Synthetic test implementation only. The actual
@@ -44,6 +46,9 @@ export type SyntheticSponsorshipPorts=Readonly<{
   readSavePolicy:(transaction:Transaction,request:SyntheticSaveAttempt)=>Promise<unknown>;
   appendAudit:(transaction:Transaction,event:SyntheticSponsorshipAudit)=>Promise<unknown>;
 }>;
+type AuthorityAuditPorts=Pick<SyntheticSponsorshipPorts,"readAuthority"|"appendAudit">;
+export type SyntheticApprovalAttempt=Readonly<SyntheticSaveAttempt & {purpose:"approve"}>;
+export type SyntheticSponsorshipApprovalPorts=AuthorityAuditPorts&Readonly<{readApprovePolicy:(transaction:Transaction,request:SyntheticApprovalAttempt)=>Promise<unknown>}>;
 type Failure="INVALID_INPUT"|"DENIED"|"VERSION_CONFLICT"|"INVALID_STATE"|"POLICY_BLOCKED"|"UNAVAILABLE";
 export type SponsorshipDraftOutcome=
   | Readonly<{kind:Failure}>
@@ -82,6 +87,12 @@ function scopeOf(context:TrustedRequestContext):Scope|null{
     !parseAssuranceLevel(context.assuranceLevel))return null;
   return Object.freeze({tenantId:context.tenantId,membershipId:context.membershipId,identitySubjectId:context.identitySubjectId});
 }
+function basicPortsValid(ports:unknown):ports is AuthorityAuditPorts{
+  return record(ports)&&typeof ports.readAuthority==="function"&&typeof ports.appendAudit==="function";
+}
+function approvalPortsValid(ports:unknown):ports is SyntheticSponsorshipApprovalPorts{
+  return basicPortsValid(ports)&&typeof (ports as Record<string,unknown>).readApprovePolicy==="function";
+}
 function portsValid(ports:unknown):ports is SyntheticSponsorshipPorts{
   return record(ports)&&typeof ports.readAuthority==="function"&&typeof ports.readSavePolicy==="function"&&typeof ports.appendAudit==="function";
 }
@@ -98,52 +109,85 @@ async function dbClock(tx:Transaction):Promise<Date>{
   if(!at||!Number.isFinite(at.getTime()))throw Error("Unavailable authoritative clock");
   return at;
 }
-async function lockScope(tx:Transaction,s:Scope):Promise<boolean>{
+async function lockScope(tx:Transaction,s:Scope,operation?:Operation):Promise<{moduleEnabled:boolean}|null>{
   // Exclusive Tenant first, same serialization as existing A6 chain; module
   // and membership scope rechecked in this transaction, not context hints.
   const tenant=await tx.select({id:tenants.id,status:tenants.status}).from(tenants)
     .where(eq(tenants.id,s.tenantId)).for("update");
-  if(tenant.length!==1||tenant[0]?.id!==s.tenantId||tenant[0].status!=="active")return false;
+  if(tenant.length!==1||tenant[0]?.id!==s.tenantId||tenant[0].status!=="active")return null;
   const moduleRows=await tx.select({tenantId:tenantModuleStates.tenantId,module:tenantModuleStates.module,enabled:tenantModuleStates.enabled})
     .from(tenantModuleStates).where(and(eq(tenantModuleStates.tenantId,s.tenantId),eq(tenantModuleStates.module,"sponsorship"))).for("share");
-  if(moduleRows.length!==1||moduleRows[0]?.tenantId!==s.tenantId||moduleRows[0].module!=="sponsorship"||moduleRows[0].enabled!==true)return false;
+  if(moduleRows.length!==1||moduleRows[0]?.tenantId!==s.tenantId||moduleRows[0].module!=="sponsorship"||typeof moduleRows[0].enabled!=="boolean"||
+    (!moduleRows[0].enabled&&operation!=="placement.suspend"))return null;
   const member=await tx.select({id:memberships.id,tenantId:memberships.tenantId,identity:memberships.identitySubjectId,lifecycle:memberships.lifecycle})
     .from(memberships).where(and(eq(memberships.tenantId,s.tenantId),eq(memberships.id,s.membershipId),eq(memberships.identitySubjectId,s.identitySubjectId))).for("share");
   return member.length===1&&member[0]?.tenantId===s.tenantId&&member[0].id===s.membershipId&&
-    member[0].identity===s.identitySubjectId&&member[0].lifecycle==="verified";
+    member[0].identity===s.identitySubjectId&&member[0].lifecycle==="verified"?{moduleEnabled:moduleRows[0].enabled}:null;
 }
-function requestFor(s:Scope,operation:Operation,resourceId:string,phase:SyntheticAuthorityRequest["phase"]):SyntheticAuthorityRequest{
+function requestFor(s:Scope,operation:Operation,resourceId:string,phase:SyntheticAuthorityRequest["phase"],expectedVersion?:number):SyntheticAuthorityRequest{
   const isSponsor=operation==="sponsor.create"||operation==="sponsor.change";
-  return Object.freeze({...s,operation,capability:isSponsor?"sponsor.manage":"sponsor.placement_create",
-    resourceType:isSponsor?"sponsor":"placement",resourceId,phase});
+  const capability:ConceptualCapability=isSponsor?"sponsor.manage":operation==="placement.approve"?"sponsor.placement_approve":
+    operation==="placement.suspend"?"sponsor.placement_suspend":"sponsor.placement_create";
+  return Object.freeze({...s,operation,capability,resourceType:isSponsor?"sponsor":"placement",resourceId,phase,
+    ...(expectedVersion===undefined?{}:{expectedVersion})});
 }
+type Stepup=Readonly<{sessionId:string;verifiedAt:string;expiresAt:string}>;
+type CreateGrant=Readonly<{id:string;expiresAt:string}>;
 type CurrentAuthority=Readonly<{termId:string;grantId:string;sessionId:string;termStartsAt:string;termEndsAt:string;grantExpiresAt:string;
-  sessionCreatedAt:string;mfaVerifiedAt:string;sessionExpiresAt:string}>;
-function authorityAt(proof:CurrentAuthority,now:Date):boolean{
-  const at=now.getTime();
+  sessionCreatedAt:string;mfaVerifiedAt:string;sessionExpiresAt:string;stepup?:Stepup;createGrant?:CreateGrant}>;
+function authorityAt(proof:CurrentAuthority,now:Date,requiresCreate=false):boolean{
+  const at=now.getTime(),stepup=proof.stepup;
   return Date.parse(proof.termStartsAt)<=at&&at<Date.parse(proof.termEndsAt)&&at<Date.parse(proof.grantExpiresAt)&&
-    proof.mfaVerifiedAt===proof.sessionCreatedAt&&Date.parse(proof.mfaVerifiedAt)<=at&&at<Date.parse(proof.sessionExpiresAt);
+    proof.mfaVerifiedAt===proof.sessionCreatedAt&&Date.parse(proof.mfaVerifiedAt)<=at&&at<Date.parse(proof.sessionExpiresAt)&&
+    (!stepup||(stepup.sessionId===proof.sessionId&&Date.parse(stepup.verifiedAt)>=Date.parse(proof.sessionCreatedAt)&&
+      Date.parse(stepup.verifiedAt)<=at&&at<Date.parse(stepup.expiresAt)))&&
+    (!requiresCreate||(!!proof.createGrant&&at<Date.parse(proof.createGrant.expiresAt)));
 }
-async function authority(tx:Transaction,req:SyntheticAuthorityRequest,ports:SyntheticSponsorshipPorts):Promise<CurrentAuthority|null>{
-  const fact=await ports.readAuthority(tx,req);
-  if(!exact(fact,["tenantId","membershipId","identitySubjectId","operation","capability","resourceType","resourceId","phase","module","role",
-    "termId","termStatus","termStartsAt","termEndsAt","grantId","grantExpiresAt","grantRevokedAt","sessionId","sessionCreatedAt","mfaVerifiedAt","sessionExpiresAt","mfaCurrent"])||
+async function authority(tx:Transaction,req:SyntheticAuthorityRequest,ports:AuthorityAuditPorts):Promise<CurrentAuthority|null>{
+  const fact=await ports.readAuthority(tx,req),approval=req.operation==="placement.approve";
+  const keys=["tenantId","membershipId","identitySubjectId","operation","capability","resourceType","resourceId","phase","module","role",
+    "termId","termStatus","termStartsAt","termEndsAt","grantId","grantExpiresAt","grantRevokedAt","sessionId","sessionCreatedAt","mfaVerifiedAt","sessionExpiresAt","mfaCurrent"];
+  if(req.expectedVersion!==undefined)keys.push("expectedVersion");
+  if(approval)keys.push("stepup","createGrant");
+  if(!exact(fact,keys)||
     fact.tenantId!==req.tenantId||fact.membershipId!==req.membershipId||fact.identitySubjectId!==req.identitySubjectId||
     fact.operation!==req.operation||fact.capability!==req.capability||fact.resourceType!==req.resourceType||fact.resourceId!==req.resourceId||fact.phase!==req.phase||
+    fact.expectedVersion!==req.expectedVersion||
     fact.module!=="sponsorship"||fact.role!=="guild_administrator"||!isUuid(fact.termId)||fact.termStatus!=="active"||
     !instant(fact.termStartsAt)||!instant(fact.termEndsAt)||!isUuid(fact.grantId)||!instant(fact.grantExpiresAt)||fact.grantRevokedAt!==null||
     typeof fact.sessionId!=="string"||!fact.sessionId||!instant(fact.sessionCreatedAt)||!instant(fact.mfaVerifiedAt)||
     !instant(fact.sessionExpiresAt)||fact.mfaCurrent!==true)return null;
-  const proof={termId:fact.termId,grantId:fact.grantId,sessionId:fact.sessionId,termStartsAt:fact.termStartsAt,termEndsAt:fact.termEndsAt,
-    grantExpiresAt:fact.grantExpiresAt,sessionCreatedAt:fact.sessionCreatedAt,mfaVerifiedAt:fact.mfaVerifiedAt,sessionExpiresAt:fact.sessionExpiresAt};
+  let stepup:Stepup|undefined,createGrant:CreateGrant|undefined;
+  if(approval){
+    const p=fact.stepup;
+    if(!exact(p,["purpose","resourceId","version","sessionId","verifiedAt","expiresAt","current"])||p.purpose!=="placement.approve"||
+      p.resourceId!==req.resourceId||p.version!==req.expectedVersion||p.sessionId!==fact.sessionId||p.current!==true||
+      !instant(p.verifiedAt)||!instant(p.expiresAt))return null;
+    stepup={sessionId:fact.sessionId,verifiedAt:p.verifiedAt,expiresAt:p.expiresAt};
+    const g=fact.createGrant;
+    if(g!==null){
+      if(!exact(g,["capability","tenantId","membershipId","identitySubjectId","resourceId","version","termId","sessionId","id","expiresAt","revokedAt"])||
+        g.capability!=="sponsor.placement_create"||g.tenantId!==req.tenantId||g.membershipId!==req.membershipId||
+        g.identitySubjectId!==req.identitySubjectId||g.resourceId!==req.resourceId||g.version!==req.expectedVersion||
+        g.termId!==fact.termId||g.sessionId!==fact.sessionId||!isUuid(g.id)||g.id===fact.grantId||!instant(g.expiresAt)||
+        Date.parse(g.expiresAt)>Date.parse(fact.termEndsAt)||g.revokedAt!==null)return null;
+      createGrant={id:g.id,expiresAt:g.expiresAt};
+    }
+  }
+  const proof:CurrentAuthority={termId:fact.termId,grantId:fact.grantId,sessionId:fact.sessionId,termStartsAt:fact.termStartsAt,termEndsAt:fact.termEndsAt,
+    grantExpiresAt:fact.grantExpiresAt,sessionCreatedAt:fact.sessionCreatedAt,mfaVerifiedAt:fact.mfaVerifiedAt,sessionExpiresAt:fact.sessionExpiresAt,
+    ...(stepup?{stepup}:{}),...(createGrant?{createGrant}:{})};
   return authorityAt(proof,await dbClock(tx))?proof:null;
 }
-async function finalAuthority(tx:Transaction,req:SyntheticAuthorityRequest,initial:CurrentAuthority,ports:SyntheticSponsorshipPorts){
-  if(!await lockScope(tx,req))return null;
+async function finalAuthority(tx:Transaction,req:SyntheticAuthorityRequest,initial:CurrentAuthority,ports:AuthorityAuditPorts,requiresCreate=false){
+  const locked=await lockScope(tx,req,req.operation);if(!locked)return null;
   const final=await authority(tx,Object.freeze({...req,phase:"final"}),ports);
-  if(!final||final.termId!==initial.termId||final.grantId!==initial.grantId||final.sessionId!==initial.sessionId)return null;
+  if(!final||final.termId!==initial.termId||final.grantId!==initial.grantId||final.sessionId!==initial.sessionId||
+    final.sessionCreatedAt!==initial.sessionCreatedAt||final.mfaVerifiedAt!==initial.mfaVerifiedAt||
+    (initial.stepup&&(final.stepup?.verifiedAt!==initial.stepup.verifiedAt||final.stepup?.expiresAt!==initial.stepup.expiresAt))||
+    (requiresCreate&&(!initial.createGrant||final.createGrant?.id!==initial.createGrant.id)))return null;
   const now=await dbClock(tx);
-  return authorityAt(final,now)?{proof:final,now}:null;
+  return authorityAt(final,now,requiresCreate)?{proof:final,now,moduleEnabled:locked.moduleEnabled}:null;
 }
 function auditFor(req:SyntheticAuthorityRequest,v:number,at:Date,created:boolean):SyntheticSponsorshipAudit{
   const eventType=req.resourceType==="sponsor"?(created?"sponsor.created":"sponsor.changed"):
@@ -153,7 +197,7 @@ function auditFor(req:SyntheticAuthorityRequest,v:number,at:Date,created:boolean
   return Object.freeze({tenantId:req.tenantId,actorMembershipId:req.membershipId,resourceType:req.resourceType,
     resourceId:req.resourceId,resourceVersion:v,eventType,occurredAt:at.toISOString(),eventFacts});
 }
-async function audit(tx:Transaction,ports:SyntheticSponsorshipPorts,event:SyntheticSponsorshipAudit,proof:CurrentAuthority,policyExpiresAt?:string){
+async function audit(tx:Transaction,ports:AuthorityAuditPorts,event:SyntheticSponsorshipAudit,proof:CurrentAuthority,policyExpiresAt?:string,requiresCreate=false){
   const receipt=await ports.appendAudit(tx,event);
   if(!exact(receipt,Object.keys(event))||receipt.tenantId!==event.tenantId||receipt.actorMembershipId!==event.actorMembershipId||
     receipt.resourceType!==event.resourceType||receipt.resourceId!==event.resourceId||receipt.resourceVersion!==event.resourceVersion||
@@ -163,7 +207,7 @@ async function audit(tx:Transaction,ports:SyntheticSponsorshipPorts,event:Synthe
   // Ports must keep exact authority rows locked and append locally in tx. Even
   // a late expiry while an audit insert waits aborts both business and marker.
   const at=await dbClock(tx);
-  if(!authorityAt(proof,at)||(policyExpiresAt!==undefined&&Date.parse(policyExpiresAt)<=at.getTime()))
+  if(!authorityAt(proof,at,requiresCreate)||(policyExpiresAt!==undefined&&Date.parse(policyExpiresAt)<=at.getTime()))
     throw Error("Synthetic evidence expired before transaction completion");
 }
 async function lockedSponsor(tx:Transaction,s:Scope,id:string,write=false):Promise<SponsorRow|null>{
@@ -323,6 +367,160 @@ export async function changeSponsorPlacementDraft(db:Database,context:TrustedReq
         eq(sponsorPlacements.lifecycle,"draft"),eq(sponsorPlacements.version,old.version))).returning();
     verifyPlacement(rows,next,final.now,old.createdAt);
     await audit(tx,ports,auditFor(req,next.version,final.now,false),final.proof,e.expiresAt);
+    return result("CHANGED","placement",id,next.version);
+  });
+}
+
+function canonicalRowMaterial(row:PlacementRow):SponsorshipMaterial|null{
+  const parsed=rowMaterial(row);if(!parsed)return null;
+  const canonical=persistedMaterial(parsed);
+  // No canonicalisation of already-persisted material at approval/suspension.
+  // The exact revision the actor affirmed is what may be frozen.
+  for(const key of Object.keys(canonical) as (keyof typeof canonical)[]){
+    const value=canonical[key],raw=row[key];
+    if(value instanceof Date?!(raw instanceof Date&&sameTime(raw,value)):raw!==value)return null;
+  }
+  return parsed;
+}
+async function exactFlightPrecision(tx:Transaction,s:Scope,id:string):Promise<boolean>{
+  // JS Date alone would silently truncate PostgreSQL sub-millisecond precision.
+  // This check is against the already locked exact row.
+  const rows=(await tx.execute(sql`select starts_at=date_trunc('milliseconds',starts_at) and
+    ends_at=date_trunc('milliseconds',ends_at) as exact from sponsor_placements
+    where tenant_id=${s.tenantId} and id=${id}`)).rows;
+  return rows.length===1&&rows[0]?.exact===true;
+}
+function lockedState(row:PlacementRow,material:SponsorshipMaterial):SponsorshipPlacement|null{
+  if(row.lifecycle==="draft"&&row.approvedByMembershipId===null&&row.approvalDraftVersion===null&&row.approvedVersion===null&&
+    row.approvalPolicyVersion===null&&row.approvalPolicyCheckedAt===null&&row.approvalPolicyExpiresAt===null&&row.approvedAt===null&&
+    !row.complianceAffirmed&&row.suspendedByMembershipId===null&&row.suspendedAt===null)
+    return {version:row.version,creatorId:row.creatorMembershipId,lifecycle:"draft",material,approval:null};
+  if(row.lifecycle==="approved"&&isUuid(row.approvedByMembershipId)&&version(row.approvalDraftVersion)&&version(row.approvedVersion)&&
+    typeof row.approvalPolicyVersion==="string"&&row.approvalPolicyCheckedAt instanceof Date&&row.approvalPolicyExpiresAt instanceof Date&&
+    row.approvedAt instanceof Date&&row.complianceAffirmed===true&&row.suspendedByMembershipId===null&&row.suspendedAt===null)
+    return {version:row.version,creatorId:row.creatorMembershipId,lifecycle:"approved",material,approval:{actorId:row.approvedByMembershipId,
+      draftVersion:row.approvalDraftVersion,approvedVersion:row.approvedVersion,policyVersion:row.approvalPolicyVersion,
+      approvedAt:row.approvedAt.toISOString(),policyCheckedAt:row.approvalPolicyCheckedAt.toISOString(),
+      policyExpiresAt:row.approvalPolicyExpiresAt.toISOString(),material}};
+  return null;
+}
+async function lockedPlacement(tx:Transaction,s:Scope,id:string):Promise<PlacementRow|null>{
+  const rows=await tx.select().from(sponsorPlacements).where(and(eq(sponsorPlacements.tenantId,s.tenantId),eq(sponsorPlacements.id,id))).for("update");
+  return rows.length===1&&rows[0]?.tenantId===s.tenantId&&rows[0].id===id?rows[0]:null;
+}
+function lifecycleAudit(req:SyntheticAuthorityRequest,v:number,at:Date,eventFacts:AuditFacts,eventType:"placement.approved"|"placement.suspended"):SyntheticSponsorshipAudit{
+  return Object.freeze({tenantId:req.tenantId,actorMembershipId:req.membershipId,resourceType:"placement",
+    resourceId:req.resourceId,resourceVersion:v,eventType,occurredAt:at.toISOString(),eventFacts:Object.freeze(eventFacts)});
+}
+function verifyLifecycleWrite(rows:PlacementRow[],old:PlacementRow,state:SponsorshipPlacement,at:Date,actorId:string){
+  const row=rows[0],approval=state.approval;
+  if(rows.length!==1||!row||!approval||row.tenantId!==old.tenantId||row.id!==old.id||row.lifecycle!==state.lifecycle||
+    row.version!==state.version||row.creatorMembershipId!==old.creatorMembershipId||!sameTime(row.createdAt,old.createdAt)||
+    !sameTime(row.updatedAt,at)||JSON.stringify(canonicalRowMaterial(row))!==JSON.stringify(state.material)||
+    row.approvedByMembershipId!==approval.actorId||row.approvalDraftVersion!==approval.draftVersion||row.approvedVersion!==approval.approvedVersion||
+    row.approvalPolicyVersion!==approval.policyVersion||row.approvalPolicyCheckedAt?.toISOString()!==approval.policyCheckedAt||
+    row.approvalPolicyExpiresAt?.toISOString()!==approval.policyExpiresAt||row.approvedAt?.toISOString()!==approval.approvedAt||
+    row.complianceAffirmed!==true||
+    (state.lifecycle==="approved"?(row.suspendedByMembershipId!==null||row.suspendedAt!==null||row.approvedAt?.toISOString()!==at.toISOString()):
+      (row.suspendedByMembershipId!==actorId||row.suspendedAt?.toISOString()!==at.toISOString())))
+    throw Error("Unexpected Placement lifecycle result");
+}
+async function approvalEvidence(tx:Transaction,ports:SyntheticSponsorshipApprovalPorts,material:SponsorshipMaterial,v:number,updatedAt:Date){
+  const attempt:SyntheticApprovalAttempt=Object.freeze({id:randomUUID(),tenantId:material.tenantId,placementId:material.placementId,
+    version:v,purpose:"approve",material,startedAt:(await dbClock(tx)).toISOString()});
+  const e=await ports.readApprovePolicy(tx,attempt);
+  if(!exact(e,["attemptId","currentPolicyVersion","policy","audienceEligibility"])||e.attemptId!==attempt.id||!record(e.policy)||
+    !instant(e.policy.checkedAt)||!instant(e.policy.expiresAt)||Date.parse(e.policy.checkedAt)<Math.max(Date.parse(attempt.startedAt),updatedAt.getTime()))return null;
+  return {currentPolicyVersion:e.currentPolicyVersion,policy:structuredClone(e.policy),audienceEligibility:structuredClone(e.audienceEligibility),expiresAt:e.policy.expiresAt};
+}
+function lifecycleActor(s:Scope,id:string,v:number,moduleEnabled:boolean,action:"approve"|"suspend",sameCreator=false){
+  return {tenantId:s.tenantId,placementId:id,version:v,actorId:s.membershipId,tenantActive:true,moduleEnabled,currentGuildAdmin:true,
+    currentTerm:true,mfaCurrent:true,sensitiveReauthCurrent:action==="approve",currentCapabilities:
+      action==="suspend"?["sponsor.placement_suspend"]:sameCreator?["sponsor.placement_approve","sponsor.placement_create"]:["sponsor.placement_approve"]};
+}
+/** Unexposed candidate only. No current real sponsorship authority or A6 event. */
+export async function approveSponsorPlacementDraft(db:Database,context:TrustedRequestContext,input:unknown,ports:SyntheticSponsorshipApprovalPorts):Promise<SponsorshipDraftOutcome>{
+  if(!exact(input,["placementId","expectedVersion","affirmed","confirmedPolicyVersion"])||!isUuid(input.placementId)||
+    !version(input.expectedVersion)||input.affirmed!==true||typeof input.confirmedPolicyVersion!=="string"||
+    !/^[A-Za-z0-9._-]{1,128}$/.test(input.confirmedPolicyVersion))return failure("INVALID_INPUT");
+  const scope=scopeOf(context);if(!scope||!approvalPortsValid(ports))return failure("DENIED");
+  const id=input.placementId,v=input.expectedVersion,confirmedPolicyVersion=input.confirmedPolicyVersion;
+  const req=requestFor(scope,"placement.approve",id,"initial",v);
+  return transact(db,async tx=>{
+    if(!await lockScope(tx,scope,req.operation))return failure("DENIED");
+    // Both conceptual grants (if present) and the session-bound sensitive
+    // reauth proof are acquired by the authority port before resource locks.
+    const initial=await authority(tx,req,ports);if(!initial)return failure("DENIED");
+    const references=await tx.select({sponsorId:sponsorPlacements.sponsorId,creatorId:sponsorPlacements.creatorMembershipId,
+      audience:sponsorPlacements.audience,campusId:sponsorPlacements.campusId}).from(sponsorPlacements)
+      .where(and(eq(sponsorPlacements.tenantId,scope.tenantId),eq(sponsorPlacements.id,id)));
+    const reference=references[0];
+    if(references.length!==1||!reference||!isUuid(reference.sponsorId)||!isUuid(reference.creatorId))return failure("DENIED");
+    const sameCreator=reference.creatorId===scope.membershipId;
+    if(!authorityAt(initial,await dbClock(tx),sameCreator))return failure("DENIED");
+    const audience=reference.audience==="university"&&reference.campusId===null?{kind:"university"} as const:
+      reference.audience==="campus"&&isUuid(reference.campusId)?{kind:"campus",campusId:reference.campusId} as const:null;
+    if(!audience)return failure("DENIED");
+    const sponsor=await lockedSponsor(tx,scope,reference.sponsorId);if(!sponsor)return failure("DENIED");
+    const campus=await targetCampus(tx,scope,audience);if(audience.kind==="campus"&&!campus)return failure("DENIED");
+    const old=await lockedPlacement(tx,scope,id);
+    if(!old||old.sponsorId!==reference.sponsorId||old.creatorMembershipId!==reference.creatorId||
+      old.audience!==reference.audience||old.campusId!==reference.campusId)return failure("DENIED");
+    const material=canonicalRowMaterial(old);
+    if(old.version!==v||old.lifecycle!=="draft"||old.version>=maxVersion-1||!material||!await exactFlightPrecision(tx,scope,id)){
+      if(!await finalAuthority(tx,req,initial,ports,sameCreator))return failure("DENIED");
+      return failure(old.version!==v?"VERSION_CONFLICT":old.lifecycle!=="draft"||old.version>=maxVersion-1?"INVALID_STATE":"INVALID_INPUT");
+    }
+    const state=lockedState(old,material);
+    if(!state||sponsor.version!==material.sponsorVersion||sponsor.name!==material.sponsorName||sponsor.category!==material.category)return failure("DENIED");
+    const e=await approvalEvidence(tx,ports,material,v,old.updatedAt);
+    const final=await finalAuthority(tx,req,initial,ports,sameCreator);if(!final)return failure("DENIED");
+    if(!e)return failure("POLICY_BLOCKED");
+    const proposal=approveSponsorshipDraft(state,v,{tenantId:scope.tenantId,placementId:id,actorId:scope.membershipId,
+      draftVersion:v,material,policyVersion:confirmedPolicyVersion,affirmed:true},
+      lifecycleActor(scope,id,v,final.moduleEnabled,"approve",sameCreator),{currentPolicyVersion:e.currentPolicyVersion,policy:e.policy,
+      audienceEligibility:e.audienceEligibility,sponsorRecord:{tenantId:sponsor.tenantId,sponsorId:sponsor.id,sponsorVersion:sponsor.version,
+        sponsorName:sponsor.name,category:sponsor.category},targetCampus:campus},final.now);
+    if(proposal.status!=="OK")return failure(proposal.status);
+    const next=proposal.placement,a=next.approval;if(!a)throw Error("Missing approval");
+    const rows=await tx.update(sponsorPlacements).set({lifecycle:"approved",version:next.version,
+      approvedByMembershipId:a.actorId,approvalDraftVersion:a.draftVersion,approvedVersion:a.approvedVersion,approvalPolicyVersion:a.policyVersion,
+      approvalPolicyCheckedAt:new Date(a.policyCheckedAt),approvalPolicyExpiresAt:new Date(a.policyExpiresAt),
+      approvedAt:final.now,complianceAffirmed:true,updatedAt:final.now})
+      .where(and(eq(sponsorPlacements.tenantId,scope.tenantId),eq(sponsorPlacements.id,id),eq(sponsorPlacements.sponsorId,sponsor.id),
+        eq(sponsorPlacements.lifecycle,"draft"),eq(sponsorPlacements.version,v))).returning();
+    verifyLifecycleWrite(rows,old,next,final.now,scope.membershipId);
+    await audit(tx,ports,lifecycleAudit(req,next.version,final.now,{action:"approved",lifecycle:"approved",version:next.version,
+      approvalDraftVersion:v,policyVersion:a.policyVersion,complianceAffirmed:true},"placement.approved"),final.proof,e.expiresAt,sameCreator);
+    return result("CHANGED","placement",id,next.version);
+  });
+}
+export async function suspendSponsorPlacement(db:Database,context:TrustedRequestContext,input:unknown,ports:AuthorityAuditPorts):Promise<SponsorshipDraftOutcome>{
+  if(!exact(input,["placementId","expectedVersion"])||!isUuid(input.placementId)||!version(input.expectedVersion))return failure("INVALID_INPUT");
+  const scope=scopeOf(context);if(!scope||!basicPortsValid(ports))return failure("DENIED");
+  const id=input.placementId,v=input.expectedVersion,req=requestFor(scope,"placement.suspend",id,"initial",v);
+  return transact(db,async tx=>{
+    if(!await lockScope(tx,scope,req.operation))return failure("DENIED");
+    const initial=await authority(tx,req,ports);if(!initial)return failure("DENIED");
+    // A current safety suspension must not require a now-stale Sponsor/Campus,
+    // an enabled delivery module, policy clearance or approval reauthentication.
+    const old=await lockedPlacement(tx,scope,id);if(!old)return failure("DENIED");
+    const material=canonicalRowMaterial(old),precise=!!material&&await exactFlightPrecision(tx,scope,id);
+    const final=await finalAuthority(tx,req,initial,ports);if(!final)return failure("DENIED");
+    if(old.version!==v)return failure("VERSION_CONFLICT");
+    if(old.lifecycle!=="approved")return failure("INVALID_STATE");
+    if(!material||!precise)return failure("INVALID_INPUT");
+    const state=lockedState(old,material);if(!state)return failure("INVALID_STATE");
+    const proposal=suspendSponsorshipPlacement(state,v,lifecycleActor(scope,id,v,final.moduleEnabled,"suspend"),final.now);
+    if(proposal.status!=="OK")return failure(proposal.status);
+    const next=proposal.placement,a=next.approval;if(!a)throw Error("Missing prior approval");
+    const rows=await tx.update(sponsorPlacements).set({lifecycle:"suspended",version:next.version,
+      suspendedByMembershipId:scope.membershipId,suspendedAt:final.now,updatedAt:final.now})
+      .where(and(eq(sponsorPlacements.tenantId,scope.tenantId),eq(sponsorPlacements.id,id),
+        eq(sponsorPlacements.lifecycle,"approved"),eq(sponsorPlacements.version,v))).returning();
+    verifyLifecycleWrite(rows,old,next,final.now,scope.membershipId);
+    await audit(tx,ports,lifecycleAudit(req,next.version,final.now,{action:"suspended",lifecycle:"suspended",version:next.version,
+      approvedVersion:a.approvedVersion},"placement.suspended"),final.proof);
     return result("CHANGED","placement",id,next.version);
   });
 }
