@@ -25,7 +25,7 @@ const focusState = vi.hoisted(() => ({
   effect: undefined as (() => void) | undefined,
 }));
 const universitySelectionInstruction =
-  "Enter the university slug provided for your account.";
+  "Enter the university code provided for your existing CampusHub account.";
 const universitySlugFormatInstruction =
   "Use up to 80 characters. Use lowercase letters and digits, with single hyphens between groups.";
 const universitySlugPattern = String.raw`\s*(?=[^\s]{1,80}\s*$)[a-z0-9]+(?:-[a-z0-9]+)*\s*`;
@@ -292,7 +292,7 @@ describe("SelectUniversityPage English copy", () => {
       return submitter;
     };
     const selectionError =
-      "We couldn’t verify that university. Check the slug and try again.";
+      "We couldn’t verify that university. Check the code and try again.";
     const captureSubmitter = (submitter: HTMLElement) => {
       const page = pageElement(null, false);
       expectSignOutForm(page);
@@ -375,8 +375,8 @@ describe("SelectUniversityPage English copy", () => {
     expectSlugDescription(html, "university-selection-instruction");
     const slugInputHtml = renderedSlugInput(html);
     expect(html).toContain("Select your university");
-    expect(html).toContain("Enter the university slug provided for your account.");
-    expect(html).toContain("University slug");
+    expect(html).toContain("Enter the university code provided for your existing CampusHub account.");
+    expect(html).toContain("University code");
     expect(html).toContain('name="tenantSlug"');
     expect(html).toContain('type="text"');
     expect(html).toContain('value=""');
@@ -437,7 +437,7 @@ describe("SelectUniversityPage English copy", () => {
     const typedSlug = "nairobi-univeristy";
     const correctedSlug = "nairobi-university";
     const selectionError =
-      "We couldn’t verify that university. Check the slug and try again.";
+      "We couldn’t verify that university. Check the code and try again.";
 
     const initialHtml = renderPage(null, false);
     const initialSlugInputHtml = renderedSlugInput(initialHtml);
@@ -551,7 +551,7 @@ describe("SelectUniversityPage English copy", () => {
     expect(pendingHtml).not.toContain('id="university-selection-error"');
 
     const errorHtml = renderPage(
-      "We couldn’t verify that university. Check the slug and try again.",
+      "We couldn’t verify that university. Check the code and try again.",
       false,
     );
     expect(statusTexts(errorHtml)).toEqual(["", ""]);
@@ -563,7 +563,7 @@ describe("SelectUniversityPage English copy", () => {
       /<p\b[^>]*id="university-selection-error"[^>]*role="alert"/,
     );
     expect(errorHtml).toContain(
-      "We couldn’t verify that university. Check the slug and try again.",
+      "We couldn’t verify that university. Check the code and try again.",
     );
   });
 
@@ -574,7 +574,7 @@ describe("SelectUniversityPage English copy", () => {
     expect(html).not.toContain('id="university-selection-error"');
 
     const errorHtml = renderPage(
-      "We couldn’t verify that university. Check the slug and try again.",
+      "We couldn’t verify that university. Check the code and try again.",
       false,
     );
     expectSlugDescription(

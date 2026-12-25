@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import type { CampusHomePublicationDetail } from "@/application/content/campus-home";
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
+import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
 import { signOutAction } from "@/server/auth/actions";
 
 import {
@@ -40,6 +41,7 @@ export function PublicationDetail({
           >
             {campusHomeContent.publicationDetail.backToCampusHome}
           </Link>
+          <StudentUniversitySwitchLink />
           <form action={signOutAction}>
             <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />
           </form>

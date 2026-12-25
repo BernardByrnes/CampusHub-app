@@ -1496,6 +1496,7 @@ describe("Student Event presentation", () => {
       `<p class="mt-2 text-sm text-slate-600 wrap-anywhere">${universityName}</p>`,
     );
     expect(campusHomeLink).toContain('href="/?tenant=campus-a"');
+    expect(listHeader?.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
 
     const detailHtml = renderToStaticMarkup(
       createElement(EventDetailPage, {
@@ -1514,6 +1515,7 @@ describe("Student Event presentation", () => {
       `<p class="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600 wrap-anywhere">${universityName}</p>`,
     );
     expect(backToEventsLink).toContain('href="/events?tenant=campus-a"');
+    expect(detailHeader?.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
     expect(detailHtml).toContain("Welcome gathering");
   });
 

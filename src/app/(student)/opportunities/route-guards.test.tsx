@@ -31,6 +31,7 @@ describe("student Opportunity routes", () => {
     read.mockResolvedValue({ status: "COLLECTION", ...campus, opportunities: [item], complete: false });
     const html = renderToStaticMarkup(await ListRoute({ searchParams: Promise.resolve({ tenant: "campus-a" }) }));
     expect(html).toContain("Engineering placement");
+    expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
     expect(html).toContain("/opportunities/" + id + "?tenant=campus-a");
     expect(html).toContain("This list may be incomplete");
     expect(html).not.toContain("example.org");
@@ -40,6 +41,7 @@ describe("student Opportunity routes", () => {
     const html = renderToStaticMarkup(await DetailRoute({ params, searchParams: Promise.resolve({ tenant: "campus-a" }) }));
     expect(read).toHaveBeenCalledWith({ opportunityId: id, expectedTenantSlug: "campus-a" });
     expect(html).toContain("You will leave CampusHub");
+    expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
     expect(html).toContain('href="https://example.org/apply"');
   });
   it("renders expired detail without the application link", async () => {

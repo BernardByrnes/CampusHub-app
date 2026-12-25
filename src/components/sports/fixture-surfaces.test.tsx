@@ -222,6 +222,7 @@ describe("Student Fixture surface", () => {
     expect(html).toContain("University: Campus A");
     expect(html).toContain("Times shown in Africa/Nairobi");
     expect(html).toContain("Student sports navigation");
+    expect(html.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
     expect(html).toContain(
       "Browse upcoming and recent fixtures for your campus. Follow and reminder notifications are not part of this release.",
     );

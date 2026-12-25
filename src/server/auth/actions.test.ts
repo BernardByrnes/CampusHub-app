@@ -130,10 +130,10 @@ describe("AUTH-01 server actions", () => {
     malformed.set("tenantSlug", "Campus A");
 
     await expect(selectUniversityAction(null, missing)).resolves.toBe(
-      "We couldn’t verify that university. Check the slug and try again.",
+      "We couldn’t verify that university. Check the code and try again.",
     );
     await expect(selectUniversityAction(null, malformed)).resolves.toBe(
-      "We couldn’t verify that university. Check the slug and try again.",
+      "We couldn’t verify that university. Check the code and try again.",
     );
     expect(state.events).toEqual([]);
   });
@@ -155,7 +155,7 @@ describe("AUTH-01 server actions", () => {
     state.selectionResult = { status: "DENIED" };
 
     await expect(selectUniversityAction(null, denied)).resolves.toBe(
-      "We couldn’t verify that university. Check the slug and try again.",
+      "We couldn’t verify that university. Check the code and try again.",
     );
     expect(state.events).toEqual([]);
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
+import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
 
 import { campusHomeContent } from "./campus-home-content";
 import { CampusHomeNavigation } from "./campus-home-navigation";
@@ -123,6 +124,7 @@ export function CampusHomeErrorState({
             tenantSlug={feedFailureTenantSlug}
             omitCampusHomeLink
           />
+          <StudentUniversitySwitchLink />
           {feedFailureSignOutAction ? (
             <form action={feedFailureSignOutAction}>
               <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />

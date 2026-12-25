@@ -887,6 +887,28 @@ describe("Campus Home presentation", () => {
     }
   });
 
+  it("offers a fixed accessible university switch on Campus Home and publication detail without a tenant override", () => {
+    const shared = {
+      tenantSlug: "tenant-a",
+      tenantDisplayName: "Campus A",
+      tenantTimezone: "Africa/Nairobi",
+    };
+    const surfaces = [
+      createElement(CampusHomePage, { ...shared, items: [], nextCursor: null }),
+      createElement(PublicationDetail, { ...shared, publication: { ...publication, body: "Full notice body." } }),
+      createElement(CampusHomeErrorState, { feedFailureTenantSlug: "tenant-a" }),
+    ];
+    for (const surface of surfaces) {
+      const html = renderToStaticMarkup(surface);
+      const links = html.match(/<a\b[^>]*>Switch university<\/a>/g) ?? [];
+      expect(links).toHaveLength(1);
+      expect(links[0]).toContain('href="/select-university"');
+      expect(links[0]).toContain("min-h-11");
+      expect(links[0]).toContain("min-w-11");
+      expect(links[0]).toContain("focus-visible:outline-2");
+    }
+  });
+
   it("renders module recovery links with keyboard focus and 44-pixel targets after feed failure", () => {
     const html = renderToStaticMarkup(
       createElement(CampusHomeErrorState, {

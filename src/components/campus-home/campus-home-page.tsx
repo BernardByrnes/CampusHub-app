@@ -1,5 +1,6 @@
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
+import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
 import { signOutAction } from "@/server/auth/actions";
 
 import { campusHomeContent } from "./campus-home-content";
@@ -39,10 +40,11 @@ export function CampusHomePage({
               {tenantDisplayName}
             </p>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <p className="text-sm font-medium text-slate-600">
               {campusHomeContent.studentHome}
             </p>
+            <StudentUniversitySwitchLink />
             <form action={signOutAction}>
               <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />
             </form>

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
 
 import type { EventReadProjection } from "@/application/events/read-events";
 
@@ -102,7 +103,10 @@ export function EventsPage({
             </p>
             <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{tenantDisplayName}</p>
           </div>
-          <TenantHomeLink tenantSlug={tenantSlug} />
+          <div className="flex flex-wrap items-center gap-4">
+            <TenantHomeLink tenantSlug={tenantSlug} />
+            <StudentUniversitySwitchLink />
+          </div>
         </header>
 
         <h1 className="text-4xl font-semibold tracking-tight">{studentEventsContent.list.heading}</h1>
@@ -233,6 +237,7 @@ export function EventDetailPage({
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600 wrap-anywhere">
             {tenantDisplayName}
           </p>
+          <StudentUniversitySwitchLink />
           <p className="mt-3 text-sm font-semibold text-slate-700">
             {eventStatus(event, now)}
           </p>

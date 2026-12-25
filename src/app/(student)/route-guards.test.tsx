@@ -621,7 +621,8 @@ describe("Student Campus Home route cursor guards", () => {
       ["Opportunities", "/opportunities?tenant=trusted-campus"],
     ]);
     expect(moduleLinks).toHaveLength(4);
-    expect(anchors).toHaveLength(5);
+    expect(anchors).toHaveLength(6);
+    expect(anchors.find(([, , label]) => label === "Switch university")?.[1]).toBe("/select-university");
     for (const [, href] of moduleLinks) {
       expect(href).not.toMatch(/cursor=|error=|PRIVATE_FEED_FAILURE_CANARY/);
     }

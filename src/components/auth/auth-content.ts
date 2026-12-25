@@ -1,5 +1,6 @@
 export type AuthContent = Readonly<{
   signOutPendingLabel: string;
+  switchUniversityLabel: string;
   signIn: Readonly<{
     heading: string;
     instruction: string;
@@ -37,6 +38,7 @@ export type AuthContent = Readonly<{
 /** Fixed English copy for the current Auth entry flow. */
 export const authContent = {
   signOutPendingLabel: "Signing out…",
+  switchUniversityLabel: "Switch university",
   signIn: {
     heading: "Sign in",
     instruction: "Use the account provided for this CampusHub environment.",
@@ -61,14 +63,14 @@ export const authContent = {
   },
   universitySelection: {
     heading: "Select your university",
-    instruction: "Enter the university slug provided for your account.",
+    instruction: "Enter the university code provided for your existing CampusHub account.",
     slugFormatInstruction:
       "Use up to 80 characters. Use lowercase letters and digits, with single hyphens between groups.",
-    universitySlugLabel: "University slug",
+    universitySlugLabel: "University code",
     submitLabel: "Continue",
     pendingLabel: "Checking access…",
     signOutLabel: "Sign out",
-    errorMessage: "We couldn’t verify that university. Check the slug and try again.",
+    errorMessage: "We couldn’t verify that university. Check the code and try again.",
     retryMessage: "University selection is temporarily unavailable. Please try again in a moment.",
     retryLabel: "Try again",
   },
