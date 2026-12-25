@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 import { isUuid } from "@/domain/identifiers/uuid";
 import { isValidIanaTimezone } from "@/domain/tenancy/tenant";
@@ -168,13 +168,26 @@ export function isQuizSnapshotForEdition(value: unknown, edition: unknown): valu
 }
 /** Immutable content fingerprint for the private attempt lineage. Not a DTO,
  * hash of raw answer submissions, or proof of an actual approved source. */
-export function quizSnapshotDigest(edition:unknown,snapshot:unknown):string|null{
-  if(!isQuizSnapshotForEdition(snapshot,edition))return null;
+export type QuizFingerprintKey = Readonly<{id:string; material:Uint8Array}>;
+/** Explicit server-private key evidence. This pure code neither generates nor
+ * provisions production keys; their lifecycle/retention remains gated. */
+export function isQuizFingerprintKey(value:unknown):value is QuizFingerprintKey{
+  return record(value)&&isUuid(value.id)&&value.material instanceof Uint8Array&&
+    value.material.byteLength===32&&value.material.some(byte=>byte!==0);
+}
+/** Keyed, separate purposes prevent offline guesses of the five low-entropy
+ * answer choices or correct-key vector from a leaked fingerprint alone. */
+export function privateQuizFingerprint(key:QuizFingerprintKey,purpose:"snapshot"|"intent",canonical:unknown):string{
+  return createHmac("sha256",key.material).update("campushub:quiz:"+purpose+":v1\0").update(key.id).update("\0")
+    .update(JSON.stringify(canonical)).digest("hex");
+}
+export function quizSnapshotDigest(edition:unknown,snapshot:unknown,key:unknown):string|null{
+  if(!isQuizFingerprintKey(key)||!isQuizSnapshotForEdition(snapshot,edition)||!isQuizEdition(edition))return null;
   const canonical=snapshot.questions.map(q=>({
     tenantId:q.tenantId,sourceQuestionId:q.sourceQuestionId,sourceVersion:q.sourceVersion,id:q.id,text:q.text,
     options:q.options.map(({id,text})=>({id,text})),correctOptionId:q.correctOptionId,
   }));
-  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+  return privateQuizFingerprint(key,"snapshot",{tenantId:edition.tenantId,editionId:edition.id,editionDay:edition.day,snapshotId:snapshot.id,revision:snapshot.revision,questions:canonical});
 }
 /** Only the question DTO, never keys, approval/source IDs or explanation. The
  * caller must first authorize the exact owned open attempt. */

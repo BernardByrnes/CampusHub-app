@@ -7,6 +7,7 @@ import {
   QUIZ_COMPLETION_XP, QUIZ_MAX_XP, QUIZ_QUESTION_COUNT,
   canStartQuiz, isQuizDate, isQuizDay, isQuizEdition, isQuizSnapshotForEdition, isQuizVersion,
   normalizeQuizAnswers, projectQuizQuestions, quizLocalDay, quizSnapshotDigest, quizSubmissionWindow, scoreQuizSnapshot,
+  isQuizFingerprintKey, privateQuizFingerprint, type QuizFingerprintKey,
   type QuizAnswer, type QuizEdition,
 } from "./daily-quiz-catalog";
 import {
@@ -17,7 +18,7 @@ import {
 // transactions, migration, roles, or route is introduced here.
 export type QuizLogicalSource = Readonly<{tenantId:string;membershipId:string;quizDay:string}>;
 export type QuizAttemptLineage = Readonly<{
-  attemptId:string; generation:number; snapshotId:string; snapshotRevision:number; snapshotDigest:string;
+  attemptId:string; generation:number; snapshotId:string; snapshotRevision:number; snapshotDigest:string; fingerprintKeyId:string;
   version:number; startedAt:Date; completedVersion?:number;
 }>;
 type QuizAttemptCore = Readonly<{
@@ -62,7 +63,7 @@ function sameSource(a:QuizLogicalSource,b:QuizLogicalSource):boolean{
 }
 function sameCompletedLineage(predecessor:QuizAttemptLineage,claim:QuizAttemptLineage):boolean{
   return predecessor.attemptId===claim.attemptId&&predecessor.generation===claim.generation&&
-    predecessor.snapshotId===claim.snapshotId&&predecessor.snapshotRevision===claim.snapshotRevision&&predecessor.snapshotDigest===claim.snapshotDigest&&
+    predecessor.snapshotId===claim.snapshotId&&predecessor.snapshotRevision===claim.snapshotRevision&&predecessor.snapshotDigest===claim.snapshotDigest&&predecessor.fingerprintKeyId===claim.fingerprintKeyId&&
     predecessor.completedVersion===claim.version&&claim.completedVersion===claim.version&&
     isQuizDate(predecessor.startedAt)&&isQuizDate(claim.startedAt)&&
     predecessor.startedAt.getTime()===claim.startedAt.getTime();
@@ -72,7 +73,7 @@ function ownSource(facts:QuizParticipationFacts,edition:QuizEdition):QuizLogical
 }
 function lineageValid(value:unknown,edition:QuizEdition):value is QuizAttemptLineage{
   return rec(value)&&isUuid(value.attemptId)&&isQuizVersion(value.generation)&&isUuid(value.snapshotId)&&
-    isQuizVersion(value.snapshotRevision)&&typeof value.snapshotDigest==="string"&&/^[a-f0-9]{64}$/.test(value.snapshotDigest)&&isQuizVersion(value.version)&&
+    isQuizVersion(value.snapshotRevision)&&isUuid(value.fingerprintKeyId)&&typeof value.snapshotDigest==="string"&&/^[a-f0-9]{64}$/.test(value.snapshotDigest)&&isQuizVersion(value.version)&&
     (value.completedVersion===undefined||(isQuizVersion(value.completedVersion)&&value.completedVersion>1&&value.completedVersion<=value.version))&&
     canStartQuiz(edition,value.startedAt);
 }
@@ -123,9 +124,9 @@ export function readOwnQuizResult(facts:QuizParticipationFacts,attempt:unknown,r
     readAllowed!==true||!ownReadScope(facts,facts.edition,attempt))return null;
   return cloneResult(attempt.result);
 }
-function snapshotMatches(facts:QuizParticipationFacts,edition:QuizEdition,lineage:QuizAttemptLineage):boolean{
+function snapshotMatches(facts:QuizParticipationFacts,edition:QuizEdition,lineage:QuizAttemptLineage,key:QuizFingerprintKey):boolean{
   return isQuizSnapshotForEdition(facts.snapshot,edition)&&facts.snapshot.id===lineage.snapshotId&&
-    facts.snapshot.revision===lineage.snapshotRevision&&quizSnapshotDigest(edition,facts.snapshot)===lineage.snapshotDigest;
+    facts.snapshot.revision===lineage.snapshotRevision&&key.id===lineage.fingerprintKeyId&&quizSnapshotDigest(edition,facts.snapshot,key)===lineage.snapshotDigest;
 }
 function canParticipate(facts:QuizParticipationFacts,mode:"start"|"submit",startedAt?:Date){
   return evaluateQuizParticipation(facts,mode,startedAt);
@@ -133,39 +134,39 @@ function canParticipate(facts:QuizParticipationFacts,mode:"start"|"submit",start
 /** Initial absence must be a verified server fact, not a purged/unknown generation.
  * source uniqueness/serialization remains a future DB obligation. */
 export function proposeQuizStart(
-  facts:QuizParticipationFacts,current:unknown,confirmedAbsent:unknown,newAttemptId:unknown,
+  facts:QuizParticipationFacts,current:unknown,confirmedAbsent:unknown,newAttemptId:unknown,fingerprintKey:unknown,ownReadAllowed:unknown,
 ){
-  if(!quizScopeBound(facts)||!isQuizEdition(facts.edition))return {kind:"DENIED"} as const;
+  if(!quizScopeBound(facts)||!isQuizEdition(facts.edition)||!isQuizFingerprintKey(fingerprintKey))return {kind:"DENIED"} as const;
   const edition=facts.edition;
   if(current!==null){
-    if(!validAttempt(current,edition)||!ownReadScope(facts,edition,current))return {kind:"DENIED"} as const;
+    if(ownReadAllowed!==true||!validAttempt(current,edition)||!ownReadScope(facts,edition,current))return {kind:"DENIED"} as const;
     if(current.state==="completed")return {kind:"ALREADY_COMPLETED"} as const;
     if(current.state==="voided")return {kind:"REPLACEMENT_POLICY_REQUIRED"} as const;
-    if(current.state!=="open"||!snapshotMatches(facts,edition,current.lineage)||
+    if(current.state!=="open"||!snapshotMatches(facts,edition,current.lineage,fingerprintKey)||
       !canParticipate(facts,"submit",current.lineage.startedAt).allowed)return {kind:"DENIED"} as const;
     return {kind:"RESUME",attempt:current} as const;
   }
   if(confirmedAbsent!==true||!isUuid(newAttemptId)||!canParticipate(facts,"start").allowed||
     !isQuizSnapshotForEdition(facts.snapshot,edition))return {kind:"DENIED"} as const;
-  const snapshotDigest=quizSnapshotDigest(edition,facts.snapshot);
+  const snapshotDigest=quizSnapshotDigest(edition,facts.snapshot,fingerprintKey);
   if(!snapshotDigest)return {kind:"DENIED"} as const;
   const attempt:QuizAttempt={state:"open",source:ownSource(facts,edition),editionId:edition.id,editionDigest:editionDigest(edition),predecessors:[],
-    lineage:{attemptId:newAttemptId,generation:1,snapshotId:facts.snapshot.id,snapshotRevision:facts.snapshot.revision,snapshotDigest,
+    lineage:{attemptId:newAttemptId,generation:1,snapshotId:facts.snapshot.id,snapshotRevision:facts.snapshot.revision,snapshotDigest,fingerprintKeyId:fingerprintKey.id,
       version:1,startedAt:new Date(facts.databaseTime)}};
   return {kind:"CREATE_ONCE",attempt} as const;
 }
-export function projectOwnedOpenQuizQuestions(facts:QuizParticipationFacts,attempt:unknown){
-  if(!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||attempt.state!=="open"||
-    !ownReadScope(facts,facts.edition,attempt)||!snapshotMatches(facts,facts.edition,attempt.lineage)||
+export function projectOwnedOpenQuizQuestions(facts:QuizParticipationFacts,attempt:unknown,fingerprintKey:unknown){
+  if(!isQuizFingerprintKey(fingerprintKey)||!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||attempt.state!=="open"||
+    !ownReadScope(facts,facts.edition,attempt)||!snapshotMatches(facts,facts.edition,attempt.lineage,fingerprintKey)||
     !canParticipate(facts,"submit",attempt.lineage.startedAt).allowed)return null;
   return projectQuizQuestions(facts.edition,facts.snapshot);
 }
 /** Pure synthetic verified-void lineage only. Ordinary retries cannot invoke
  * replacement. Late replacement and actual second-failure policy stay gated. */
 export function proposeQuizReplacement(
-  facts:QuizParticipationFacts,current:unknown,newAttemptId:unknown,verifiedVoid:unknown,
+  facts:QuizParticipationFacts,current:unknown,newAttemptId:unknown,verifiedVoid:unknown,fingerprintKey:unknown,
 ){
-  if(!quizScopeBound(facts)||!isQuizEdition(facts.edition)||!validAttempt(current,facts.edition)||
+  if(!isQuizFingerprintKey(fingerprintKey)||!quizScopeBound(facts)||!isQuizEdition(facts.edition)||!validAttempt(current,facts.edition)||
     !ownReadScope(facts,facts.edition,current)||current.state!=="voided"||!isUuid(newAttemptId)||
     !rec(verifiedVoid)||verifiedVoid.fullyVerified!==true||
     (verifiedVoid.reason!=="invalid_question"&&verifiedVoid.reason!=="platform_failure")||
@@ -177,12 +178,12 @@ export function proposeQuizReplacement(
     newAttemptId===current.lineage.attemptId||facts.snapshot.id===current.lineage.snapshotId||
     current.predecessors.some(p=>p.attemptId===newAttemptId||p.snapshotId===(facts.snapshot as {id:string}).id)||
     !isQuizVersion(current.lineage.generation+1)||!isQuizVersion(current.lineage.version+1))return {kind:"DENIED"} as const;
-  const snapshotDigest=quizSnapshotDigest(facts.edition,facts.snapshot);
+  const snapshotDigest=quizSnapshotDigest(facts.edition,facts.snapshot,fingerprintKey);
   if(!snapshotDigest)return {kind:"DENIED"} as const;
   const attempt:QuizAttempt={state:"open",source:current.source,editionId:current.editionId,editionDigest:current.editionDigest,
     predecessors:[...current.predecessors,current.lineage],lineage:{
       attemptId:newAttemptId,generation:current.lineage.generation+1,
-      snapshotId:facts.snapshot.id,snapshotRevision:facts.snapshot.revision,snapshotDigest,
+      snapshotId:facts.snapshot.id,snapshotRevision:facts.snapshot.revision,snapshotDigest,fingerprintKeyId:fingerprintKey.id,
       version:current.lineage.version+1,startedAt:new Date(facts.databaseTime),
     }};
   return {kind:"REPLACE_VERIFIED_VOID",attempt} as const;
@@ -196,10 +197,10 @@ function parseCommand(value:unknown):Command|null{
   return answers?{attemptId:value.attemptId,generation:value.generation,snapshotId:value.snapshotId,
     snapshotRevision:value.snapshotRevision,expectedVersion:value.expectedVersion,key:value.key,answers}:null;
 }
-function intentDigest(command:Command):string{
+function intentDigest(command:Command,key:QuizFingerprintKey,attempt:QuizAttempt):string{
   // Canonical private digest only, never raw answers in the proposed ledger.
   const {attemptId,generation,snapshotId,snapshotRevision,expectedVersion,answers}=command;
-  return createHash("sha256").update(JSON.stringify({attemptId,generation,snapshotId,snapshotRevision,expectedVersion,answers})).digest("hex");
+  return privateQuizFingerprint(key,"intent",{source:attempt.source,editionId:attempt.editionId,editionDigest:attempt.editionDigest,attemptId,generation,snapshotId,snapshotRevision,expectedVersion,answers});
 }
 function sameGeneration(command:Command,lineage:QuizAttemptLineage):boolean{
   return command.attemptId===lineage.attemptId&&command.generation===lineage.generation&&
@@ -223,15 +224,15 @@ function matchingPriorClaim(value:unknown,attempt:QuizAttempt,edition:QuizEditio
  * none. A late classification has no mutation or XP effect by itself. */
 export function proposeQuizFinalization(input:Readonly<{
   facts:QuizParticipationFacts;attempt:unknown;command:unknown;ownResultReadAllowed:unknown;
-  lockedAwardDay:unknown;awardedBefore:unknown;priorClaim:unknown;
+  lockedAwardDay:unknown;awardedBefore:unknown;priorClaim:unknown;fingerprintKey:unknown;
 }>){
-  const {facts,attempt}=input;
-  if(!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||
-    !ownReadScope(facts,facts.edition,attempt))return {kind:"DENIED"} as const;
+  const {facts,attempt,fingerprintKey}=input;
+  if(input.ownResultReadAllowed!==true||!isQuizFingerprintKey(fingerprintKey)||!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||
+    !ownReadScope(facts,facts.edition,attempt)||fingerprintKey.id!==attempt.lineage.fingerprintKeyId)return {kind:"DENIED"} as const;
   const edition=facts.edition,command=parseCommand(input.command);
   if(!command)return {kind:"INVALID_INPUT"} as const;
   if(!sameGeneration(command,attempt.lineage))return {kind:"VERSION_CONFLICT"} as const;
-  const digest=intentDigest(command);
+  const digest=intentDigest(command,fingerprintKey,attempt);
   if(attempt.state==="completed"){
     const result=readOwnQuizResult(facts,attempt,input.ownResultReadAllowed);
     if(!result)return {kind:"DENIED"} as const;
@@ -240,7 +241,7 @@ export function proposeQuizFinalization(input:Readonly<{
     return {kind:"ALREADY_COMPLETED",result} as const;
   }
   if(attempt.state!=="open")return {kind:"UNAVAILABLE"} as const;
-  if(!quizScopeBound(facts)||!snapshotMatches(facts,edition,attempt.lineage))return {kind:"VERSION_CONFLICT"} as const;
+  if(!quizScopeBound(facts)||!snapshotMatches(facts,edition,attempt.lineage,fingerprintKey))return {kind:"VERSION_CONFLICT"} as const;
   const gate=canParticipate(facts,"submit",attempt.lineage.startedAt);
   if(!gate.allowed){
     if(gate.denial.code==="RESOURCE_NOT_ACTIVE"&&facts.resourceState==="ACTIVE"&&

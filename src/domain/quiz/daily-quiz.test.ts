@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
 import {
   canStartQuiz, createQuizSnapshot, isQuizDay, isQuizEdition, projectQuizQuestions, quizLocalDay,
-  quizSubmissionWindow, scoreQuizSnapshot, type QuizEdition, type QuizQuestionSnapshot,
+  quizSubmissionWindow, scoreQuizSnapshot, quizSnapshotDigest, type QuizEdition, type QuizQuestionSnapshot,
 } from "./daily-quiz-catalog";
 import { evaluateQuizParticipation, type QuizParticipationFacts } from "./daily-quiz-policy";
 import {
@@ -10,6 +11,9 @@ import {
 } from "./daily-quiz-attempt";
 
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+const fingerprintKey={id:id(90),material:randomBytes(32)};
+const otherKey={id:id(91),material:randomBytes(32)};
+const wrongSameId={id:fingerprintKey.id,material:randomBytes(32)};
 const tenantId=id(1),membershipId=id(2),editionId=id(3),subject="signed-synthetic-account";
 const edition:QuizEdition={tenantId,id:editionId,day:"2026-12-25",timezone:"Africa/Kampala",
   opensAt:new Date("2026-12-24T21:00:00Z"),closesAt:new Date("2026-12-25T21:00:00Z")};
@@ -31,7 +35,7 @@ function facts(overrides:Partial<QuizParticipationFacts>={}):QuizParticipationFa
     verifiedAttributesReady:true,prerequisitesReady:true,...overrides};
 }
 function start():QuizAttempt{
-  const result=proposeQuizStart(facts(),null,true,id(6));
+  const result=proposeQuizStart(facts(),null,true,id(6),fingerprintKey,true);
   if(result.kind!=="CREATE_ONCE")throw Error("start rejected");
   return result.attempt;
 }
@@ -45,7 +49,7 @@ function command(attempt:QuizAttempt,n=4,key=id(7),source=snapshot){
 }
 function finish(attempt=start(), overrides:Partial<Parameters<typeof proposeQuizFinalization>[0]>={}){
   return proposeQuizFinalization({facts:facts({databaseTime:afterMidnight}),attempt,command:command(attempt),
-    ownResultReadAllowed:true,lockedAwardDay:"2026-12-26",awardedBefore:0,priorClaim:null,...overrides});
+    ownResultReadAllowed:true,fingerprintKey,lockedAwardDay:"2026-12-26",awardedBefore:0,priorClaim:null,...overrides});
 }
 function finalized(result:ReturnType<typeof proposeQuizFinalization>){
   if(result.kind!=="FINALIZE_ATOMIC_CANDIDATE")throw Error("unexpected "+result.kind);
@@ -117,13 +121,13 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
   });
   it("verified initial absence only; duplicate start resumes same generation, never new ordinary start after midnight",()=>{
     const open=start();
-    expect(proposeQuizStart(facts(),null,false,id(8)).kind).toBe("DENIED");
-    expect(proposeQuizStart(facts(),open,true,id(8))).toEqual({kind:"RESUME",attempt:open});
-    expect(proposeQuizStart(facts({databaseTime:afterMidnight}),null,true,id(8)).kind).toBe("DENIED");
-    expect(proposeQuizStart(facts({databaseTime:afterMidnight}),open,true,id(8)).kind).toBe("RESUME");
-    expect(projectOwnedOpenQuizQuestions(facts(),open)).toHaveLength(5);
-    expect(projectOwnedOpenQuizQuestions(facts({snapshot:replacement}),open)).toBeNull();
-    expect(projectOwnedOpenQuizQuestions(facts({membership:{...facts().membership!,id:id(99)}}),open)).toBeNull();
+    expect(proposeQuizStart(facts(),null,false,id(8),fingerprintKey,true).kind).toBe("DENIED");
+    expect(proposeQuizStart(facts(),open,true,id(8),fingerprintKey,true)).toEqual({kind:"RESUME",attempt:open});
+    expect(proposeQuizStart(facts({databaseTime:afterMidnight}),null,true,id(8),fingerprintKey,true).kind).toBe("DENIED");
+    expect(proposeQuizStart(facts({databaseTime:afterMidnight}),open,true,id(8),fingerprintKey,true).kind).toBe("RESUME");
+    expect(projectOwnedOpenQuizQuestions(facts(),open,fingerprintKey)).toHaveLength(5);
+    expect(projectOwnedOpenQuizQuestions(facts({snapshot:replacement}),open,fingerprintKey)).toBeNull();
+    expect(projectOwnedOpenQuizQuestions(facts({membership:{...facts().membership!,id:id(99)}}),open,fingerprintKey)).toBeNull();
   });
   it("accepts only bound immutable edition/snapshot/version and verified award day; late after grace proposes abandonment, not award",()=>{
     const open=start();
@@ -170,16 +174,16 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
       lineage:{...complete.next.lineage,version:complete.next.lineage.version+1}};
     const auth={fullyVerified:true,reason:"invalid_question",attemptId:previous.lineage.attemptId,generation:previous.lineage.generation,version:previous.lineage.version};
     const replacementFacts=facts({snapshot:replacement,databaseTime:new Date(startTime.getTime()+2000)});
-    expect(proposeQuizStart(replacementFacts,previous,true,id(8)).kind).toBe("REPLACEMENT_POLICY_REQUIRED");
-    expect(proposeQuizReplacement(replacementFacts,previous,id(8),{...auth,fullyVerified:false}).kind).toBe("DENIED");
-    expect(proposeQuizReplacement(facts({snapshot:replacement,databaseTime:afterMidnight}),previous,id(8),auth).kind).toBe("REPLACEMENT_POLICY_REQUIRED");
-    const next=proposeQuizReplacement(replacementFacts,previous,id(8),auth);
+    expect(proposeQuizStart(replacementFacts,previous,true,id(8),fingerprintKey,true).kind).toBe("REPLACEMENT_POLICY_REQUIRED");
+    expect(proposeQuizReplacement(replacementFacts,previous,id(8),{...auth,fullyVerified:false},fingerprintKey).kind).toBe("DENIED");
+    expect(proposeQuizReplacement(facts({snapshot:replacement,databaseTime:afterMidnight}),previous,id(8),auth,fingerprintKey).kind).toBe("REPLACEMENT_POLICY_REQUIRED");
+    const next=proposeQuizReplacement(replacementFacts,previous,id(8),auth,otherKey);
     if(next.kind!=="REPLACE_VERIFIED_VOID")throw Error("replacement denied");
     expect(next.attempt.source).toEqual(open.source);
     expect(next.attempt.lineage).toMatchObject({generation:2,attemptId:id(8),snapshotId:replacement.id,snapshotRevision:2});
     const nextCommand=command(next.attempt,5,id(9),replacement);
     const nextFacts=facts({snapshot:replacement,databaseTime:afterMidnight});
-    const replay=finalized(finish(next.attempt,{facts:nextFacts,command:nextCommand,priorClaim:complete.claim}));
+    const replay=finalized(finish(next.attempt,{facts:nextFacts,command:nextCommand,priorClaim:complete.claim,fingerprintKey:otherKey}));
     expect(replay.claim).toBeNull();
     expect(replay.result).toMatchObject({correct:5,potentialXp:10,creditedXp:0,previouslyCreditedXp:9,xpDisposition:"PREVIOUSLY_CONSUMED"});
     for(const claim of [
@@ -189,8 +193,35 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
       {...complete.claim!,source:{...complete.claim!.source,membershipId:id(99)}},
       {...complete.claim!,lineage:{...complete.claim!.lineage,snapshotDigest:"f".repeat(64)}},
       {...complete.claim!,lineage:{...complete.claim!.lineage,version:99,completedVersion:99}},
-    ])expect(finish(next.attempt,{facts:nextFacts,command:nextCommand,priorClaim:claim}).kind).toBe("UNAVAILABLE");
-    expect(finish(next.attempt,{facts:nextFacts,command:command(open),priorClaim:complete.claim}).kind).toBe("VERSION_CONFLICT");
+    ])expect(finish(next.attempt,{facts:nextFacts,command:nextCommand,priorClaim:claim,fingerprintKey:otherKey}).kind).toBe("UNAVAILABLE");
+    expect(finish(next.attempt,{facts:nextFacts,command:command(open),priorClaim:complete.claim,fingerprintKey:otherKey}).kind).toBe("VERSION_CONFLICT");
+  });
+  it("fingerprints answer material with an explicit private key and separate purpose, never a public low-entropy hash",()=>{
+    const open=start(),done=finalized(finish(open));
+    expect(quizSnapshotDigest(edition,snapshot,fingerprintKey)).not.toEqual(quizSnapshotDigest(edition,snapshot,otherKey));
+    expect(quizSnapshotDigest(edition,snapshot,undefined)).toBeNull();
+    expect(quizSnapshotDigest(edition,snapshot,{id:id(92),material:new Uint8Array(32)})).toBeNull();
+    expect(quizSnapshotDigest(edition,snapshot,{id:id(92),material:randomBytes(16)})).toBeNull();
+    expect(open.lineage.fingerprintKeyId).toBe(fingerprintKey.id);
+    const other=proposeQuizStart(facts(),null,true,id(6),otherKey,true);
+    if(other.kind!=="CREATE_ONCE")throw Error("second synthetic start rejected");
+    expect(finalized(finish(other.attempt,{fingerprintKey:otherKey})).next.receipt.intentDigest).not.toEqual(done.next.receipt.intentDigest);
+    expect(done.next.receipt.intentDigest).not.toBe(open.lineage.snapshotDigest);
+    expect(JSON.stringify(done.next)).not.toContain(JSON.stringify(command(open).answers));
+    expect(JSON.stringify(readOwnQuizResult(facts(),done.next,true))).not.toMatch(/fingerprint|digest|receipt|answer/);
+    expect(proposeQuizStart(facts(),null,true,id(6),undefined,true).kind).toBe("DENIED");
+    expect(projectOwnedOpenQuizQuestions(facts(),open,wrongSameId)).toBeNull();
+    expect(finish(open,{fingerprintKey:otherKey}).kind).toBe("DENIED");
+    expect(finish(open,{fingerprintKey:wrongSameId}).kind).toBe("VERSION_CONFLICT");
+    expect(finish(done.next,{command:command(open),fingerprintKey:otherKey}).kind).toBe("DENIED");
+    expect(finish(done.next,{command:command(open),fingerprintKey:wrongSameId}).kind).toBe("IDEMPOTENCY_CONFLICT");
+  });
+  it("requires the trusted own-read outcome before even current-state or version conflicts",()=>{
+    const open=start(),done=finalized(finish(open));
+    expect(proposeQuizStart(facts(),open,true,id(8),fingerprintKey,false).kind).toBe("DENIED");
+    expect(proposeQuizStart(facts(),done.next,true,id(8),fingerprintKey,false).kind).toBe("DENIED");
+    expect(finish(open,{ownResultReadAllowed:false,command:{...command(open),generation:2}}).kind).toBe("DENIED");
+    expect(finish(open,{ownResultReadAllowed:false}).kind).toBe("DENIED");
   });
   it("prior source consumed cannot be claimed on initial open attempt; capped predecessors stay consumed",()=>{
     const old=start(),capped=finalized(finish(old,{facts:facts({databaseTime:startTime}),lockedAwardDay:"2026-12-25",awardedBefore:49}));
@@ -199,7 +230,7 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
       lineage:{...capped.next.lineage,version:capped.next.lineage.version+1},state:"voided"};
     const repl=proposeQuizReplacement(facts({snapshot:replacement,databaseTime:new Date(startTime.getTime()+1)}),voided,id(8),{
       fullyVerified:true,reason:"platform_failure",attemptId:voided.lineage.attemptId,generation:voided.lineage.generation,version:voided.lineage.version,
-    });
+    },fingerprintKey);
     if(repl.kind!=="REPLACE_VERIFIED_VOID")throw Error("replacement denied");
     const ret=finalized(finish(repl.attempt,{facts:facts({snapshot:replacement,databaseTime:afterMidnight}),
       command:command(repl.attempt,5,id(9),replacement),priorClaim:capped.claim}));
