@@ -27,6 +27,11 @@ describe("unmounted fictional sponsorship presentation",()=>{
   for(const label of ["Sponsor name","Category","Placement title","Call to action","Destination URL","Audience","Start date","End date"])expect(html).toContain(label);
   expect(html).toContain("Example University");expect(html).toContain("Fictional rehearsal");expect(html).toContain("Preview placement");
   expect(html).not.toMatch(/<form|<a |Publish demo placement|type="password"|type="tel"/);
+  const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(match=>match[1]);
+  expect(new Set(ids).size).toBe(ids.length);
+  for(const [,id] of html.matchAll(/<label[^>]*\sfor="([^"]+)"/g)){
+   expect([...html.matchAll(/<(?:input|select)\b[^>]*\sid="([^"]+)"/g)].map(match=>match[1])).toContain(id);
+  }
  });
  it("requires current exact preview affirmation and states real secure confirmation without OTP",()=>{
   const notAffirmed=render({...checked,affirmed:false});

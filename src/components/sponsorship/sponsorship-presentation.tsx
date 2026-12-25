@@ -52,18 +52,19 @@ type Actions=Readonly<{
 }>;
 const stageHeading={draft:"Draft placement",preview:"Review placement",published:"Published in demo only",suspended:"Suspended in demo"} as const;
 export function SponsorshipAdminRehearsal({state,onChange,onPreview,onEdit,onAffirm,onPublish,onSuspend}:Readonly<{state:SponsorshipRehearsalState}>&Actions){
-  const id=useId(),stageRef=useRef<HTMLHeadingElement>(null),initialized=useRef(false);
+  const id=useId(),stageRef=useRef<HTMLHeadingElement>(null);
   const {stage,draft,revision,previewRevision,card,policy,affirmed}=state;
+  const previousStage=useRef(stage);
   useEffect(()=>{
-    if(initialized.current)stageRef.current?.focus();
-    initialized.current=true;
+    if(previousStage.current!==stage)stageRef.current?.focus();
+    previousStage.current=stage;
   },[stage]);
   const exactPreview=stage==="preview"&&previewRevision===revision&&card!==null&&policy==="eligible";
   const ready=Object.values(draft).every(value=>typeof value==="string"&&value.trim().length>0);
   const field=(key:keyof SponsorshipRehearsalDraft,label:string,type="text")=>
-    <label className="block min-w-0 space-y-1.5 text-sm font-semibold text-slate-800" htmlFor={id+"-"+key}>
+    <label className="block min-w-0 space-y-1.5 text-sm font-semibold text-slate-800" htmlFor={id+"-field-"+key}>
       <span>{label}</span>
-      <input id={id+"-"+key} type={type} className={input} value={draft[key]} onChange={event=>onChange(key,event.target.value)}/>
+      <input id={id+"-field-"+key} type={type} className={input} value={draft[key]} onChange={event=>onChange(key,event.target.value)}/>
     </label>;
   const showPolicy=policy==="blocked"?"Blocked in demo — this placement cannot be published.":
     policy==="unknown"?"Safety check unavailable in demo — publishing is held.":
