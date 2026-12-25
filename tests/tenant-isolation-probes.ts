@@ -92,6 +92,7 @@ import {
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { finalizeOwnQuiz, readOwnQuizResultProjection, startOrResumeOwnQuiz } from "@/server/repositories/quiz-repository";
 import { readOwnXpSummary } from "@/server/repositories/own-xp-summary-repository";
+import { createSponsor,changeSponsor,createSponsorPlacementDraft,changeSponsorPlacementDraft,type SyntheticSponsorshipPorts } from "@/server/repositories/sponsorship-draft-repository";
 import { lockTenantMembershipXpDayInTransaction } from "@/server/repositories/xp-ledger-repository";
 import { DrizzleFixtureRepository } from "@/server/repositories/fixture-repository";
 import { DrizzleResultRepository } from "@/server/repositories/result-repository";
@@ -2851,6 +2852,28 @@ function xpPersistenceProbe(): void {
   );
 }
 
+async function sponsorshipRepositoryScopeProbe(): Promise<void> {
+  const transaction=vi.fn(async()=>{throw Error("unexpected transaction")});
+  const database={transaction} as unknown as Pick<CampusHubDatabase,"transaction">;
+  const ports:SyntheticSponsorshipPorts={readAuthority:vi.fn(),readSavePolicy:vi.fn(),appendAudit:vi.fn()};
+  const context:TrustedRequestContext={tenantId:tenantAId,membershipId:membershipAId,identitySubjectId:"synthetic-scoped-actor",
+    tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L2"};
+  const sponsorId="00000000-0000-4000-8000-0000000000a9";
+  const draft={title:"Synthetic",creativeRef:sponsorId,ctaLabel:"See offer",destinationUrl:"https://example.invalid",
+    audience:{kind:"university"},startsAt:"2026-12-25T09:00:00.000Z",endsAt:"2026-12-26T09:00:00.000Z"};
+  const invalidScope={...context,identitySubjectId:""};
+  for(const invoke of [
+    ()=>createSponsor(database,invalidScope,{name:"Synthetic",category:"cinema"},ports),
+    ()=>changeSponsor(database,invalidScope,{sponsorId,expectedVersion:1,name:"Synthetic",category:"cinema"},ports),
+    ()=>createSponsorPlacementDraft(database,invalidScope,{sponsorId,...draft},ports),
+    ()=>changeSponsorPlacementDraft(database,invalidScope,{placementId:sponsorId,expectedVersion:1,...draft},ports),
+  ])expect(await invoke()).toEqual({kind:"DENIED"});
+  await expect(createSponsor(database,context,{name:"Synthetic",category:"cinema",tenantId:tenantBId},ports)).resolves.toEqual({kind:"INVALID_INPUT"});
+  await expect(createSponsorPlacementDraft(database,context,{sponsorId,...draft,tenantId:tenantBId},ports)).resolves.toEqual({kind:"INVALID_INPUT"});
+  await expect(changeSponsorPlacementDraft(database,context,{placementId:sponsorId,expectedVersion:1,...draft,identitySubjectId:"forged"},ports)).resolves.toEqual({kind:"INVALID_INPUT"});
+  expect(transaction).not.toHaveBeenCalled();
+  expect(ports.readAuthority).not.toHaveBeenCalled();expect(ports.readSavePolicy).not.toHaveBeenCalled();expect(ports.appendAudit).not.toHaveBeenCalled();
+}
 function sponsorshipPersistenceProbe(): void {
   // This is structural A2 evidence, not a raw-SQL Tenant access guarantee,
   // current Sponsor/asset policy, actual role, or publisher authorization.
@@ -3556,6 +3579,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "quiz-retry-receipts.persistence": quizPersistenceProbe,
   "sponsors.persistence": sponsorshipPersistenceProbe,
   "sponsor-placements.persistence": sponsorshipPersistenceProbe,
+  "sponsorship.repository-scope": sponsorshipRepositoryScopeProbe,
   "quiz.repository-own-scope": quizRepositoryOwnScopeProbe,
   "xp.own-summary-scope": ownXpSummaryScopeProbe,
   "quiz.cap-lock": quizCommonCapLockProbe,

@@ -288,3 +288,5 @@ The four exact circular/reciprocal deferred foreign keys (edition current snapsh
 | `sponsor_placements.(tenant_id,suspended_by_membership_id) -> memberships.(tenant_id,id)` | Exact same-Tenant governance suspension actor. | Local structural candidate |
 
 No metrics/event/identity joins, Global User behavior, private sponsor contact, real creative/policy/authority, A6 writer or user-facing serving. A3/A6/A7/A8/A11/FG14/OD09/OD13 applicable gates remain. Exact independently reviewed additive local schema and custom SQL structural guards only; existing/shared/production DB unchanged.
+
+Unexposed local Sponsor/draft transaction: server-derived exact Tenant + Membership + signed-subject reference rechecked; client command contains resource target/expected version and material only. Feature-private synthetic authority request term/grant/session identity and `SyntheticSaveAttempt.id` are transient binding facts, never app persistence/audit payload or student/report identifiers. Synthetic transaction marker only exact Tenant/actorMembership/resource/version/time/action/lifecycle; no actual A6 composition, raw material or Global User behavior.
