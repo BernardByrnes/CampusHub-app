@@ -35,7 +35,13 @@ describe("compact unified signed student list navigation",()=>{
   expect(links(omit).map(x=>x[1])).toEqual(["Fixtures","Results","Events","Opportunities"]);
   expect(omit).not.toContain('aria-current="page"');
  });
- it("generic denied surfaces do not get scoped module navigation",()=>{
+ it("offers the fixture-only Play link only on opted-in signed local Home navigation",()=>{
+   expect(links(renderToStaticMarkup(<CampusHomeNavigation tenantSlug={campus.tenantSlug}/>)).map(x=>x[1])).not.toContain("Play Daily Quiz");
+   const eligible=links(renderToStaticMarkup(<CampusHomeNavigation tenantSlug={campus.tenantSlug} showLocalPlay/>));
+   expect(eligible.at(-1)?.[1]).toBe("Play Daily Quiz");
+   expect(eligible.at(-1)?.[0]).toContain('href="/play"');
+  });
+  it("generic denied surfaces do not get scoped module navigation",()=>{
   expect(nav(renderToStaticMarkup(<EventsUnavailableState/>))).toBe("");
   expect(nav(renderToStaticMarkup(<OpportunitiesUnavailable/>))).toBe("");
  });

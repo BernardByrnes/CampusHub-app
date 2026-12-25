@@ -13,13 +13,14 @@ const destinations: readonly Readonly<{ page: CampusPage; path: string; label: s
 ];
 
 export function CampusHomeNavigation({
-  tenantSlug, omitCampusHomeLink = false, isCampusHomeLinkCurrent = true, currentPage, compact = false,
+  tenantSlug, omitCampusHomeLink = false, isCampusHomeLinkCurrent = true, currentPage, compact = false, showLocalPlay = false,
 }: Readonly<{
   tenantSlug: string;
   omitCampusHomeLink?: boolean;
   isCampusHomeLinkCurrent?: boolean;
   currentPage?: CampusPage;
   compact?: boolean;
+  showLocalPlay?: boolean;
 }>) {
   const current = currentPage ?? (isCampusHomeLinkCurrent ? "home" : undefined);
   return (
@@ -32,6 +33,7 @@ export function CampusHomeNavigation({
           {item.label}
         </Link>
       ))}
+      {showLocalPlay && <Link prefetch={false} href="/play" className="inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 text-slate-700 hover:bg-slate-100">Play Daily Quiz</Link>}
     </nav>
   );
 }

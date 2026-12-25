@@ -12,6 +12,7 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import type { CampusHomeHighlight } from "@/components/campus-home/campus-home-highlights";
 
 import { CampusHomePage } from "@/components/campus-home/campus-home-page";
+import { isIsolatedPlayEngineeringWorkspace } from "@/server/play/play-engineering-workspace";
 import { campusHomeContent } from "@/components/campus-home/campus-home-content";
 import {
   CampusHomeErrorState,
@@ -225,7 +226,8 @@ export default async function StudentHomePage({
       tenantSlug={access.tenantSlug}
       tenantDisplayName={result.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
-      items={result.items}
+      showLocalPlay={isIsolatedPlayEngineeringWorkspace()}
+        items={result.items}
       nextCursor={result.nextCursor}
       returnCursor={cursor ?? undefined}
       highlights={cursor === undefined ? await loadHomeHighlights(access.tenantSlug, access.request, result) : []}
