@@ -1,6 +1,8 @@
 // Inert review overlay. This is not an installer, migration, app import or
 // activation mechanism. Call only from the dedicated owned archive harness.
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Standalone, synchronous CommonJS review utility consumed by the archived verification harness.
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict"),{createHash}=require("node:crypto");
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Read only the adjacent inert review manifest, never an application module.
 const overlay=require("./source-overlay.review.json");
 const blob=b=>createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex");
 function applyReviewOverlay(root,dest,token){
