@@ -14,6 +14,9 @@ import {
   evaluateQuizParticipation, quizScopeBound, type QuizParticipationFacts,
 } from "./daily-quiz-policy";
 
+// Owner-approved FG07 exact retry window; UTC elapsed time, not tenant calendar.
+export const QUIZ_RECEIPT_WINDOW_MS = 48 * 60 * 60_000;
+
 // Offline proposal types. No actual A10 source kind/enum, persistence,
 // transactions, migration, roles, or route is introduced here.
 export type QuizLogicalSource = Readonly<{tenantId:string;membershipId:string;quizDay:string}>;
@@ -40,7 +43,7 @@ export type QuizAttempt =
   | (QuizAttemptCore & Readonly<{state:"open"|"voided"|"abandoned"}>)
   | (QuizAttemptCore & Readonly<{
     state:"completed"; result:QuizOwnResult; acceptedAt:Date;
-    receipt:Readonly<{key:string;intentDigest:string}>;
+    receipt:Readonly<{key:string;intentDigest:string}> | null;
   }>);
 export type QuizCompletionClaim = Readonly<{
   candidateKind:"quiz_completion"; source:QuizLogicalSource; editionId:string; editionDigest:string;
@@ -104,7 +107,7 @@ function validAttempt(value:unknown,edition:QuizEdition):value is QuizAttempt{
   if(value.state==="voided")return true;
   return value.state==="completed"&&value.lineage.completedVersion===value.lineage.version&&validOwnResult(value.result)&&isQuizDate(value.acceptedAt)&&
     quizSubmissionWindow(edition,value.lineage.startedAt,value.acceptedAt)==="OPEN"&&
-    rec(value.receipt)&&isUuid(value.receipt.key)&&typeof value.receipt.intentDigest==="string"&&/^[a-f0-9]{64}$/.test(value.receipt.intentDigest);
+    (value.receipt===null||(rec(value.receipt)&&isUuid(value.receipt.key)&&typeof value.receipt.intentDigest==="string"&&/^[a-f0-9]{64}$/.test(value.receipt.intentDigest)));
 }
 function cloneResult(r:QuizOwnResult):QuizOwnResult{
   return {correct:r.correct,questions:r.questions,potentialXp:r.potentialXp,creditedXp:r.creditedXp,
@@ -136,17 +139,17 @@ function canParticipate(facts:QuizParticipationFacts,mode:"start"|"submit",start
 export function proposeQuizStart(
   facts:QuizParticipationFacts,current:unknown,confirmedAbsent:unknown,newAttemptId:unknown,fingerprintKey:unknown,ownReadAllowed:unknown,
 ){
-  if(!quizScopeBound(facts)||!isQuizEdition(facts.edition)||!isQuizFingerprintKey(fingerprintKey))return {kind:"DENIED"} as const;
+  if(!quizScopeBound(facts)||!isQuizEdition(facts.edition))return {kind:"DENIED"} as const;
   const edition=facts.edition;
   if(current!==null){
     if(ownReadAllowed!==true||!validAttempt(current,edition)||!ownReadScope(facts,edition,current))return {kind:"DENIED"} as const;
     if(current.state==="completed")return {kind:"ALREADY_COMPLETED"} as const;
     if(current.state==="voided")return {kind:"REPLACEMENT_POLICY_REQUIRED"} as const;
-    if(current.state!=="open"||!snapshotMatches(facts,edition,current.lineage,fingerprintKey)||
+    if(current.state!=="open"||!isQuizFingerprintKey(fingerprintKey)||!snapshotMatches(facts,edition,current.lineage,fingerprintKey)||
       !canParticipate(facts,"submit",current.lineage.startedAt).allowed)return {kind:"DENIED"} as const;
     return {kind:"RESUME",attempt:current} as const;
   }
-  if(confirmedAbsent!==true||!isUuid(newAttemptId)||!canParticipate(facts,"start").allowed||
+  if(confirmedAbsent!==true||!isQuizFingerprintKey(fingerprintKey)||!isUuid(newAttemptId)||!canParticipate(facts,"start").allowed||
     !isQuizSnapshotForEdition(facts.snapshot,edition))return {kind:"DENIED"} as const;
   const snapshotDigest=quizSnapshotDigest(edition,facts.snapshot,fingerprintKey);
   if(!snapshotDigest)return {kind:"DENIED"} as const;
@@ -227,20 +230,28 @@ export function proposeQuizFinalization(input:Readonly<{
   lockedAwardDay:unknown;awardedBefore:unknown;priorClaim:unknown;fingerprintKey:unknown;
 }>){
   const {facts,attempt,fingerprintKey}=input;
-  if(input.ownResultReadAllowed!==true||!isQuizFingerprintKey(fingerprintKey)||!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||
-    !ownReadScope(facts,facts.edition,attempt)||fingerprintKey.id!==attempt.lineage.fingerprintKeyId)return {kind:"DENIED"} as const;
+  if(input.ownResultReadAllowed!==true||!isQuizEdition(facts?.edition)||!validAttempt(attempt,facts.edition)||
+    !ownReadScope(facts,facts.edition,attempt))return {kind:"DENIED"} as const;
   const edition=facts.edition,command=parseCommand(input.command);
   if(!command)return {kind:"INVALID_INPUT"} as const;
   if(!sameGeneration(command,attempt.lineage))return {kind:"VERSION_CONFLICT"} as const;
-  const digest=intentDigest(command,fingerprintKey,attempt);
   if(attempt.state==="completed"){
     const result=readOwnQuizResult(facts,attempt,input.ownResultReadAllowed);
     if(!result)return {kind:"DENIED"} as const;
-    if(command.key===attempt.receipt.key)return digest===attempt.receipt.intentDigest?
+    // No client time, no sliding expiration. After the approved exact-retry
+    // interval, never claim a material replay or make another scoring/XP write.
+    if(!isQuizDate(facts.databaseTime)||facts.databaseTime<attempt.acceptedAt)return {kind:"UNAVAILABLE"} as const;
+    if(facts.databaseTime.getTime()-attempt.acceptedAt.getTime()>=QUIZ_RECEIPT_WINDOW_MS)
+      return {kind:"ALREADY_COMPLETED",receiptExpired:true,result} as const;
+    if(!attempt.receipt)return {kind:"UNAVAILABLE"} as const;
+    if(!isQuizFingerprintKey(fingerprintKey)||fingerprintKey.id!==attempt.lineage.fingerprintKeyId)return {kind:"DENIED"} as const;
+    if(command.key===attempt.receipt.key)return intentDigest(command,fingerprintKey,attempt)===attempt.receipt.intentDigest?
       {kind:"REPLAY",result} as const:{kind:"IDEMPOTENCY_CONFLICT"} as const;
     return {kind:"ALREADY_COMPLETED",result} as const;
   }
   if(attempt.state!=="open")return {kind:"UNAVAILABLE"} as const;
+  if(!isQuizFingerprintKey(fingerprintKey)||fingerprintKey.id!==attempt.lineage.fingerprintKeyId)return {kind:"DENIED"} as const;
+  const digest=intentDigest(command,fingerprintKey,attempt);
   if(!quizScopeBound(facts)||!snapshotMatches(facts,edition,attempt.lineage,fingerprintKey))return {kind:"VERSION_CONFLICT"} as const;
   const gate=canParticipate(facts,"submit",attempt.lineage.startedAt);
   if(!gate.allowed){
@@ -268,7 +279,7 @@ export function proposeQuizFinalization(input:Readonly<{
       acceptedAt:new Date(facts.databaseTime),awardDay,correct:score.correct,potentialXp:score.potentialXp,
       creditedXp,awardedBefore:input.awardedBefore,entryType:fits?"award":"capped_award"};
   }
-  const next:QuizAttempt={...attempt,state:"completed",lineage:{...attempt.lineage,version:attempt.lineage.version+1,completedVersion:attempt.lineage.version+1},
+  const next={...attempt,state:"completed" as const,lineage:{...attempt.lineage,version:attempt.lineage.version+1,completedVersion:attempt.lineage.version+1},
     acceptedAt:new Date(facts.databaseTime),result,receipt:{key:command.key,intentDigest:digest}};
   return {kind:"FINALIZE_ATOMIC_CANDIDATE",next,claim,result:cloneResult(result)} as const;
 }

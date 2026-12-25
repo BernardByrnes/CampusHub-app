@@ -157,7 +157,7 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
   });
   it("private result replay independent of new participation eligibility; exact key/material vs duplicate/conflict",()=>{
     const open=start(),completed=finalized(finish(open));
-    const laterFacts=facts({databaseTime:new Date("2026-12-31T00:00Z"),module:{...facts().module!,enabled:false},resourceState:"VOIDED"});
+    const laterFacts=facts({databaseTime:new Date("2026-12-27T00:00Z"),module:{...facts().module!,enabled:false},resourceState:"VOIDED"});
     const replayCommand={...command(open),answers:[...command(open).answers].reverse()};
     expect(finish(completed.next,{facts:laterFacts,command:replayCommand})).toEqual({kind:"REPLAY",result:completed.result});
     expect(finish(completed.next,{facts:laterFacts,command:command(open,3)}).kind).toBe("IDEMPOTENCY_CONFLICT");
@@ -167,6 +167,27 @@ describe("synthetic exact GSC-14 and once-only attempt lineage",()=>{
     expect(readOwnQuizResult(facts({membership:{...facts().membership!,identitySubjectId:"foreign"}}),completed.next,true)).toBeNull();
     expect(readOwnQuizResult(facts({tenant:{...facts().tenant!,id:id(99)}}),completed.next,true)).toBeNull();
     expect(JSON.stringify(readOwnQuizResult(laterFacts,completed.next,true))).not.toMatch(/answer|receipt|sourceQuestionId|digest/);
+  });
+  it("owner-approved 48h receipt: exact replay/conflict until boundary, then only own canonical already-completed without key or new award",()=>{
+    const open=start(),done=finalized(finish(open)),original=command(open);
+    const expiry=new Date(done.next.acceptedAt.getTime()+48*60*60_000);
+    const justBefore=facts({databaseTime:new Date(expiry.getTime()-1)});
+    const atExpiry=facts({databaseTime:expiry});
+    const later=facts({databaseTime:new Date(expiry.getTime()+1)});
+    expect(finish(done.next,{facts:justBefore,command:original})).toEqual({kind:"REPLAY",result:done.result});
+    expect(finish(done.next,{facts:justBefore,command:command(open,3)}).kind).toBe("IDEMPOTENCY_CONFLICT");
+    expect(finish(done.next,{facts:atExpiry,command:original,fingerprintKey:undefined})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
+    expect(finish(done.next,{facts:later,command:command(open,3),fingerprintKey:otherKey})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
+    expect(finish(done.next,{facts:later,command:command(open,3,id(89))})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
+    const purged:QuizAttempt={...done.next,receipt:null};
+    expect(readOwnQuizResult(atExpiry,purged,true)).toEqual(done.result);
+    expect(finish(purged,{facts:justBefore,command:original}).kind).toBe("UNAVAILABLE");
+    expect(finish(purged,{facts:atExpiry,command:original,fingerprintKey:undefined})).toEqual({kind:"ALREADY_COMPLETED",receiptExpired:true,result:done.result});
+    expect(proposeQuizStart(atExpiry,purged,true,id(8),undefined,true).kind).toBe("ALREADY_COMPLETED");
+    expect(finish(done.next,{facts:later,command:original,ownResultReadAllowed:false}).kind).toBe("DENIED");
+    expect(finish(done.next,{facts:facts({databaseTime:expiry,membership:{...facts().membership!,identitySubjectId:"foreign"}}),command:original}).kind).toBe("DENIED");
+    expect(finish(done.next,{facts:later,command:{...original,generation:2}}).kind).toBe("VERSION_CONFLICT");
+    expect(finish(done.next,{facts:facts({databaseTime:new Date(done.next.acceptedAt.getTime()-1)}),command:original}).kind).toBe("UNAVAILABLE");
   });
   it("verified void replacement keeps source and exact predecessor; prior consumed award must match completed lineage/type/day/amount",()=>{
     const open=start(),complete=finalized(finish(open,{facts:facts({databaseTime:new Date(startTime.getTime()+1000)}),lockedAwardDay:"2026-12-25"}));
