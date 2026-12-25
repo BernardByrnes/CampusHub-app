@@ -160,13 +160,16 @@ BEGIN
   END IF;
   IF OLD.lifecycle='draft' AND NEW.lifecycle='approved' THEN
     IF material_changed OR NEW.approval_draft_version IS DISTINCT FROM OLD.version
-      OR NEW.approved_version IS DISTINCT FROM NEW.version OR NEW.version>=2147483647 THEN
+      OR NEW.approved_version IS DISTINCT FROM NEW.version OR NEW.version>=2147483647
+      OR NEW.approved_at<OLD.updated_at OR NEW.approval_policy_checked_at<OLD.updated_at
+      OR NEW.updated_at IS DISTINCT FROM NEW.approved_at THEN
       RAISE EXCEPTION 'Approval must bind unchanged exact draft and leave suspension capacity' USING ERRCODE='23514';
     END IF;
     RETURN NEW;
   END IF;
   IF OLD.lifecycle='approved' AND NEW.lifecycle='suspended' THEN
-    IF material_changed OR ROW(NEW.approved_by_membership_id,NEW.approval_draft_version,NEW.approved_version,
+    IF NEW.suspended_at<OLD.updated_at OR NEW.updated_at IS DISTINCT FROM NEW.suspended_at
+      OR material_changed OR ROW(NEW.approved_by_membership_id,NEW.approval_draft_version,NEW.approved_version,
       NEW.approval_policy_version,NEW.approval_policy_checked_at,NEW.approval_policy_expires_at,NEW.approved_at,NEW.compliance_affirmed)
       IS DISTINCT FROM ROW(OLD.approved_by_membership_id,OLD.approval_draft_version,OLD.approved_version,
       OLD.approval_policy_version,OLD.approval_policy_checked_at,OLD.approval_policy_expires_at,OLD.approved_at,OLD.compliance_affirmed) THEN
