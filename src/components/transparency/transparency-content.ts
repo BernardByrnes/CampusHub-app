@@ -175,14 +175,14 @@ export const transparencyContent = {
   currentBuild: {
     id: "current-build",
     eyebrow: "Be clear about today",
-    title: "What is enabled in this build",
+    title: "What this build supports",
     introduction:
-      "The items below describe the implementation foundation present today. They do not mean that a real university Pilot has launched or that every future product contract is ready.",
+      "The items below describe the engineering foundation and controlled test journeys. They do not mean that a real university Pilot has launched or that these features are available to real students.",
     enabled: [
       {
         title: "Tenant-separated foundation",
         detail:
-          "Tenant, Membership, hierarchy, and Tenant-safe data boundaries are present in the production foundation.",
+          "University-separated Membership, hierarchy, and data boundaries are present in the engineering foundation.",
       },
       {
         title: "Publications and authorised reads",
@@ -190,9 +190,14 @@ export const transparencyContent = {
           "The Publication foundation supports governed persistence, audience rules, and authorised direct and collection reads.",
       },
       {
-        title: "Campus Home Publication experience",
+        title: "Controlled engineering login and MFA",
         detail:
-          "The reviewed Home slice presents authorised campus notices and news, with detail reauthorization and bounded pagination.",
+          "Authorised test environments support password sign-in, six-digit authenticator codes, university selection, and sign-out with synthetic accounts. This is not a live account service.",
+      },
+      {
+        title: "Campus Home and scoped student reads",
+        detail:
+          "In controlled testing, Campus Home presents authorised campus notices and news, with links to Events, Opportunities, fixtures and results. Applicable list and detail reads recheck access.",
       },
       {
         title: "Immutable audit foundation",
@@ -202,9 +207,14 @@ export const transparencyContent = {
     ],
     notEnabled: [
       {
-        title: "Real account registration and login",
+        title: "Live student accounts and recovery",
         detail:
-          "Auth, verified contact channels, sessions, MFA, and account recovery are not enabled in this build.",
+          "Public account registration, verified contact channels, live student login, and account recovery are not enabled.",
+      },
+      {
+        title: "Daily Quiz and private XP history",
+        detail:
+          "Local engineering foundations exist for Daily Quiz and private XP history, but student Quiz and personal XP-history experiences are not enabled. There are no live reward claims.",
       },
       {
         title: "Poll participation",

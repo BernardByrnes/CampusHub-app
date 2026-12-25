@@ -46,6 +46,29 @@ describe("transparency content governance", () => {
     );
   });
 
+  it("distinguishes verified controlled engineering journeys from unavailable live account and private-play features", () => {
+    const foundation = transparencyContent.currentBuild.enabled;
+    const unavailable = transparencyContent.currentBuild.notEnabled;
+    expect(foundation).toContainEqual({
+      title: "Controlled engineering login and MFA",
+      detail: "Authorised test environments support password sign-in, six-digit authenticator codes, university selection, and sign-out with synthetic accounts. This is not a live account service.",
+    });
+    expect(foundation).toContainEqual({
+      title: "Campus Home and scoped student reads",
+      detail: "In controlled testing, Campus Home presents authorised campus notices and news, with links to Events, Opportunities, fixtures and results. Applicable list and detail reads recheck access.",
+    });
+    expect(unavailable).toContainEqual({
+      title: "Live student accounts and recovery",
+      detail: "Public account registration, verified contact channels, live student login, and account recovery are not enabled.",
+    });
+    expect(unavailable).toContainEqual({
+      title: "Daily Quiz and private XP history",
+      detail: "Local engineering foundations exist for Daily Quiz and private XP history, but student Quiz and personal XP-history experiences are not enabled. There are no live reward claims.",
+    });
+    expect(allCopy).not.toContain("Auth, verified contact channels, sessions, MFA, and account recovery are not enabled in this build.");
+    expect(allCopy).not.toContain("present in the production foundation");
+  });
+
   it("states the current Poll and Student Voice boundaries without future guarantees", () => {
     expect(allCopy).toContain(
       "Polls are not yet enabled in this build. CampusHub will not launch Poll participation until its privacy and storage design has completed the required review.",
