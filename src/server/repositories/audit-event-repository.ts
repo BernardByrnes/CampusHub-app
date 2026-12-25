@@ -1,8 +1,10 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { opportunityVettingRecords } from "@/server/db/schema/opportunities";
+import { sponsors, sponsorPlacements } from "@/server/db/schema/sponsorship";
+import { memberships } from "@/server/db/schema/membership";
 
 import {
   AUDIT_EVENT_CONTRACT_VERSION,
@@ -14,6 +16,11 @@ import {
   normalizeEventAuditEventFacts,
   normalizeOrganiserAuditEventFacts,
   normalizeOpportunityAssessmentAuditFacts,
+  normalizeSponsorshipAuditEventFacts,
+  canonicalizeAuditIntegrityEnvelope,
+  SPONSORSHIP_AUDIT_EVENT_TYPES,
+  type SponsorshipAuditEventType,
+  type SponsorshipAuditEventFacts,
   SPORTS_AUDIT_EVENT_TYPES,
   FIXTURE_AUDIT_EVENT_TYPES,
   RESULT_AUDIT_EVENT_TYPES,
@@ -107,6 +114,14 @@ export type OrganiserAuditMutationAppendInput = Readonly<{
   eventType: OrganiserAuditEventType;
   eventFacts: OrganiserAuditEventFacts;
 }>;
+
+/** Internal closed Sponsorship receipt. No event ID, sequence, integrity hash,
+ * key or material returned across the same-transaction business port. */
+export type SponsorshipAuditMutationAppendInput = Readonly<{
+  tenantId:string; actorMembershipId:string; resourceType:"sponsor"|"placement"; resourceId:string;
+  resourceVersion:number; eventType:SponsorshipAuditEventType; occurredAt:string; eventFacts:SponsorshipAuditEventFacts;
+}>;
+type SponsorshipAuditTransaction = Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
 
 export type OpportunityAssessmentAuditAppendInput = Readonly<{
   tenantId: string; actorMembershipId: string; opportunityId: string; checkedVersion: number; vettingRecordId: string;
@@ -840,6 +855,122 @@ export class DrizzleAuditEventRepository {
       throw new Error("Opportunity assessment audit append did not persist the signed event.");
     }
     return persisted;
+  }
+
+  /** Internal closed Sponsor/Placement append. The current synthetic business
+   * authority and exclusive Tenant/resource locks are held by the caller's
+   * transaction; call immediately after its verified write. This method does
+   * not create a grant, an authority permit, or prove an editor from a row. */
+  public async appendSponsorshipMutationInTransaction(
+    transaction:SponsorshipAuditTransaction,input:SponsorshipAuditMutationAppendInput,
+  ):Promise<SponsorshipAuditMutationAppendInput>{
+    const keys=["tenantId","actorMembershipId","resourceType","resourceId","resourceVersion","eventType","occurredAt","eventFacts"];
+    if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).length!==keys.length||
+      !keys.every(k=>Object.prototype.hasOwnProperty.call(input,k))||
+      !isUuid(input.tenantId)||!isUuid(input.actorMembershipId)||!isUuid(input.resourceId)||
+      !isPositiveInteger(input.resourceVersion)||input.resourceVersion>2147483647||
+      !SPONSORSHIP_AUDIT_EVENT_TYPES.includes(input.eventType)||typeof input.occurredAt!=="string"||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.occurredAt))
+      throw new Error("Invalid Sponsorship audit input.");
+    const occurredAt=new Date(input.occurredAt);
+    const expected=normalizeSponsorshipAuditEventFacts(input.eventFacts,input.eventType,input.resourceType,input.resourceVersion);
+    if(!Number.isFinite(occurredAt.getTime())||occurredAt.toISOString()!==input.occurredAt||!expected)
+      throw new Error("Invalid Sponsorship audit facts.");
+    const sameTime=(at:Date|null|undefined)=>at instanceof Date&&at.getTime()===occurredAt.getTime();
+    // This is actor identity/ownership only, not a real role or grant decision.
+    const actors=await transaction.select({id:memberships.id,tenantId:memberships.tenantId,lifecycle:memberships.lifecycle})
+      .from(memberships).where(and(eq(memberships.tenantId,input.tenantId),eq(memberships.id,input.actorMembershipId))).limit(2);
+    if(actors.length!==1||actors[0]?.id!==input.actorMembershipId||actors[0].tenantId!==input.tenantId||actors[0].lifecycle!=="verified")
+      throw new Error("Sponsorship audit actor mismatch.");
+    let derived:unknown=null;
+    if(input.resourceType==="sponsor"){
+      const rows=await transaction.select({id:sponsors.id,tenantId:sponsors.tenantId,version:sponsors.version,createdAt:sponsors.createdAt,updatedAt:sponsors.updatedAt,
+        createdPrecise:sql<boolean>`${sponsors.createdAt}=date_trunc('milliseconds',${sponsors.createdAt})`,
+        updatedPrecise:sql<boolean>`${sponsors.updatedAt}=date_trunc('milliseconds',${sponsors.updatedAt})`})
+        .from(sponsors).where(and(eq(sponsors.tenantId,input.tenantId),eq(sponsors.id,input.resourceId))).limit(2);
+      const row=rows[0];
+      if(rows.length!==1||!row||row.id!==input.resourceId||row.tenantId!==input.tenantId||
+        row.version!==input.resourceVersion||!sameTime(row.updatedAt)||row.updatedPrecise!==true)
+        throw new Error("Sponsorship audit Sponsor revision mismatch.");
+      if(input.eventType==="sponsor.created"&&row.version===1&&row.createdPrecise===true&&sameTime(row.createdAt))
+        derived={action:"created",version:row.version};
+      if(input.eventType==="sponsor.changed"&&row.version>=2)
+        derived={action:"changed",version:row.version};
+      // Sponsor actor and draft editor are intentionally not duplicated on the
+      // resource record; the trusted business port supplies current actor proof.
+    }else{
+      const rows=await transaction.select({id:sponsorPlacements.id,tenantId:sponsorPlacements.tenantId,version:sponsorPlacements.version,
+        lifecycle:sponsorPlacements.lifecycle,creator:sponsorPlacements.creatorMembershipId,approver:sponsorPlacements.approvedByMembershipId,
+        suspender:sponsorPlacements.suspendedByMembershipId,draftVersion:sponsorPlacements.approvalDraftVersion,approvedVersion:sponsorPlacements.approvedVersion,
+        policyVersion:sponsorPlacements.approvalPolicyVersion,affirmed:sponsorPlacements.complianceAffirmed,
+        createdAt:sponsorPlacements.createdAt,updatedAt:sponsorPlacements.updatedAt,approvedAt:sponsorPlacements.approvedAt,suspendedAt:sponsorPlacements.suspendedAt,
+        createdPrecise:sql<boolean>`${sponsorPlacements.createdAt}=date_trunc('milliseconds',${sponsorPlacements.createdAt})`,
+        updatedPrecise:sql<boolean>`${sponsorPlacements.updatedAt}=date_trunc('milliseconds',${sponsorPlacements.updatedAt})`,
+        approvedPrecise:sql<boolean|null>`${sponsorPlacements.approvedAt}=date_trunc('milliseconds',${sponsorPlacements.approvedAt})`,
+        suspendedPrecise:sql<boolean|null>`${sponsorPlacements.suspendedAt}=date_trunc('milliseconds',${sponsorPlacements.suspendedAt})`})
+        .from(sponsorPlacements).where(and(eq(sponsorPlacements.tenantId,input.tenantId),eq(sponsorPlacements.id,input.resourceId))).limit(2);
+      const row=rows[0];
+      if(rows.length!==1||!row||row.id!==input.resourceId||row.tenantId!==input.tenantId||row.version!==input.resourceVersion||
+        !sameTime(row.updatedAt)||row.updatedPrecise!==true)
+        throw new Error("Sponsorship audit Placement revision mismatch.");
+      if(row.lifecycle==="draft"&&row.approver===null&&row.approvedVersion===null&&row.draftVersion===null&&row.policyVersion===null&&
+        row.approvedAt===null&&!row.affirmed&&row.suspender===null&&row.suspendedAt===null){
+        if(input.eventType==="placement.draft_created"&&row.creator===input.actorMembershipId&&row.version===1&&row.createdPrecise===true&&sameTime(row.createdAt))
+          derived={action:"draft_created",version:row.version,lifecycle:"draft"};
+        if(input.eventType==="placement.draft_changed"&&row.version>=2)
+          derived={action:"draft_changed",version:row.version,lifecycle:"draft"};
+      }
+      if(input.eventType==="placement.approved"&&row.lifecycle==="approved"&&row.approver===input.actorMembershipId&&
+        row.approvedVersion===row.version&&row.approvedPrecise===true&&sameTime(row.approvedAt)&&row.suspender===null&&row.suspendedAt===null)
+        derived={action:"approved",lifecycle:"approved",version:row.version,approvalDraftVersion:row.draftVersion,
+          policyVersion:row.policyVersion,complianceAffirmed:row.affirmed};
+      if(input.eventType==="placement.suspended"&&row.lifecycle==="suspended"&&row.suspender===input.actorMembershipId&&
+        row.suspendedPrecise===true&&sameTime(row.suspendedAt))
+        derived={action:"suspended",lifecycle:"suspended",version:row.version,approvedVersion:row.approvedVersion};
+    }
+    const eventFacts=normalizeSponsorshipAuditEventFacts(derived,input.eventType,input.resourceType,input.resourceVersion);
+    if(!eventFacts||JSON.stringify(eventFacts)!==JSON.stringify(expected))
+      throw new Error("Sponsorship audit exact persisted facts mismatch.");
+
+    // Existing Tenant exclusive chain lock is held by the verified business
+    // transaction. Validate its latest signed head before extending; merely
+    // signing and verifying the new row with the same wrong key is insufficient.
+    const keyProvider=this.dependencies.keyProvider;
+    const validKey=(key:unknown):key is Uint8Array=>key instanceof Uint8Array&&key.byteLength>=32;
+    const latestRows=await transaction.select().from(auditEvents).where(eq(auditEvents.tenantId,input.tenantId)).orderBy(desc(auditEvents.sequence)).limit(1);
+    if(latestRows.length>1)throw new Error("Sponsorship audit ambiguous Tenant head.");
+    const previous=latestRows[0]?toAuditEvent(latestRows[0]):null;
+    const genesis="0".repeat(64);
+    if(latestRows.length===1&&(!previous||previous.tenantId!==input.tenantId||
+      !isPositiveInteger(previous.sequence)||previous.sequence>=2147483647||
+      (previous.sequence===1&&previous.previousHash!==genesis)||
+      !isPositiveInteger(previous.keyVersion)||previous.keyVersion>2147483647||
+      !validKey(keyProvider.getVerificationKey(previous.keyVersion))||!verifyAuditEvent(previous,keyProvider)))
+      throw new Error("Sponsorship audit invalid Tenant head.");
+    const key=keyProvider.getActiveSigningKey();
+    if(!key||!isPositiveInteger(key.keyVersion)||key.keyVersion>2147483647||!validKey(key.key))
+      throw new Error("Sponsorship audit signing key unavailable.");
+    const currentVerificationKey=keyProvider.getVerificationKey(key.keyVersion);
+    if(!validKey(currentVerificationKey)||currentVerificationKey.byteLength!==key.key.byteLength||
+      !timingSafeEqual(currentVerificationKey,key.key))
+      throw new Error("Sponsorship audit verification key mismatch.");
+    const signed:AuditEvent={
+      id:(this.dependencies.eventIdFactory??randomUUID)(),tenantId:input.tenantId,sequence:previous?previous.sequence+1:1,
+      eventType:input.eventType,actorMembershipId:input.actorMembershipId,resourceType:input.resourceType,resourceId:input.resourceId,
+      resourceVersion:input.resourceVersion,occurredAt,eventFacts,previousHash:previous?.currentHash??genesis,currentHash:"",
+      keyVersion:key.keyVersion,integrityFormatVersion:AUDIT_INTEGRITY_FORMAT_VERSION,eventContractVersion:AUDIT_EVENT_CONTRACT_VERSION,
+    };
+    const envelope=auditEventToIntegrityEnvelope(signed);
+    const currentHash=computeAuditCurrentHash(envelope,key.key);
+    const rows=await transaction.insert(auditEvents).values({...signed,currentHash}).returning();
+    const persisted=rows.length===1?toAuditEvent(rows[0]!):null;
+    if(!persisted||persisted.currentHash!==currentHash||
+      canonicalizeAuditIntegrityEnvelope(auditEventToIntegrityEnvelope(persisted))!==canonicalizeAuditIntegrityEnvelope(envelope)||
+      !verifyAuditEvent(persisted,keyProvider))
+      throw new Error("Sponsorship audit exact signed append mismatch.");
+    // Only the existing opaque business receipt fields; no key/hash/chain ID.
+    return Object.freeze({tenantId:input.tenantId,actorMembershipId:input.actorMembershipId,resourceType:input.resourceType,
+      resourceId:input.resourceId,resourceVersion:input.resourceVersion,eventType:input.eventType,occurredAt:input.occurredAt,eventFacts});
   }
 
   public async findAuditEventByIdForTenant(

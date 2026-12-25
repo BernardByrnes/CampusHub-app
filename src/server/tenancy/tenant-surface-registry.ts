@@ -3950,6 +3950,16 @@ export const tenantSurfaceRegistry = [
     operation: "finalizeOwnQuiz",
   },
   {
+    id: "sponsorship.audit-append",
+    category: "repository",
+    implementationPath: "src/server/repositories/audit-event-repository.ts",
+    surface: "DrizzleAuditEventRepository.appendSponsorshipMutationInTransaction",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Local unexposed closed Sponsor/Placement scoped actor and exact persisted revision/state/timestamp facts, verified current Tenant chain head and same-transaction signed append under existing business Tenant lock. Synthetic authority/key proof only; no real role or composition.",
+    requiredNegativeTestIds: ["sponsorship.audit-append-scope","audit.persistence"],
+    operation: "DrizzleAuditEventRepository.appendSponsorshipMutationInTransaction",
+  },
+  {
     id: "events.audit-append",
     category: "repository",
     implementationPath: "src/server/repositories/audit-event-repository.ts",

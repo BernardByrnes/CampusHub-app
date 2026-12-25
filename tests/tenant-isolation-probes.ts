@@ -2854,6 +2854,22 @@ function xpPersistenceProbe(): void {
   );
 }
 
+async function sponsorshipAuditAppendScopeProbe(): Promise<void> {
+  const { DrizzleAuditEventRepository } = await import("@/server/repositories/audit-event-repository");
+  const { StaticAuditIntegrityKeyProvider } = await import("@/domain/audit/audit-integrity-key-provider");
+  const scoped={tenantId:tenantAId,actorMembershipId:membershipAId,resourceId:"00000000-0000-4000-8000-0000000000a9",
+    resourceType:"sponsor",resourceVersion:1,eventType:"sponsor.created",occurredAt:"2026-12-25T12:00:00.000Z",
+    eventFacts:{action:"created",version:1}} as const;
+  const select=vi.fn(()=>({from:()=>({where:()=>({limit:async()=>[{id:membershipAId,tenantId:tenantBId,lifecycle:"verified"}]})})}));
+  const insert=vi.fn(),repo=new DrizzleAuditEventRepository({database:{select} as never,keyProvider:new StaticAuditIntegrityKeyProvider(1,new Map())});
+  await expect(repo.appendSponsorshipMutationInTransaction({select,insert} as never,{...scoped,tenantId:"invalid"})).rejects.toThrow();
+  await expect(repo.appendSponsorshipMutationInTransaction({select,insert} as never,{...scoped,resourceType:"placement"})).rejects.toThrow();
+  expect(select).not.toHaveBeenCalled();
+  await expect(repo.appendSponsorshipMutationInTransaction({select,insert} as never,scoped)).rejects.toThrow("actor mismatch");
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(insert).not.toHaveBeenCalled();
+}
+
 async function sponsorshipRepositoryScopeProbe(): Promise<void> {
   const transaction=vi.fn(async()=>{throw Error("unexpected transaction")});
   const database={transaction} as unknown as Pick<CampusHubDatabase,"transaction">;
@@ -3587,6 +3603,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "sponsors.persistence": sponsorshipPersistenceProbe,
   "sponsor-placements.persistence": sponsorshipPersistenceProbe,
   "sponsorship.repository-scope": sponsorshipRepositoryScopeProbe,
+  "sponsorship.audit-append-scope": sponsorshipAuditAppendScopeProbe,
   "quiz.repository-own-scope": quizRepositoryOwnScopeProbe,
   "xp.own-summary-scope": ownXpSummaryScopeProbe,
   "quiz.cap-lock": quizCommonCapLockProbe,
