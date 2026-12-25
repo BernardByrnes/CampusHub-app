@@ -56,7 +56,7 @@ export function DailyQuizPresentation({
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800">CampusHub · Play</p>
           <h1 id={group+"-title"} className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Daily Quiz</h1>
         </div>
-        <div className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">5 questions</div>
+        {state.kind==="ready" ? <div className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">5 questions</div> : null}
       </header>
 
       {state.kind === "ready" ? (
@@ -71,9 +71,9 @@ export function DailyQuizPresentation({
             <p className="mt-3 font-semibold">Earn up to 10 XP</p>
             <p className="mt-1 text-sm leading-6">5 XP for completing the quiz, plus 1 XP for each correct answer. The 50 XP daily cap applies.</p>
           </div>
-          <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-            <button type="button" className={secondary} onClick={onDone}>Back to campus</button>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
             <button type="button" className={primary} onClick={onStart}>Start quiz</button>
+            <button type="button" className={secondary} onClick={onDone}>Back to campus</button>
           </div>
         </>
       ) : state.kind === "question" ? (
@@ -94,15 +94,15 @@ export function DailyQuizPresentation({
               {state.question.options.map((option,index)=>{
                 const selected=state.selectedOptionId===option.id;
                 return (
-                  <label key={option.id} htmlFor={group+"-option-"+index} className={`flex min-h-14 min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-4 leading-6 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-emerald-900 ${selected ? "border-emerald-700 bg-emerald-50 text-emerald-950" : "border-slate-300 bg-white text-slate-900 hover:border-slate-500"}`}>
-                    <input type="radio" id={group+"-option-"+index} name={group+"-answers"} value={option.id} checked={selected} onChange={()=>onSelect(option.id)} className="mt-0.5 size-5 shrink-0 accent-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"/>
+                  <label key={option.id} htmlFor={group+"-option-"+index} className={`flex min-h-14 min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-4 leading-6 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-slate-950 ${selected ? "border-slate-700 bg-slate-100 text-slate-950" : "border-slate-300 bg-white text-slate-900 hover:border-slate-500"}`}>
+                    <input type="radio" id={group+"-option-"+index} name={group+"-answers"} value={option.id} checked={selected} onChange={()=>onSelect(option.id)} className="mt-0.5 size-5 shrink-0 accent-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"/>
                     <span className="min-w-0 break-words">{option.text}</span>
                   </label>
                 );
               })}
             </div>
           </fieldset>
-          <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
             {state.number > 1 ? <button type="button" className={secondary} disabled={state.pending} onClick={onBack}>Previous question</button> : <span aria-hidden="true"/>}
             <button type="button" className={primary} disabled={state.pending || !state.question.options.some(o=>o.id===state.selectedOptionId)} onClick={onContinue}>
               {state.pending ? "Submitting…" : state.number===5 ? "Finish quiz" : "Next question"}

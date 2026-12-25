@@ -12,6 +12,7 @@ describe("unmounted Daily Quiz presentation, no runtime authority",()=>{
     expect(ready).toContain("Daily Quiz");expect(ready).toContain("5 questions");
     expect(ready).toContain("Take your time");expect(ready).toContain("up to 10 XP");
     expect(ready).toContain("50 XP daily cap");expect(ready).toContain("Start quiz");
+    expect(ready.indexOf(">Start quiz</button>")).toBeLessThan(ready.indexOf(">Back to campus</button>"));
     expect(ready).not.toMatch(/correctOptionId|intentDigest|fingerprint|snapshot|<form|action=/);
   });
   it("has a labelled native radio group and disables advancing until selected, clear accessible progress",()=>{
@@ -24,6 +25,10 @@ describe("unmounted Daily Quiz presentation, no runtime authority",()=>{
     const selected=html({kind:"question",number:3,question,selectedOptionId:"opaque-b",pending:false});
     expect(selected).toMatch(/<input[^>]*checked=""[^>]*value="opaque-b"[^>]*>/);
     expect(selected).toContain(">Previous question</button>");
+    expect(selected).toContain("border-slate-700 bg-slate-100 text-slate-950");
+    expect(selected).not.toContain("border-emerald-700 bg-emerald-50");
+    expect(selected).not.toContain("5 questions</div>");
+    expect(selected).not.toContain("flex-col-reverse");
     expect(selected).not.toMatch(/<button[^>]*disabled=""[^>]*>Next question<\/button>/);
   });
   it("uses finish at the fifth question, pending prevents repeat activation",()=>{
