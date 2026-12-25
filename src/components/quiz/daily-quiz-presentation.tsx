@@ -50,9 +50,9 @@ export function DailyQuizPresentation({
   }, [state.kind, questionNumber]);
 
   return (
-    <section aria-labelledby={group+"-title"} className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 shadow-sm sm:p-8">
+    <section aria-labelledby={group+"-title"} className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 shadow-sm wrap-anywhere sm:p-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800">CampusHub · Play</p>
           <h1 id={group+"-title"} className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Daily Quiz</h1>
         </div>

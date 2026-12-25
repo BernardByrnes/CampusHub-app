@@ -1,5 +1,5 @@
 "use client";
-import {useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {useRouter} from "next/navigation";
 import {DailyQuizPresentation,type DailyQuizPresentationState} from "@/components/quiz/daily-quiz-presentation";
 import {PlayProgress} from "./play-progress";
@@ -14,6 +14,10 @@ export function PlayController({view,start,submit}:{view:PlayView;start:(choice:
  const [summary,setSummary]=useState(view.summary),[flow,setFlow]=useState<DailyQuizPresentationState>(view.currentResult?{kind:"result",result:view.currentResult}:view.edition?{kind:"ready"}:{kind:"unavailable"});
  const [notice,setNotice]=useState(view.currentResult?"Your recorded result for today.":""),[pending,setPending]=useState(false),[uncertain,setUncertain]=useState(false);
  const open=useRef<{editionId:string;attempt:Open}|null>(null),answers=useRef<Record<string,string>>({}),receipt=useRef<Submission|null>(null),busy=useRef(false);
+ const retryHeading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{
+   if(uncertain&&!pending)retryHeading.current?.focus();
+ },[uncertain,pending]);
  const router=useRouter();
  const done=()=>router.push("/");
  function showQuestion(number:1|2|3|4|5){
@@ -62,14 +66,14 @@ export function PlayController({view,start,submit}:{view:PlayView;start:(choice:
   const item:Submission={editionId:open.current.editionId,command:{...open.current.attempt.attempt,key:crypto.randomUUID(),answers:all}};
   receipt.current=item;void sendReceipt(item);
  }
- return <div className="mx-auto grid max-w-3xl gap-5">
+ return <div className="mx-auto grid w-full min-w-0 max-w-3xl grid-cols-1 gap-5 wrap-anywhere">
   {view.grace&&flow.kind!=="question"&&!uncertain&&!pending&&<div className="mx-auto w-full max-w-2xl rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
    <p className="font-semibold">Still finishing yesterday’s quiz?</p><p className="mt-1 text-sm">You have the short submission grace period to resume an already started quiz.</p>
    <button type="button" onClick={()=>void performStart("grace")} className="mt-3 min-h-11 rounded-xl border border-amber-800 px-4 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">Resume yesterday’s quiz</button>
   </div>}
   {notice&&<p role="status" className="mx-auto w-full max-w-2xl rounded-lg bg-slate-100 p-3 text-sm leading-6 text-slate-800">{notice}</p>}
   {uncertain?<section aria-labelledby="retry-quiz-heading" className="mx-auto w-full max-w-2xl rounded-2xl border border-emerald-200 bg-white p-5">
-    <h1 id="retry-quiz-heading" className="text-2xl font-semibold">{pending?"Saving your quiz…":"Your result is not yet confirmed"}</h1>
+    <h1 id="retry-quiz-heading" ref={retryHeading} tabIndex={-1} className="rounded-sm text-2xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{pending?"Saving your quiz…":"Your result is not yet confirmed"}</h1>
     <p className="mt-2 text-sm leading-6">We will not give you another award for this quiz. Retry this exact submission to recover the recorded result.</p>
     <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={pending} onClick={()=>{const item=receipt.current;if(item)void sendReceipt(item);}} className="min-h-11 rounded-xl bg-emerald-800 px-4 text-white font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">Retry same submission</button>
      <button type="button" disabled={pending} onClick={done} className="min-h-11 rounded-xl border border-slate-300 px-4 font-semibold">Back to campus</button></div>

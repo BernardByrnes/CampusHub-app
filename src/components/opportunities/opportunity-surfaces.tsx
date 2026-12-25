@@ -28,7 +28,7 @@ export function OpportunityCollectionPage({ campus, opportunities, complete }: {
     <div className="mx-auto max-w-3xl">
       <CampusHeader campus={campus} />
       <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" />
-      <h1 className="text-4xl font-semibold tracking-tight">Opportunities</h1>
+      <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Opportunities</h1>
       <p className="mt-3 leading-7 text-slate-700">Explore internships, scholarships, competitions and other opportunities available to you.</p>
       {!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
       <OpportunityList key={campus.tenantSlug} items={opportunities} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} complete={complete} />
