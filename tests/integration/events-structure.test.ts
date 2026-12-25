@@ -4,6 +4,17 @@ import { loadEnvConfig } from "@next/env";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// DB client memoizes server env on import; initialize only this opted-in
+// synthetic integration process before static imports evaluate. Never changes
+// an app env file, deployment, provider account or actual runtime privilege.
+vi.hoisted(() => {
+  if (process.env.CAMPUSHUB_DB_INTEGRATION === "1") {
+    vi.stubEnv("CAMPUSHUB_AUTH_ENGINEERING_MODE", "true");
+    vi.stubEnv("CAMPUSHUB_AUTH_URL", "http://localhost:3000");
+    vi.stubEnv("CAMPUSHUB_AUTH_SECRET", globalThis.crypto.randomUUID() + globalThis.crypto.randomUUID());
+  }
+});
 import { Pool, type PoolClient } from "pg";
 
 import { CAPABILITIES } from "@/domain/authorization/capability";
@@ -524,11 +535,6 @@ async function createAcademicYearDraft(
 }
 
 beforeAll(async () => {
-  // Only the opt-in test process: generate non-production Auth values for fixture DB proof.
-  // No env file, public endpoint, provider-secret disclosure, or real role is enabled.
-  vi.stubEnv("CAMPUSHUB_AUTH_ENGINEERING_MODE", "true");
-  vi.stubEnv("CAMPUSHUB_AUTH_URL", "http://localhost:3000");
-  vi.stubEnv("CAMPUSHUB_AUTH_SECRET", randomUUID() + randomUUID());
   pool = new Pool({ connectionString: databaseUrl });
   database = drizzle({ client: pool }) as CampusHubDatabase;
   await pool.query("select 1");
