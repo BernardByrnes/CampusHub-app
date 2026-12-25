@@ -22,6 +22,7 @@ import type {
   UpdateEventInput,
 } from "@/domain/events/events";
 import type { CampusHubDatabase } from "@/server/db/client";
+import { parseOrdinaryEventDraft } from "@/domain/events/ordinary-event-draft";
 import {
   PostgresPrivilegedMutationAuthority,
   type PrivilegedMutationTransactionDatabase,
@@ -303,11 +304,33 @@ export class PostgresAuthorizedEventManagementExecutor {
     );
   }
 
+  /** Narrow engineering Publisher route; the general management API is
+   * unchanged and remains unmounted for publication/cancellation. */
+  public async createOrdinaryDraft(request:EventManagementAuthorizationRequest,tenantId:string,input:unknown):Promise<EventMutationResult>{
+    const draft=parseOrdinaryEventDraft(input,false);
+    return draft?this.createEvent(request,tenantId,draft):{ok:false,error:"NOT_READY"};
+  }
+
+  public async updateOrdinaryDraft(request:EventManagementAuthorizationRequest,tenantId:string,eventId:string,input:unknown):Promise<EventMutationResult>{
+    const draft=parseOrdinaryEventDraft(input,true);
+    return draft?this.updateEventInternal(request,tenantId,eventId,draft,true):{ok:false,error:"NOT_READY"};
+  }
+
   public async updateEvent(
     request: EventManagementAuthorizationRequest,
     tenantId: string,
     eventId: string,
     input: UpdateEventInput,
+  ): Promise<EventMutationResult> {
+    return this.updateEventInternal(request,tenantId,eventId,input,false);
+  }
+
+  private async updateEventInternal(
+    request: EventManagementAuthorizationRequest,
+    tenantId: string,
+    eventId: string,
+    input: UpdateEventInput,
+    ordinaryOnly:boolean,
   ): Promise<EventMutationResult> {
     const repository = this.dependencies.eventRepository ?? new DrizzleEventRepository();
     let prepared: PreparedEventMutation | undefined;
@@ -318,6 +341,15 @@ export class PostgresAuthorizedEventManagementExecutor {
       this.dependencies.applicationName ?? `campushub-event-${eventId}`,
       async (transaction) => {
         const result = await repository.prepareEventMutationInTransaction(transaction, tenantId, eventId, input.expectedVersion, "edit", input);
+          if(ordinaryOnly&&typeof result!=="string"){
+            const old=result.event;
+            if(old.tenantId!==tenantId||old.id!==eventId||old.version!==input.expectedVersion||
+              old.lifecycle!=="draft"||old.visibility!=="MEMBERS"||old.audienceMode!=="entire_tenant"||old.organiserId!==null||
+              old.cancellationRetentionUntil!==null||result.currentAudience.tenantId!==tenantId||result.currentAudience.eventId!==eventId||
+              result.currentAudience.mode!=="entire_tenant"||result.currentAudience.groups.length!==0||result.history.length!==0||
+              result.audience.tenantId!==tenantId||result.audience.eventId!==eventId||result.audience.mode!=="entire_tenant"||result.audience.groups.length!==0)
+              return "NOT_READY";
+          }
         if (typeof result === "string") return result;
         prepared = result;
         return true;

@@ -122,3 +122,31 @@ describe("mandatory current Event management authority (synthetic, not a runtime
     }
   });
 });
+
+describe("ordinary Publisher draft gateway exact locked old shape",()=>{
+  it("rejects targeted, other visibility, organiser or client scope input before resource",async()=>{
+    const h=harness();
+    for(const patch of [{visibility:"PUBLIC"},{organiserId:other},{audience:{mode:"targeted",groups:[]}},{tenantId:other}]){
+      expect(await h.executor.createOrdinaryDraft(request,tenantId,{...input,...patch})).toEqual({ok:false,error:"NOT_READY"});
+    }
+    expect(h.database.transaction).not.toHaveBeenCalled();
+  });
+  it("accepts ordinary create through the unchanged default verifier",async()=>{
+    const h=harness();expect(await h.executor.createOrdinaryDraft(request,tenantId,input)).toMatchObject({ok:true,changed:true});
+    expect(h.auditEvents.appendEventMutationInTransaction).toHaveBeenCalledTimes(1);
+  });
+  it("ordinary edit rebinds exact current locked old scope, history and proposed audience",async()=>{
+    const edit={...input,expectedVersion:1},audience={tenantId,eventId,mode:"entire_tenant",groups:[]};
+    const prepared={event:{...input,id:eventId,tenantId,version:1,lifecycle:"draft",cancellationRetentionUntil:null},
+      currentAudience:audience,audience,history:[],organiser:null};
+    const okay=harness();okay.repository.prepareEventMutationInTransaction.mockResolvedValue(prepared as never);
+    expect(await okay.executor.updateOrdinaryDraft(request,tenantId,eventId,edit)).toMatchObject({ok:true,changed:true});
+    for(const bad of [{event:{...prepared.event,visibility:"PUBLIC"}},{event:{...prepared.event,organiserId:other}},
+      {event:{...prepared.event,tenantId:other}},{event:{...prepared.event,lifecycle:"published"}},{history:[{}]},
+      {currentAudience:{...audience,groups:[{}]}},{currentAudience:{...audience,tenantId:other}},{audience:{...audience,eventId:other}}]){
+      const h=harness();h.repository.prepareEventMutationInTransaction.mockResolvedValue({...prepared,...bad} as never);
+      expect(await h.executor.updateOrdinaryDraft(request,tenantId,eventId,edit)).toEqual({ok:false,error:"NOT_READY"});
+      expect(h.repository.updateEventInTransaction).not.toHaveBeenCalled();expect(h.auditEvents.appendEventMutationInTransaction).not.toHaveBeenCalled();
+    }
+  });
+});

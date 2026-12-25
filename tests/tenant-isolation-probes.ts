@@ -2592,6 +2592,19 @@ async function eventsStudentRoutesProbe(): Promise<void> {
     ),
   ).toBe(true);
 }
+async function eventPublisherDraftsProbe(): Promise<void>{
+  const {readPublisherEventDrafts,savePublisherEventDraft}=await import("@/server/events/publisher-event-drafts");
+  const {PostgresAuthorizedEventManagementExecutor}=await import("@/server/authorization/postgres-authorized-events");
+  const headers=new Headers();
+  expect(await readPublisherEventDrafts(headers,"invalid tenant")).toEqual({status:"DENIED"});
+  expect(await readPublisherEventDrafts(headers,"tenant-a","invalid")).toEqual({status:"DENIED"});
+  expect(await savePublisherEventDraft(headers,"invalid tenant",{kind:"create"},{})).toMatchObject({outcome:"DENIED"});
+  const transaction=vi.fn(),executor=new PostgresAuthorizedEventManagementExecutor({database:{transaction},authorizer:{authorize:vi.fn()},auditEvents:{appendEventMutationInTransaction:vi.fn()}} as never);
+  expect(await executor.createOrdinaryDraft({} as never,tenantAId,{tenantId:tenantBId})).toEqual({ok:false,error:"NOT_READY"});
+  expect(await executor.updateOrdinaryDraft({} as never,tenantAId,membershipAId,{tenantId:tenantBId})).toEqual({ok:false,error:"NOT_READY"});
+  expect(transaction).not.toHaveBeenCalled();
+}
+
 async function opportunityPublisherDraftsProbe(): Promise<void> {
   const { readPublisherOpportunityDrafts, savePublisherOpportunityDraft } = await import("@/server/opportunities/publisher-opportunity-drafts");
   const headers = new Headers();
@@ -3572,6 +3585,7 @@ export const tenantIsolationProbeRegistry: Readonly<
     );
   },
   "opportunity.publisher-drafts": opportunityPublisherDraftsProbe,
+  "events.publisher-drafts": eventPublisherDraftsProbe,
   "opportunity.authorized-draft": opportunityAuthorizedDraftProbe,
   "opportunity.draft-create": opportunityDraftCreateProbe,
   "opportunity.draft-edit": opportunityDraftEditProbe,

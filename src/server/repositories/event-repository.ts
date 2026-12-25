@@ -923,9 +923,11 @@ export class DrizzleEventRepository {
       }).where(and(eq(events.tenantId, tenantId), eq(events.id, eventId), eq(events.version, input.expectedVersion))).returning();
       const updated = updatedRows[0] ? toEvent(updatedRows[0]) : null;
       if (updated === null) return { ok: false, error: "PERSISTENCE_FAILED" };
-      await transaction.delete(eventAudienceCriteria).where(and(eq(eventAudienceCriteria.tenantId, tenantId), eq(eventAudienceCriteria.eventId, eventId)));
-      const criteria = audienceToRows(audience);
-      if (criteria.length > 0) await transaction.insert(eventAudienceCriteria).values(criteria);
+      if (!sameAudience(currentAudience, audience)) {
+        await transaction.delete(eventAudienceCriteria).where(and(eq(eventAudienceCriteria.tenantId, tenantId), eq(eventAudienceCriteria.eventId, eventId)));
+        const criteria = audienceToRows(audience);
+        if (criteria.length > 0) await transaction.insert(eventAudienceCriteria).values(criteria);
+      }
       return { ok: true, record: { event: updated, audience, organiser, history }, changed: true };
     } catch {
       return { ok: false, error: "PERSISTENCE_FAILED" };
