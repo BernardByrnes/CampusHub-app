@@ -2605,6 +2605,15 @@ async function eventPublisherDraftsProbe(): Promise<void>{
   expect(transaction).not.toHaveBeenCalled();
 }
 
+async function resultPublisherDraftsProbe(): Promise<void> {
+  const { readPublisherResultDrafts, savePublisherResultDraft } = await import("@/server/sports/publisher-result-drafts");
+  const headers = new Headers();
+  expect(await readPublisherResultDrafts(headers, "invalid tenant", { kind: "list" })).toEqual({ status: "DENIED" });
+  expect(await readPublisherResultDrafts(headers, "tenant-a", { kind: "edit", resultId: "invalid" })).toEqual({ status: "DENIED" });
+  expect(await readPublisherResultDrafts(headers, "tenant-a", { kind: "list", tenantId: "foreign" })).toEqual({ status: "DENIED" });
+  expect(await savePublisherResultDraft(headers, "invalid tenant", { kind: "create", fixtureId: "invalid", homeScore: 0, awayScore: 0 })).toMatchObject({ outcome: "DENIED" });
+}
+
 async function opportunityPublisherDraftsProbe(): Promise<void> {
   const { readPublisherOpportunityDrafts, savePublisherOpportunityDraft } = await import("@/server/opportunities/publisher-opportunity-drafts");
   const headers = new Headers();
@@ -3493,6 +3502,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "results.authorization": resultsAuthorizationProbe,
   "results.prepared-draft": resultPreparedDraftProbe,
   "results.authorized-prepared-draft": resultPreparedDraftAuthorityProbe,
+  "results.publisher-drafts": resultPublisherDraftsProbe,
   "results.management": resultsManagementProbe,
   "results.history-page.service": resultsHistoryPageServiceProbe,
   "results.history-page.persistence": resultsHistoryPagePersistenceProbe,
