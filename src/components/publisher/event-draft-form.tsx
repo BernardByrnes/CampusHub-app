@@ -47,7 +47,8 @@ export function EventDraftForm({draft,version,campuses,action}:{draft?:EventDraf
         </div>
         <p id="event-utc-hint" className="-mt-2 text-xs text-slate-600">Enter Coordinated Universal Time (UTC), not the browser’s local time. End time must be after start.</p>
         <label className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold">
-          <input type="checkbox" name="rsvpEnabled" value="yes" checked={fields.rsvpEnabled} disabled={pending} onChange={e=>update("rsvpEnabled",e.target.checked)} className="size-5 shrink-0 accent-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2"/>
+          {/* React form actions reset native checkbox defaults on completion; remount from retained controlled state. */}
+          <input key={pending?"pending":"settled:"+state} type="checkbox" name="rsvpEnabled" value="yes" checked={fields.rsvpEnabled} disabled={pending} onChange={e=>update("rsvpEnabled",e.target.checked)} className="size-5 shrink-0 accent-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2"/>
           Allow RSVPs when this event is published
         </label>
         {error&&<p id="event-editor-error" ref={errorRef} role="alert" tabIndex={-1} className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</p>}
