@@ -2,6 +2,7 @@ import "server-only";
 
 import { isCapabilityAuthorizationDecision, type CapabilityAuthorizationRequest, type CapabilityAuthorizer } from "@/domain/authorization/capability-authorization";
 import { CAPABILITIES } from "@/domain/authorization/capability";
+import { parseMfaSessionReference, type MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import { parseAssuranceLevel } from "@/domain/authorization/assurance-level";
 import { parseMembershipLifecycle } from "@/domain/membership/membership";
 import { parseTenantLifecycle } from "@/domain/tenancy/tenant";
@@ -47,13 +48,16 @@ export type PostponeEventCommand = Readonly<{ trustedContext: TrustedRequestCont
 export type RepublishEventCommand = Readonly<{ trustedContext: TrustedRequestContext; requestedTenantId: string; eventId: string; republish: unknown }>;
 export type CancelEventCommand = Readonly<{ trustedContext: TrustedRequestContext; requestedTenantId: string; eventId: string; cancel: unknown }>;
 
+/** Private provider-derived proof, never a request-body field or standalone permit. */
+export type EventManagementAuthorizationRequest = CapabilityAuthorizationRequest & Readonly<{ mfaSessionReference: MfaSessionReference }>;
+
 export type AuthorizedEventManagementGateway = Readonly<{
-  createEvent(request: CapabilityAuthorizationRequest, tenantId: string, input: CreateEventInput): Promise<EventMutationResult>;
-  updateEvent(request: CapabilityAuthorizationRequest, tenantId: string, eventId: string, input: UpdateEventInput): Promise<EventMutationResult>;
-  publishEvent(request: CapabilityAuthorizationRequest, tenantId: string, eventId: string, input: PublishEventInput): Promise<EventMutationResult>;
-  postponeEvent(request: CapabilityAuthorizationRequest, tenantId: string, eventId: string, input: PostponeEventInput): Promise<EventMutationResult>;
-  republishEvent(request: CapabilityAuthorizationRequest, tenantId: string, eventId: string, input: RepublishEventInput): Promise<EventMutationResult>;
-  cancelEvent(request: CapabilityAuthorizationRequest, tenantId: string, eventId: string, input: CancelEventInput): Promise<EventMutationResult>;
+  createEvent(request: EventManagementAuthorizationRequest, tenantId: string, input: CreateEventInput): Promise<EventMutationResult>;
+  updateEvent(request: EventManagementAuthorizationRequest, tenantId: string, eventId: string, input: UpdateEventInput): Promise<EventMutationResult>;
+  publishEvent(request: EventManagementAuthorizationRequest, tenantId: string, eventId: string, input: PublishEventInput): Promise<EventMutationResult>;
+  postponeEvent(request: EventManagementAuthorizationRequest, tenantId: string, eventId: string, input: PostponeEventInput): Promise<EventMutationResult>;
+  republishEvent(request: EventManagementAuthorizationRequest, tenantId: string, eventId: string, input: RepublishEventInput): Promise<EventMutationResult>;
+  cancelEvent(request: EventManagementAuthorizationRequest, tenantId: string, eventId: string, input: CancelEventInput): Promise<EventMutationResult>;
 }>;
 
 export type EventManagementServiceDependencies = Readonly<{
@@ -173,82 +177,97 @@ function map(result: EventMutationResult, outcome: "CREATED" | "UPDATED" | "PUBL
 export class EventManagementService {
   public constructor(private readonly dependencies: EventManagementServiceDependencies) {}
 
-  private async authorized(context: TrustedRequestContext, tenantId: string): Promise<boolean> {
+  private async authorized(
+    context: TrustedRequestContext,
+    tenantId: string,
+    reference: MfaSessionReference,
+  ): Promise<EventManagementAuthorizationRequest | null> {
+    const mfaSessionReference = parseMfaSessionReference(reference);
+    if (!mfaSessionReference || mfaSessionReference.identitySubjectId !== context.identitySubjectId) return null;
+    const authorizationRequest = request(context, tenantId);
     try {
-      const decision = await this.dependencies.capabilityAuthorizer.authorize(request(context, tenantId));
-      return isCapabilityAuthorizationDecision(decision) && decision.allowed;
+      const decision = await this.dependencies.capabilityAuthorizer.authorize(authorizationRequest);
+      return isCapabilityAuthorizationDecision(decision) && decision.allowed
+        ? { ...authorizationRequest, mfaSessionReference }
+        : null;
     } catch {
-      return false;
+      return null;
     }
   }
 
-  public async createEvent(command: CreateEventCommand): Promise<EventManagementResult> {
+  public async createEvent(command: CreateEventCommand, mfaSessionReference: MfaSessionReference): Promise<EventManagementResult> {
     if (!scoped(command, ["trustedContext", "requestedTenantId", "event"])) return denied("INVALID_INPUT");
     const input = parseCreate(command.event);
     if (input === null) return denied("INVALID_INPUT");
-    if (!(await this.authorized(command.trustedContext, command.requestedTenantId))) return denied("PERMISSION_DENIED");
+    const authorizationRequest = await this.authorized(command.trustedContext, command.requestedTenantId, mfaSessionReference);
+    if (!authorizationRequest) return denied("PERMISSION_DENIED");
     try {
-      return map(await this.dependencies.gateway.createEvent(request(command.trustedContext, command.requestedTenantId), command.requestedTenantId, input), "CREATED");
+      return map(await this.dependencies.gateway.createEvent(authorizationRequest, command.requestedTenantId, input), "CREATED");
     } catch {
       return denied("PERSISTENCE_FAILED");
     }
   }
 
-  public async editEvent(command: EditEventCommand): Promise<EventManagementResult> {
+  public async editEvent(command: EditEventCommand, mfaSessionReference: MfaSessionReference): Promise<EventManagementResult> {
     if (!scoped(command, ["trustedContext", "requestedTenantId", "eventId", "edit"]) || !isUuid(command.eventId)) return denied("INVALID_INPUT");
     const input = parseUpdate(command.edit);
     if (input === null) return denied("INVALID_INPUT");
-    if (!(await this.authorized(command.trustedContext, command.requestedTenantId))) return denied("PERMISSION_DENIED");
+    const authorizationRequest = await this.authorized(command.trustedContext, command.requestedTenantId, mfaSessionReference);
+    if (!authorizationRequest) return denied("PERMISSION_DENIED");
     try {
-      return map(await this.dependencies.gateway.updateEvent(request(command.trustedContext, command.requestedTenantId), command.requestedTenantId, command.eventId, input), "UPDATED");
+      return map(await this.dependencies.gateway.updateEvent(authorizationRequest, command.requestedTenantId, command.eventId, input), "UPDATED");
     } catch {
       return denied("PERSISTENCE_FAILED");
     }
   }
 
-  public async publishEvent(command: PublishEventCommand): Promise<EventManagementResult> {
+  public async publishEvent(command: PublishEventCommand, mfaSessionReference: MfaSessionReference): Promise<EventManagementResult> {
     if (!scoped(command, ["trustedContext", "requestedTenantId", "eventId", "publish"]) || !isUuid(command.eventId)) return denied("INVALID_INPUT");
     const input = parsePublish(command.publish);
     if (input === null) return denied("INVALID_INPUT");
-    if (!(await this.authorized(command.trustedContext, command.requestedTenantId))) return denied("PERMISSION_DENIED");
+    const authorizationRequest = await this.authorized(command.trustedContext, command.requestedTenantId, mfaSessionReference);
+    if (!authorizationRequest) return denied("PERMISSION_DENIED");
     try {
-      return map(await this.dependencies.gateway.publishEvent(request(command.trustedContext, command.requestedTenantId), command.requestedTenantId, command.eventId, input), "PUBLISHED");
+      return map(await this.dependencies.gateway.publishEvent(authorizationRequest, command.requestedTenantId, command.eventId, input), "PUBLISHED");
     } catch {
       return denied("PERSISTENCE_FAILED");
     }
   }
 
-  public async postponeEvent(command: PostponeEventCommand): Promise<EventManagementResult> {
+  public async postponeEvent(command: PostponeEventCommand, mfaSessionReference: MfaSessionReference): Promise<EventManagementResult> {
     if (!scoped(command, ["trustedContext", "requestedTenantId", "eventId", "postpone"]) || !isUuid(command.eventId)) return denied("INVALID_INPUT");
     const input = parsePostpone(command.postpone);
     if (input === null) return denied("INVALID_INPUT");
-    if (!(await this.authorized(command.trustedContext, command.requestedTenantId))) return denied("PERMISSION_DENIED");
+    const authorizationRequest = await this.authorized(command.trustedContext, command.requestedTenantId, mfaSessionReference);
+    if (!authorizationRequest) return denied("PERMISSION_DENIED");
     try {
-      return map(await this.dependencies.gateway.postponeEvent(request(command.trustedContext, command.requestedTenantId), command.requestedTenantId, command.eventId, input), "POSTPONED");
+      return map(await this.dependencies.gateway.postponeEvent(authorizationRequest, command.requestedTenantId, command.eventId, input), "POSTPONED");
     } catch {
       return denied("PERSISTENCE_FAILED");
     }
   }
 
-  public async republishEvent(command: RepublishEventCommand): Promise<EventManagementResult> {
+  public async republishEvent(command: RepublishEventCommand, mfaSessionReference: MfaSessionReference): Promise<EventManagementResult> {
     if (!scoped(command, ["trustedContext", "requestedTenantId", "eventId", "republish"]) || !isUuid(command.eventId)) return denied("INVALID_INPUT");
     const input = parseRepublish(command.republish);
     if (input === null) return denied("INVALID_INPUT");
-    if (!(await this.authorized(command.trustedContext, command.requestedTenantId))) return denied("PERMISSION_DENIED");
+    const authorizationRequest = await this.authorized(command.trustedContext, command.requestedTenantId, mfaSessionReference);
+    if (!authorizationRequest) return denied("PERMISSION_DENIED");
     try {
-      return map(await this.dependencies.gateway.republishEvent(request(command.trustedContext, command.requestedTenantId), command.requestedTenantId, command.eventId, input), "REPUBLISHED");
+      return map(await this.dependencies.gateway.republishEvent(authorizationRequest, command.requestedTenantId, command.eventId, input), "REPUBLISHED");
     } catch {
       return denied("PERSISTENCE_FAILED");
     }
   }
 
-  public async cancelEvent(command: CancelEventCommand): Promise<EventManagementResult> {
+  public async cancelEvent(command: CancelEventCommand, mfaSessionReference: MfaSessionReference): Promise<EventManagementResult> {
     if (!scoped(command, ["trustedContext", "requestedTenantId", "eventId", "cancel"]) || !isUuid(command.eventId)) return denied("INVALID_INPUT");
     const input = parseCancel(command.cancel);
     if (input === null) return denied("INVALID_INPUT");
-    if (!(await this.authorized(command.trustedContext, command.requestedTenantId))) return denied("PERMISSION_DENIED");
+    const authorizationRequest = await this.authorized(command.trustedContext, command.requestedTenantId, mfaSessionReference);
+    if (!authorizationRequest) return denied("PERMISSION_DENIED");
     try {
-      return map(await this.dependencies.gateway.cancelEvent(request(command.trustedContext, command.requestedTenantId), command.requestedTenantId, command.eventId, input), "CANCELLED");
+      return map(await this.dependencies.gateway.cancelEvent(authorizationRequest, command.requestedTenantId, command.eventId, input), "CANCELLED");
     } catch {
       return denied("PERSISTENCE_FAILED");
     }

@@ -5,6 +5,9 @@ import { sql } from "drizzle-orm";
 
 import { CAPABILITIES } from "@/domain/authorization/capability";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
+import type { EventManagementAuthorizationRequest } from "@/application/events/manage-events";
+import { parseMfaSessionReference } from "@/domain/authorization/mfa-session-reference";
+import { isUuid } from "@/domain/identifiers/uuid";
 import {
   EVENT_AUDIT_EVENT_TYPES,
   type EventAuditEventFacts,
@@ -86,6 +89,7 @@ function runtimeAuthorityIsSafe(
       and has_table_privilege(current_user, 'public.audit_events', 'SELECT')
       and has_table_privilege(current_user, 'public.audit_events', 'INSERT')
       and not has_table_privilege(current_user, 'public.audit_events', 'UPDATE')
+      and not has_any_column_privilege(current_user, 'public.audit_events', 'UPDATE')
       and not has_table_privilege(current_user, 'public.audit_events', 'DELETE')
       and not has_table_privilege(current_user, 'public.audit_events', 'TRUNCATE')
       and not has_table_privilege(current_user, 'public.audit_events', 'TRIGGER')
@@ -93,6 +97,7 @@ function runtimeAuthorityIsSafe(
       and has_table_privilege(current_user, 'public.event_lifecycle_history', 'SELECT')
       and has_table_privilege(current_user, 'public.event_lifecycle_history', 'INSERT')
       and not has_table_privilege(current_user, 'public.event_lifecycle_history', 'UPDATE')
+      and not has_any_column_privilege(current_user, 'public.event_lifecycle_history', 'UPDATE')
       and not has_table_privilege(current_user, 'public.event_lifecycle_history', 'DELETE')
       and not has_table_privilege(current_user, 'public.event_lifecycle_history', 'TRUNCATE')
       and not has_table_privilege(current_user, 'public.event_lifecycle_history', 'TRIGGER')
@@ -108,11 +113,13 @@ function runtimeAuthorityIsSafe(
            or authority_role.oid = audit_table.relowner
            or authority_role.oid = history_table.relowner
            or has_table_privilege(authority_role.rolname, 'public.audit_events', 'UPDATE')
+           or has_any_column_privilege(authority_role.rolname, 'public.audit_events', 'UPDATE')
            or has_table_privilege(authority_role.rolname, 'public.audit_events', 'DELETE')
            or has_table_privilege(authority_role.rolname, 'public.audit_events', 'TRUNCATE')
            or has_table_privilege(authority_role.rolname, 'public.audit_events', 'TRIGGER')
            or has_table_privilege(authority_role.rolname, 'public.audit_events', 'REFERENCES')
            or has_table_privilege(authority_role.rolname, 'public.event_lifecycle_history', 'UPDATE')
+           or has_any_column_privilege(authority_role.rolname, 'public.event_lifecycle_history', 'UPDATE')
            or has_table_privilege(authority_role.rolname, 'public.event_lifecycle_history', 'DELETE')
            or has_table_privilege(authority_role.rolname, 'public.event_lifecycle_history', 'TRUNCATE')
            or has_table_privilege(authority_role.rolname, 'public.event_lifecycle_history', 'TRIGGER')
@@ -140,8 +147,8 @@ function isAuthorizedRequest(
   request: CapabilityAuthorizationRequest,
   tenantId: string,
 ): boolean {
-  return request.actor.tenantId === tenantId &&
-    request.scope.tenantId === tenantId &&
+  return isUuid(tenantId) && request?.actor?.tenantId === tenantId &&
+    request?.scope?.tenantId === tenantId &&
     request.capability === CAPABILITIES.EVENT_MANAGE &&
     request.scope.module === "event" &&
     request.scope.resource === "event";
@@ -161,14 +168,19 @@ export class PostgresAuthorizedEventManagementExecutor {
   ) {}
 
   private async execute(
-    request: CapabilityAuthorizationRequest,
+    request: EventManagementAuthorizationRequest,
     tenantId: string,
+    resourceId: string,
     applicationName: string,
     prepareResource: (transaction: EventTransactionDatabase) => Promise<true | EventMutationError>,
     mutation: (transaction: EventTransactionDatabase, actorMembershipId: string, databaseTime: Date) => Promise<EventMutationResult>,
     action: EventAuditEventFacts["action"],
   ): Promise<EventMutationResult> {
-    if (!isAuthorizedRequest(request, tenantId)) return { ok: false, error: "PERMISSION_DENIED" };
+    const mfaSessionReference = parseMfaSessionReference(request?.mfaSessionReference);
+    if (!isAuthorizedRequest(request, tenantId) || !mfaSessionReference ||
+        mfaSessionReference.identitySubjectId !== request.actor.identitySubjectId) return { ok: false, error: "PERMISSION_DENIED" };
+    if (!isUuid(resourceId)) return { ok: false, error: "PERMISSION_DENIED" };
+    let denial: EventMutationError = "PERSISTENCE_FAILED";
     const authority = this.dependencies.authority ?? new PostgresPrivilegedMutationAuthority();
     try {
       return await this.dependencies.database.transaction(async (transaction) => {
@@ -194,6 +206,7 @@ export class PostgresAuthorizedEventManagementExecutor {
           capability: CAPABILITIES.EVENT_MANAGE,
           moduleScope: "event",
           resource: "event",
+          mfaSessionReference,
           prepareResource: async () => {
             const prepared = await prepareResource(transaction);
             if (prepared !== true) return prepared;
@@ -207,6 +220,13 @@ export class PostgresAuthorizedEventManagementExecutor {
           guardedMutation: async ({ actorMembershipId, databaseTime }) => {
             const result = await mutation(transaction, actorMembershipId, databaseTime);
             if (!result.ok) return result;
+            if (result.record.event.tenantId !== tenantId || result.record.event.id !== resourceId ||
+                result.record.audience.tenantId !== tenantId || result.record.audience.eventId !== resourceId ||
+                ((action === "created" || action === "changed") &&
+                  (result.record.event.lifecycle !== "draft" || result.record.history.length !== 0)) ||
+                (action === "created" && (!result.changed || result.record.event.version !== 1))) {
+              throw new Error("Event mutation result was not bound to its prepared resource.");
+            }
             if (result.changed) {
               const facts: EventAuditEventFacts = action === "postponed" || action === "republished" || action === "cancelled"
                 ? {
@@ -220,37 +240,45 @@ export class PostgresAuthorizedEventManagementExecutor {
                     lifecycle: result.record.event.lifecycle,
                     version: result.record.event.version,
                   };
-              await this.dependencies.auditEvents.appendEventMutationInTransaction(transaction, {
+              const eventType = eventAuditType(action);
+              const auditEvent = await this.dependencies.auditEvents.appendEventMutationInTransaction(transaction, {
                 tenantId: result.record.event.tenantId,
                 actorMembershipId,
                 resourceId: result.record.event.id,
                 resourceVersion: result.record.event.version,
                 occurredAt: databaseTime,
-                eventType: eventAuditType(action),
+                eventType,
                 eventFacts: facts,
               });
+              if (auditEvent.tenantId !== tenantId || auditEvent.actorMembershipId !== actorMembershipId ||
+                  auditEvent.resourceType !== "event" || auditEvent.resourceId !== resourceId ||
+                  auditEvent.resourceVersion !== result.record.event.version || auditEvent.eventType !== eventType ||
+                  auditEvent.occurredAt.getTime() !== databaseTime.getTime() ||
+                  Object.keys(auditEvent.eventFacts).length !== Object.keys(facts).length ||
+                  Object.entries(facts).some(([key, value]) => (auditEvent.eventFacts as Record<string, unknown>)[key] !== value)) {
+                throw new Error("Event audit result did not match the mutation.");
+              }
             }
             return result;
           },
         });
-        if (outcome.ok) {
-          if (!outcome.value.ok && outcome.value.error === "PERSISTENCE_FAILED") {
-            throw new Error("Event persistence failed; rolling back transaction.");
-          }
-          return outcome.value;
+        if (!outcome.ok) {
+          denial = outcome.code;
+          throw new Error("Event mutation denied; rolling back transaction.");
         }
-        if (outcome.code === "PERSISTENCE_FAILED") {
-          throw new Error("Event persistence failed; rolling back transaction.");
+        if (!outcome.value.ok) {
+          denial = outcome.value.error;
+          throw new Error("Event mutation failed; rolling back transaction.");
         }
-        return { ok: false, error: outcome.code };
+        return outcome.value;
       });
     } catch {
-      return { ok: false, error: "PERSISTENCE_FAILED" };
+      return { ok: false, error: denial };
     }
   }
 
   public async createEvent(
-    request: CapabilityAuthorizationRequest,
+    request: EventManagementAuthorizationRequest,
     tenantId: string,
     input: CreateEventInput,
   ): Promise<EventMutationResult> {
@@ -260,6 +288,7 @@ export class PostgresAuthorizedEventManagementExecutor {
     return this.execute(
       request,
       tenantId,
+      eventId,
       this.dependencies.applicationName ?? `campushub-event-${eventId}`,
       async (transaction) => {
         const result = await repository.prepareCreateEventInTransaction(transaction, tenantId, eventId, input);
@@ -275,7 +304,7 @@ export class PostgresAuthorizedEventManagementExecutor {
   }
 
   public async updateEvent(
-    request: CapabilityAuthorizationRequest,
+    request: EventManagementAuthorizationRequest,
     tenantId: string,
     eventId: string,
     input: UpdateEventInput,
@@ -285,6 +314,7 @@ export class PostgresAuthorizedEventManagementExecutor {
     return this.execute(
       request,
       tenantId,
+      eventId,
       this.dependencies.applicationName ?? `campushub-event-${eventId}`,
       async (transaction) => {
         const result = await repository.prepareEventMutationInTransaction(transaction, tenantId, eventId, input.expectedVersion, "edit", input);
@@ -300,7 +330,7 @@ export class PostgresAuthorizedEventManagementExecutor {
   }
 
   public async publishEvent(
-    request: CapabilityAuthorizationRequest,
+    request: EventManagementAuthorizationRequest,
     tenantId: string,
     eventId: string,
     input: PublishEventInput,
@@ -310,6 +340,7 @@ export class PostgresAuthorizedEventManagementExecutor {
     return this.execute(
       request,
       tenantId,
+      eventId,
       this.dependencies.applicationName ?? `campushub-event-${eventId}`,
       async (transaction) => {
         const result = await repository.prepareEventMutationInTransaction(transaction, tenantId, eventId, input.expectedVersion, "publish");
@@ -325,7 +356,7 @@ export class PostgresAuthorizedEventManagementExecutor {
   }
 
   public async postponeEvent(
-    request: CapabilityAuthorizationRequest,
+    request: EventManagementAuthorizationRequest,
     tenantId: string,
     eventId: string,
     input: PostponeEventInput,
@@ -335,6 +366,7 @@ export class PostgresAuthorizedEventManagementExecutor {
     return this.execute(
       request,
       tenantId,
+      eventId,
       this.dependencies.applicationName ?? `campushub-event-${eventId}`,
       async (transaction) => {
         const result = await repository.prepareEventMutationInTransaction(transaction, tenantId, eventId, input.expectedVersion, "postpone", input);
@@ -350,7 +382,7 @@ export class PostgresAuthorizedEventManagementExecutor {
   }
 
   public async republishEvent(
-    request: CapabilityAuthorizationRequest,
+    request: EventManagementAuthorizationRequest,
     tenantId: string,
     eventId: string,
     input: RepublishEventInput,
@@ -360,6 +392,7 @@ export class PostgresAuthorizedEventManagementExecutor {
     return this.execute(
       request,
       tenantId,
+      eventId,
       this.dependencies.applicationName ?? `campushub-event-${eventId}`,
       async (transaction) => {
         const result = await repository.prepareEventMutationInTransaction(transaction, tenantId, eventId, input.expectedVersion, "republish", input);
@@ -375,7 +408,7 @@ export class PostgresAuthorizedEventManagementExecutor {
   }
 
   public async cancelEvent(
-    request: CapabilityAuthorizationRequest,
+    request: EventManagementAuthorizationRequest,
     tenantId: string,
     eventId: string,
     input: CancelEventInput,
@@ -385,6 +418,7 @@ export class PostgresAuthorizedEventManagementExecutor {
     return this.execute(
       request,
       tenantId,
+      eventId,
       this.dependencies.applicationName ?? `campushub-event-${eventId}`,
       async (transaction) => {
         const result = await repository.prepareEventMutationInTransaction(transaction, tenantId, eventId, input.expectedVersion, "cancel", input);

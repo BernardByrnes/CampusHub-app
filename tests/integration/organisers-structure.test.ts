@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool, type PoolClient } from "pg";
 
 import { CAPABILITIES } from "@/domain/authorization/capability";
@@ -22,12 +22,16 @@ import { DrizzleRoleGrantRepository } from "@/server/repositories/role-grant-rep
 import { DrizzleTenantRepository } from "@/server/repositories/tenant-repository";
 import {
   auditEvents,
+  authUsers,
+  authSessions,
+  authTwoFactors,
   campuses,
   events,
   guildTerms,
   memberships,
   organisers,
   roleGrants,
+  tenantModuleStates,
   tenants,
 } from "@/server/db/schema";
 
@@ -82,6 +86,13 @@ async function createGraph() {
   const membershipId = membership[0]?.id;
   const identitySubjectId = membership[0]?.identitySubjectId;
   if (membershipId === undefined || identitySubjectId === undefined) throw new Error("Membership insert returned no row.");
+  // Adjacent historical Event attribution tests now require a current synthetic DB proof and enabled Event module.
+  // Organiser authorization itself is unchanged; this is not a signed-provider or restricted-role fixture.
+  await getDatabase().insert(tenantModuleStates).values({ tenantId, module: "event", enabled: true });
+  const sessionId = randomUUID(), createdAt = new Date(Date.now() - 1_000);
+  await getDatabase().insert(authUsers).values({ id: identitySubjectId, name: "Synthetic Event attribution account", email: `${identitySubjectId}@example.invalid`, twoFactorEnabled: true });
+  await getDatabase().insert(authTwoFactors).values({ id: randomUUID(), userId: identitySubjectId, secret: "fixture-not-a-valid-provider-secret", backupCodes: "fixture-no-recovery-codes", verified: true });
+  await getDatabase().insert(authSessions).values({ id: sessionId, userId: identitySubjectId, token: randomUUID(), createdAt, mfaVerifiedAt: createdAt, expiresAt: new Date(createdAt.getTime() + 3_600_000) });
   const term = await getDatabase().insert(guildTerms).values({ tenantId, label: "Organiser Term", startsAt: new Date("2026-01-01T00:00:00.000Z"), endsAt: TERM_END, status: "active" }).returning({ id: guildTerms.id });
   const guildTermId = term[0]?.id;
   if (guildTermId === undefined) throw new Error("Guild Term insert returned no row.");
@@ -90,7 +101,7 @@ async function createGraph() {
   const organiserGrantId = organiserGrant[0]?.id;
   const eventGrantId = eventGrant[0]?.id;
   if (organiserGrantId === undefined || eventGrantId === undefined) throw new Error("Role Grant insert returned no row.");
-  return { tenantId, campusId, membershipId, identitySubjectId, guildTermId, organiserGrantId, eventGrantId };
+  return { tenantId, campusId, membershipId, identitySubjectId, guildTermId, organiserGrantId, eventGrantId, sessionId };
 }
 
 function request(graph: Awaited<ReturnType<typeof createGraph>>, capability: typeof CAPABILITIES.ORGANISER_MANAGE | typeof CAPABILITIES.EVENT_MANAGE) {
@@ -98,6 +109,7 @@ function request(graph: Awaited<ReturnType<typeof createGraph>>, capability: typ
     actor: { identitySubjectId: graph.identitySubjectId, tenantId: graph.tenantId, membershipId: graph.membershipId },
     context: { tenantStatus: "active" as const, membershipStatus: "verified" as const, assuranceLevel: "L2" as const },
     capability,
+    mfaSessionReference: { identitySubjectId: graph.identitySubjectId, sessionId: graph.sessionId },
     scope: capability === CAPABILITIES.ORGANISER_MANAGE
       ? { tenantId: graph.tenantId, module: "tenant" as const, resource: "organiser" }
       : { tenantId: graph.tenantId, module: "event" as const, resource: "event" },
@@ -265,12 +277,15 @@ async function backendPid(client: PoolClient): Promise<number> {
 }
 
 beforeAll(async () => {
+  vi.stubEnv("CAMPUSHUB_AUTH_ENGINEERING_MODE", "true");
+  vi.stubEnv("CAMPUSHUB_AUTH_URL", "http://localhost:3000");
+  vi.stubEnv("CAMPUSHUB_AUTH_SECRET", randomUUID() + randomUUID());
   pool = new Pool({ connectionString: databaseUrl });
   database = drizzle({ client: pool }) as CampusHubDatabase;
   await pool.query("select 1");
 });
 
-afterAll(async () => { await pool?.end(); });
+afterAll(async () => { await pool?.end(); vi.unstubAllEnvs(); });
 
 describe("real PostgreSQL Organiser Core", () => {
   it("creates, edits, audits and isolates Organisers, and attaches them to Events", async () => {

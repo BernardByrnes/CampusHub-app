@@ -50,9 +50,9 @@ export type PrivilegedMutationAuthorityOptions<T> = Readonly<{
   resource: string;
   /**
    * Mandatory for Publication create/edit/publish, Opportunity manage/publish,
-   * and exact unexposed Sports result drafts. When
+   * exact unexposed Sports result drafts, and Event management. When
    * supplied, it must match the actor and pass the transaction-local MFA
-   * proof. Existing Event/Organiser callers retain their previous contract.
+   * proof. Existing Organiser callers retain their previous contract.
    */
   mfaSessionReference?: MfaSessionReference;
   prepareResource: () => Promise<true | PrivilegedMutationDenied["code"]>;
@@ -161,6 +161,11 @@ export class PostgresPrivilegedMutationAuthority {
         options.capability === CAPABILITIES.OPPORTUNITY_MANAGE ||
         options.capability === CAPABILITIES.OPPORTUNITY_PUBLISH;
       const sportsResultMutation = options.capability === CAPABILITIES.SPORT_MANAGE;
+      const eventMutation = options.capability === CAPABILITIES.EVENT_MANAGE;
+      if (eventMutation &&
+          (options.moduleScope !== "event" || options.resource !== "event")) {
+        return { ok: false, code: "PERMISSION_DENIED" };
+      }
       if (sportsResultMutation &&
           (options.moduleScope !== "sports" || options.resource !== "result")) {
         return { ok: false, code: "PERMISSION_DENIED" };
@@ -180,7 +185,7 @@ export class PostgresPrivilegedMutationAuthority {
           ? null
           : parseMfaSessionReference(options.mfaSessionReference);
       if (
-        ((publicationMutation || opportunityMutation || sportsResultMutation) && parsedMfaReference === null) ||
+        ((publicationMutation || opportunityMutation || sportsResultMutation || eventMutation) && parsedMfaReference === null) ||
         (options.mfaSessionReference !== undefined &&
           (parsedMfaReference === null ||
             parsedMfaReference.identitySubjectId !==
@@ -189,9 +194,9 @@ export class PostgresPrivilegedMutationAuthority {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
       const mfaReference = parsedMfaReference;
-      // Privileged Opportunity and Sports result drafts use the same explicit-state gate.
+      // Privileged Event, Opportunity and Sports result mutations use the same explicit-state gate.
       // This does not introduce optional-module configuration or change student reads.
-      const requireEnabledModuleState = publicationMutation || opportunityMutation || sportsResultMutation;
+      const requireEnabledModuleState = publicationMutation || opportunityMutation || sportsResultMutation || eventMutation;
 
       const initialAuthority = await this.lockAndReadAuthority(
         database,

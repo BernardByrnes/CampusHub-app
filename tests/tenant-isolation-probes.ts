@@ -3154,7 +3154,7 @@ async function eventManagementProbe(): Promise<void> {
       },
       requestedTenantId: tenantBId,
       event: {},
-    }),
+    }, { identitySubjectId: "event-probe", sessionId: "synthetic-provider-session" }),
   ).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
   expect(gatewayCalled).toBe(false);
 }
@@ -3172,12 +3172,19 @@ async function eventAuthorizationProbe(): Promise<void> {
         context: { tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L2" },
         capability: "publication.create" as never,
         scope: { tenantId: tenantAId, module: "event", resource: "event" },
+        mfaSessionReference: { identitySubjectId: "event-probe", sessionId: "synthetic-provider-session" },
       },
       tenantAId,
       publicationId,
       { expectedVersion: 1 },
     ),
   ).resolves.toEqual({ ok: false, error: "PERMISSION_DENIED" });
+  await expect(executor.publishEvent({
+    actor: { identitySubjectId: "event-probe", tenantId: tenantAId, membershipId: membershipAId },
+    context: { tenantStatus: "active", membershipStatus: "verified", assuranceLevel: "L2" },
+    capability: "event.manage",
+    scope: { tenantId: tenantAId, module: "event", resource: "event" },
+  } as never, tenantAId, publicationId, { expectedVersion: 1 })).resolves.toEqual({ ok: false, error: "PERMISSION_DENIED" });
 }
 
 function organiserPersistenceProbe(): void {

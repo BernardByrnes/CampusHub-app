@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool, type PoolClient } from "pg";
 
 import { CAPABILITIES } from "@/domain/authorization/capability";
@@ -21,6 +21,9 @@ import { DrizzleRoleGrantRepository } from "@/server/repositories/role-grant-rep
 import { DrizzleTenantRepository } from "@/server/repositories/tenant-repository";
 import {
   auditEvents,
+  authUsers,
+  authSessions,
+  authTwoFactors,
   campuses,
   eventAudienceCriteria,
   eventLifecycleHistory,
@@ -29,6 +32,7 @@ import {
   memberships,
   roleGrants,
   tenantAcademicYearConfig,
+  tenantModuleStates,
   tenants,
 } from "@/server/db/schema";
 
@@ -77,8 +81,16 @@ async function createGraph() {
   }).returning({ id: campuses.id });
   const campusId = campusRows[0]?.id;
   if (campusId === undefined) throw new Error("Campus insert returned no row.");
+  await getDatabase().insert(tenantModuleStates).values({ tenantId, module: "event", enabled: true });
+  // Synthetic database-side session proof for the historical business fixtures, not a signed provider login.
+  // The independent signed integration proves the actual provider reference; these values cannot be used by an end user.
+  const subject = nextSlug("identity"), sessionId = randomUUID();
+  const createdAt = new Date(Date.now() - 1_000);
+  await getDatabase().insert(authUsers).values({ id: subject, name: "Synthetic Event test account", email: `${subject}@example.invalid`, twoFactorEnabled: true });
+  await getDatabase().insert(authTwoFactors).values({ id: randomUUID(), userId: subject, secret: "fixture-not-a-valid-provider-secret", backupCodes: "fixture-no-recovery-codes", verified: true });
+  await getDatabase().insert(authSessions).values({ id: sessionId, userId: subject, token: randomUUID(), createdAt, mfaVerifiedAt: createdAt, expiresAt: new Date(createdAt.getTime() + 3_600_000) });
   const membershipRows = await getDatabase().insert(memberships).values({
-    tenantId, identitySubjectId: nextSlug("identity"), assuranceLevel: "L2", lifecycle: "verified",
+    tenantId, identitySubjectId: subject, assuranceLevel: "L2", lifecycle: "verified",
   }).returning({ id: memberships.id });
   const membershipId = membershipRows[0]?.id;
   if (membershipId === undefined) throw new Error("Membership insert returned no row.");
@@ -92,7 +104,7 @@ async function createGraph() {
   }).returning({ id: roleGrants.id });
   const grantId = grantRows[0]?.id;
   if (grantId === undefined) throw new Error("Role Grant insert returned no row.");
-  return { tenantId, campusId, membershipId, guildTermId, grantId };
+  return { tenantId, campusId, membershipId, guildTermId, grantId, sessionId };
 }
 
 async function setAcademicYearRange(
@@ -111,7 +123,7 @@ function services(
   beforeFinalAuthorityCheck?: () => Promise<void>,
   auditEventsOverride?: Pick<DrizzleAuditEventRepository, "appendEventMutationInTransaction">,
   beforeFinalClockCheck?: () => Promise<void>,
-  runtimeDatabaseAuthorityVerifier: (database: Pick<CampusHubDatabase, "execute">) => Promise<boolean> = async () => true,
+  runtimeDatabaseAuthorityVerifier: ((database: Pick<CampusHubDatabase, "execute">) => Promise<boolean>) | null = async () => true,
   applicationName?: string,
   onTransactionStarted?: (backendPid: number) => void | Promise<void>,
   targetDatabase: CampusHubDatabase = getDatabase(),
@@ -138,7 +150,8 @@ function services(
     authorizer,
     auditEvents: auditRepository,
     eventRepository: repository,
-    runtimeDatabaseAuthorityVerifier,
+    // The legacy admin business fixtures intentionally inject a synthetic verifier; null uses the real verifier.
+    runtimeDatabaseAuthorityVerifier: runtimeDatabaseAuthorityVerifier ?? undefined,
     beforeFinalAuthorityCheck,
     beforeFinalClockCheck,
     applicationName,
@@ -272,7 +285,9 @@ function academicYearEditInput(
 }
 
 async function prepareRequest(graph: Awaited<ReturnType<typeof createGraph>>) {
-  return { ...request(graph), actor: { ...request(graph).actor, identitySubjectId: await identitySubjectId(graph) } };
+  const subject = await identitySubjectId(graph);
+  return { ...request(graph), actor: { ...request(graph).actor, identitySubjectId: subject },
+    mfaSessionReference: { identitySubjectId: subject, sessionId: graph.sessionId } };
 }
 
 const LOCK_WAIT_TIMEOUT_MS = 8_000;
@@ -509,12 +524,17 @@ async function createAcademicYearDraft(
 }
 
 beforeAll(async () => {
+  // Only the opt-in test process: generate non-production Auth values for fixture DB proof.
+  // No env file, public endpoint, provider-secret disclosure, or real role is enabled.
+  vi.stubEnv("CAMPUSHUB_AUTH_ENGINEERING_MODE", "true");
+  vi.stubEnv("CAMPUSHUB_AUTH_URL", "http://localhost:3000");
+  vi.stubEnv("CAMPUSHUB_AUTH_SECRET", randomUUID() + randomUUID());
   pool = new Pool({ connectionString: databaseUrl });
   database = drizzle({ client: pool }) as CampusHubDatabase;
   await pool.query("select 1");
 });
 
-afterAll(async () => { await pool?.end(); });
+afterAll(async () => { await pool?.end(); vi.unstubAllEnvs(); });
 
 describe("real PostgreSQL Event Core", () => {
   it("creates, edits, publishes, audits, lists and isolates an Event", async () => {
@@ -1454,7 +1474,7 @@ describe("real PostgreSQL Event Core", () => {
         undefined,
         undefined,
         undefined,
-        undefined,
+        null, // real verifier, never the synthetic admin-business override
         `campushub-event-restricted-runtime-${randomUUID()}`,
         undefined,
         runtime.database,

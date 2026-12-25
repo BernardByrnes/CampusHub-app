@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CAPABILITIES } from "@/domain/authorization/capability";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
+import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import type { EventRecord } from "@/server/repositories/event-repository";
 import { EventManagementService } from "./manage-events";
 
@@ -21,6 +22,8 @@ const context: TrustedRequestContext = {
   assuranceLevel: "L2",
   membershipStatus: "verified",
 };
+
+const mfa: MfaSessionReference = { identitySubjectId: context.identitySubjectId, sessionId: "synthetic-provider-session" };
 
 const eventRecord: EventRecord = {
   event: {
@@ -100,12 +103,27 @@ function service() {
 describe("EventManagementService", () => {
   it("authorizes and forwards a canonical draft create", async () => {
     const fixture = service();
-    await expect(fixture.service.createEvent(command())).resolves.toMatchObject({ outcome: "CREATED" });
+    await expect(fixture.service.createEvent(command(), mfa)).resolves.toMatchObject({ outcome: "CREATED" });
     expect(fixture.authorize).toHaveBeenCalledWith(expect.objectContaining({
       capability: CAPABILITIES.EVENT_MANAGE,
       scope: { tenantId: TENANT_ID, module: "event", resource: "event" },
     }));
     expect(fixture.createEvent).toHaveBeenCalledTimes(1);
+    expect(fixture.createEvent).toHaveBeenCalledWith(expect.objectContaining({ mfaSessionReference: mfa }), TENANT_ID, expect.anything());
+    expect(fixture.authorize.mock.calls[0]?.[0]).not.toHaveProperty("mfaSessionReference");
+  });
+
+  it("requires private provider-derived MFA before authorization; command-injected proof is rejected", async () => {
+    const fixture = service();
+    const absent = undefined as unknown as MfaSessionReference;
+    await expect(fixture.service.createEvent(command(), absent)).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+    await expect(fixture.service.createEvent(command(), { ...mfa, identitySubjectId: "foreign" })).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+    await expect(fixture.service.createEvent(command(), { ...mfa, sessionId: "" })).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+    await expect(fixture.service.createEvent({ ...command(), mfaSessionReference: mfa } as ReturnType<typeof command>, mfa)).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    expect(fixture.authorize).not.toHaveBeenCalled();
+    expect(fixture.createEvent).not.toHaveBeenCalled();
+    await expect(fixture.service.publishEvent({ trustedContext: context, requestedTenantId: TENANT_ID, eventId: EVENT_ID, publish: { expectedVersion: 1 } }, absent)).resolves.toEqual({ outcome: "DENIED", code: "PERMISSION_DENIED" });
+    expect(fixture.publishEvent).not.toHaveBeenCalled();
   });
 
   it("accepts expectedVersion for draft edits instead of parsing it as an unknown field", async () => {
@@ -115,27 +133,27 @@ describe("EventManagementService", () => {
       requestedTenantId: TENANT_ID,
       eventId: EVENT_ID,
       edit: { ...createInput(), expectedVersion: 1 },
-    })).resolves.toMatchObject({ outcome: "UPDATED" });
+    }, mfa)).resolves.toMatchObject({ outcome: "UPDATED" });
     expect(fixture.updateEvent).toHaveBeenCalledWith(expect.anything(), TENANT_ID, EVENT_ID, expect.objectContaining({ expectedVersion: 1 }));
   });
 
   it("accepts only the optional same-Tenant Organiser identity as an Event relation", async () => {
     const fixture = service();
-    await expect(fixture.service.createEvent(command({ ...createInput(), organiserId: ORGANISER_ID }))).resolves.toMatchObject({ outcome: "CREATED" });
+    await expect(fixture.service.createEvent(command({ ...createInput(), organiserId: ORGANISER_ID }), mfa)).resolves.toMatchObject({ outcome: "CREATED" });
     expect(fixture.createEvent).toHaveBeenCalledWith(expect.anything(), TENANT_ID, expect.objectContaining({ organiserId: ORGANISER_ID }));
-    await expect(fixture.service.createEvent(command({ ...createInput(), organiserId: "not-a-uuid" }))).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    await expect(fixture.service.createEvent(command({ ...createInput(), organiserId: "not-a-uuid" }), mfa)).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
   });
 
   it("rejects unknown or forged command fields before authorization", async () => {
     const fixture = service();
-    await expect(fixture.service.createEvent(command({ ...createInput(), tenantId: TENANT_ID }))).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    await expect(fixture.service.createEvent(command({ ...createInput(), tenantId: TENANT_ID }), mfa)).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
     expect(fixture.authorize).not.toHaveBeenCalled();
     await expect(fixture.service.publishEvent({
       trustedContext: context,
       requestedTenantId: TENANT_ID,
       eventId: EVENT_ID,
       publish: { expectedVersion: 1, lifecycle: "published" },
-    })).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    }, mfa)).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
   });
 
   it("parses and authorizes the bounded lifecycle transition commands", async () => {
@@ -150,7 +168,7 @@ describe("EventManagementService", () => {
         endsAt: null,
         reason: "  Venue unavailable  ",
       },
-    })).resolves.toMatchObject({ outcome: "POSTPONED" });
+    }, mfa)).resolves.toMatchObject({ outcome: "POSTPONED" });
     expect(fixture.postponeEvent).toHaveBeenCalledWith(
       expect.anything(),
       TENANT_ID,
@@ -163,13 +181,13 @@ describe("EventManagementService", () => {
       requestedTenantId: TENANT_ID,
       eventId: EVENT_ID,
       republish: { expectedVersion: 3 },
-    })).resolves.toMatchObject({ outcome: "REPUBLISHED" });
+    }, mfa)).resolves.toMatchObject({ outcome: "REPUBLISHED" });
     await expect(fixture.service.cancelEvent({
       trustedContext: context,
       requestedTenantId: TENANT_ID,
       eventId: EVENT_ID,
       cancel: { expectedVersion: 4, reason: "  Cancelled by organiser  " },
-    })).resolves.toMatchObject({ outcome: "CANCELLED" });
+    }, mfa)).resolves.toMatchObject({ outcome: "CANCELLED" });
     expect(fixture.republishEvent).toHaveBeenCalledTimes(1);
     expect(fixture.cancelEvent).toHaveBeenCalledWith(
       expect.anything(),
@@ -192,13 +210,13 @@ describe("EventManagementService", () => {
         reason: "",
         forged: true,
       },
-    })).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    }, mfa)).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
     await expect(fixture.service.cancelEvent({
       trustedContext: context,
       requestedTenantId: TENANT_ID,
       eventId: EVENT_ID,
       cancel: { expectedVersion: 1, reason: "x", extra: "nope" },
-    })).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
+    }, mfa)).resolves.toEqual({ outcome: "DENIED", code: "INVALID_INPUT" });
     expect(fixture.authorize).not.toHaveBeenCalled();
   });
 });
