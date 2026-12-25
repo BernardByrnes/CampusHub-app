@@ -35,6 +35,13 @@ describe("Transparency page presentation", () => {
     expect(html).not.toContain("<details");
   });
 
+  it("keeps nested build-status cards compact on narrow screens without changing desktop spacing", () => {
+    const html = renderToStaticMarkup(createElement(TransparencyPage));
+    expect(html).toMatch(/id="current-build"[^>]*p-4[^"]*sm:p-8/);
+    expect(html).toMatch(/<article class="[^"]*p-3 sm:p-5"/);
+    expect(html).toMatch(/<li class="[^"]*p-3 sm:p-4"/);
+  });
+
   it("uses meaningful text links and focus-visible affordances", () => {
     const html = renderToStaticMarkup(createElement(TransparencyPage));
 

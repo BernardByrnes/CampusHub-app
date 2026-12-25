@@ -61,7 +61,7 @@ function StatusList({
       {items.map((item) => (
         <li
           key={item.title}
-          className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+          className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4"
         >
           <h3 className="font-semibold text-slate-950">{item.title}</h3>
           <p className="mt-1 text-sm leading-6 text-slate-700">{item.detail}</p>
@@ -141,7 +141,7 @@ export function TransparencyPage({
           <section
             id={content.currentBuild.id}
             aria-labelledby={`${content.currentBuild.id}-title`}
-            className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+            className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8"
           >
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600">
               {content.currentBuild.eyebrow}
@@ -156,13 +156,13 @@ export function TransparencyPage({
               {content.currentBuild.introduction}
             </p>
             <div className="mt-8 grid gap-5 lg:grid-cols-2">
-              <article className="rounded-xl border border-emerald-200 bg-emerald-50 p-5">
+              <article className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-5">
                 <h3 className="text-lg font-semibold text-emerald-950">
                   Implemented foundation
                 </h3>
                 <StatusList items={content.currentBuild.enabled} />
               </article>
-              <article className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+              <article className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-5">
                 <h3 className="text-lg font-semibold text-slate-950">
                   Not yet enabled
                 </h3>
