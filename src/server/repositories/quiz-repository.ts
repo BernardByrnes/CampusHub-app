@@ -24,6 +24,7 @@ import {
   quizRetryReceipts, quizSnapshotItems, quizSnapshots, tenantModuleStates, tenants, xpLedgerEntries, xpSourceClaims,
 } from "@/server/db/schema";
 import { lockTenantMembershipXpDayInTransaction } from "@/server/repositories/xp-ledger-repository";
+import type {OwnPlaySessionGuard} from "@/server/play/play-session-guard";
 
 // Local unexposed A10 transaction source. No live composition/factory, content
 // approval, key provisioning or actual restricted-role/session authorization.
@@ -63,8 +64,12 @@ function abort(kind:Denial="UNAVAILABLE"):never{
   // exposing any class, module-load effects or adapter-controlled error text.
   throw Object.assign(new Error("Quiz transaction aborted"),{quizAbort:abort,outcome:fail(kind)});
 }
-async function transact(database:Database, operation:(tx:Transaction)=>Promise<QuizRepositoryOutcome>):Promise<QuizRepositoryOutcome>{
-  try{return await database.transaction(tx=>operation(tx));}
+async function transact(database:Database,context:TrustedRequestContext,guard:OwnPlaySessionGuard|undefined,operation:(tx:Transaction)=>Promise<QuizRepositoryOutcome>):Promise<QuizRepositoryOutcome>{
+  try{return await database.transaction(async tx=>{
+    const result=await operation(tx);
+    if(guard&&result.kind!=="DENIED"&&!await guard.recheck(tx,context))abort("DENIED");
+    return result;
+  });}
   catch(error){
     if(rec(error)&&error.quizAbort===abort&&rec(error.outcome))return error.outcome as Failure;
     return fail();
@@ -81,7 +86,7 @@ type LockedScope = Readonly<{
  membership:{tenantId:string;id:string;identitySubjectId:string;lifecycle:"verified";assuranceLevel:"L1"|"L2"|"L3"};
 }>;
 
-async function lockScope(tx:Transaction,context:TrustedRequestContext):Promise<LockedScope|null>{
+async function lockScope(tx:Transaction,context:TrustedRequestContext,guard?:OwnPlaySessionGuard):Promise<LockedScope|null>{
   if(!context||!isUuid(context.tenantId)||!isUuid(context.membershipId)||
     typeof context.identitySubjectId!=="string"||context.identitySubjectId.trim().length===0)return null;
   const [t]=await tx.select({id:tenants.id,status:tenants.status,timezone:tenants.timezone})
@@ -98,6 +103,7 @@ async function lockScope(tx:Transaction,context:TrustedRequestContext):Promise<L
   // Preserve current verified-only engineering boundary; do not widen on_leave.
   if(!member||member.tenantId!==t.id||member.id!==context.membershipId||member.identitySubjectId!==context.identitySubjectId||
     member.lifecycle!=="verified"||!assurance||!assuranceAtLeast(assurance,"L1")||assurance==="L0")return null;
+  if(guard&&!await guard.lock(tx,context))return null;
   return {tenant:{...t,status:"active"},module:{...m,module:"quiz",enabled:true},
     membership:{...member,lifecycle:"verified",assuranceLevel:assurance}};
 }
@@ -300,9 +306,9 @@ async function resumeLocked(tx:Transaction,s:LockedScope,e:LockedEdition,source:
 }
 
 /** Actual unexposed start/resume source, one logical attempt per Membership/day. */
-export async function startOrResumeOwnQuiz(database:Database,context:TrustedRequestContext,editionId:string,port:UnexposedQuizEvidencePort|null):Promise<QuizRepositoryOutcome>{
-  return transact(database,async tx=>{
-    const s=await lockScope(tx,context);if(!s)return fail("DENIED");
+export async function startOrResumeOwnQuiz(database:Database,context:TrustedRequestContext,editionId:string,port:UnexposedQuizEvidencePort|null,guard?:OwnPlaySessionGuard):Promise<QuizRepositoryOutcome>{
+  return transact(database,context,guard,async tx=>{
+    const s=await lockScope(tx,context,guard);if(!s)return fail("DENIED");
     const e=await lockEdition(tx,s,editionId);if(!e)return fail("DENIED");
     // Read only current state first. Completed owner result never needs
     // snapshot content or keys; acquire snapshot metadata before source locks
@@ -318,6 +324,7 @@ export async function startOrResumeOwnQuiz(database:Database,context:TrustedRequ
     const first=await dbClock(tx,e.timezone),attemptId=randomUUID();
     const plan=proposeQuizStart(facts(s,e,first.at,content),null,true,attemptId,key,true);
     if(plan.kind!=="CREATE_ONCE")return fail("DENIED");
+    if(guard&&!await guard.recheck(tx,context))abort("DENIED");
     const sourceId=randomUUID();
     const inserted=await tx.insert(quizAttempts).values({tenantId:s.tenant.id,membershipId:s.membership.id,id:sourceId,editionId:e.id,
       editionDay:e.day,currentGeneration:1}).onConflictDoNothing({target:[quizAttempts.tenantId,quizAttempts.membershipId,quizAttempts.editionDay]}).returning();
@@ -327,6 +334,7 @@ export async function startOrResumeOwnQuiz(database:Database,context:TrustedRequ
     const fresh=await dbClock(tx,e.timezone),f=facts(s,e,fresh.at,content);
     const freshPlan=proposeQuizStart(f,null,true,attemptId,key,true);
     if(freshPlan.kind!=="CREATE_ONCE")abort("DENIED"); // source insert must roll back
+    if(guard&&!await guard.recheck(tx,context))abort("DENIED");
     const l=freshPlan.attempt.lineage;
     const gen=onlyRow(await tx.insert(quizAttemptGenerations).values({tenantId:row.tenantId,membershipId:row.membershipId,sourceId:row.id,
       editionId:e.id,generation:l.generation,attemptId:l.attemptId,snapshotId:l.snapshotId,snapshotRevision:l.snapshotRevision,
@@ -338,9 +346,9 @@ export async function startOrResumeOwnQuiz(database:Database,context:TrustedRequ
   });
 }
 /** Current own aggregate projection: no receipt/snapshot-answer or key provider query. */
-export async function readOwnQuizResultProjection(database:Database,context:TrustedRequestContext,editionId:string):Promise<QuizRepositoryOutcome>{
-  return transact(database,async tx=>{
-    const s=await lockScope(tx,context);if(!s)return fail("DENIED");
+export async function readOwnQuizResultProjection(database:Database,context:TrustedRequestContext,editionId:string,guard?:OwnPlaySessionGuard):Promise<QuizRepositoryOutcome>{
+  return transact(database,context,guard,async tx=>{
+    const s=await lockScope(tx,context,guard);if(!s)return fail("DENIED");
     const e=await lockEdition(tx,s,editionId);if(!e)return fail("DENIED");
     const source=await lockSource(tx,s,e,"share");if(!source)return fail("DENIED");
     const g=await lockGeneration(tx,source,source.currentGeneration,"share");if(g.state!=="completed")return fail("DENIED");
@@ -392,9 +400,9 @@ async function appendClaim(tx:Transaction,source:Source,claim:QuizCompletionClai
 /** Actual unexposed once-only finalize/retry source. The caller supplies
  * already server-owned selected context; no request-supplied authority/time,
  * score, cap total, prior claim, raw answer persistence or real key service. */
-export async function finalizeOwnQuiz(database:Database,context:TrustedRequestContext,editionId:string,command:unknown,port:UnexposedQuizEvidencePort|null):Promise<QuizRepositoryOutcome>{
-  return transact(database,async tx=>{
-    const s=await lockScope(tx,context);if(!s)return fail("DENIED");
+export async function finalizeOwnQuiz(database:Database,context:TrustedRequestContext,editionId:string,command:unknown,port:UnexposedQuizEvidencePort|null,guard?:OwnPlaySessionGuard):Promise<QuizRepositoryOutcome>{
+  return transact(database,context,guard,async tx=>{
+    const s=await lockScope(tx,context,guard);if(!s)return fail("DENIED");
     const e=await lockEdition(tx,s,editionId);if(!e)return fail("DENIED");
     const seen=await peekOwnState(tx,s,e);if(seen===null)return fail("DENIED");
     const snapshotLocked=seen==="completed"?false:await lockCurrentSnapshot(tx,e);
@@ -415,6 +423,7 @@ export async function finalizeOwnQuiz(database:Database,context:TrustedRequestCo
     // Existing Event lock key, LAST after tenant/module/member/edition/snapshot/
     // logical source/generation. No cap action for a completed replay.
     await lockTenantMembershipXpDayInTransaction(tx,s.tenant.id,s.membership.id,pre.day);
+    if(guard&&!await guard.recheck(tx,context))abort("DENIED");
     const fresh=await dbClock(tx,e.timezone);
     if(fresh.day!==pre.day)abort("RETRY_AWARD_DAY");
     const [total]=await tx.select({amount:sql<number>`coalesce(sum(${xpLedgerEntries.amount}),0)::integer`}).from(xpLedgerEntries)

@@ -3045,6 +3045,21 @@ function quizPersistenceProbe(): void {
   expect(getTableConfig(xpLedgerEntries).checks.map(check => check.name)).toContain("quiz_ledger_kind_shape");
 }
 
+async function playLocalScopeProbe(): Promise<void> {
+  const {readPlayWorkspace,startPlayQuiz,finalizePlayQuiz}=await import("@/server/play/play-workspace");
+  const {readPlaySessionGuard}=await import("@/server/play/play-session-guard");
+  const {readPlayFixtureEvidence}=await import("@/server/play/play-fixture-evidence");
+  const header=new Headers();
+  const binding={slug:"tenant-a",identitySubjectId:"test-subject",membershipId:membershipAId};
+  expect(await readPlayWorkspace(header,"invalid tenant")).toBeNull();
+  expect(await startPlayQuiz(header,"tenant-b",binding,"today")).toEqual({outcome:{kind:"DENIED"},summary:null});
+  expect(await startPlayQuiz(header,"tenant-a",binding,"invalid")).toEqual({outcome:{kind:"DENIED"},summary:null});
+  expect(await finalizePlayQuiz(header,"tenant-b",binding,"00000000-0000-4000-8000-0000000000a9",{})).toEqual({outcome:{kind:"DENIED"},summary:null});
+  expect(await finalizePlayQuiz(header,"tenant-a",binding,"not-uuid",{})).toEqual({outcome:{kind:"DENIED"},summary:null});
+  expect(await readPlaySessionGuard(header)).toBeNull();
+  expect(readPlayFixtureEvidence()).toBeNull();
+}
+
 async function quizRepositoryOwnScopeProbe(): Promise<void> {
   const context: TrustedRequestContext = {
     tenantId: tenantAId, membershipId: membershipAId, identitySubjectId: "signed-subject-a",
@@ -3628,6 +3643,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "sponsor-placements.persistence": sponsorshipPersistenceProbe,
   "sponsorship.repository-scope": sponsorshipRepositoryScopeProbe,
   "sponsorship.audit-append-scope": sponsorshipAuditAppendScopeProbe,
+  "play.local-scope": playLocalScopeProbe,
   "quiz.repository-own-scope": quizRepositoryOwnScopeProbe,
   "xp.own-summary-scope": ownXpSummaryScopeProbe,
   "quiz.cap-lock": quizCommonCapLockProbe,

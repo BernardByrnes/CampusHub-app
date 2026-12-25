@@ -8,6 +8,7 @@ import { isValidIanaTimezone } from "@/domain/tenancy/tenant";
 import { OWN_XP_RECENT_LIMIT, OWN_XP_SUPPORTED_RULES, projectOwnXpSummary, type OwnXpSummary } from "@/domain/xp/own-xp-summary";
 import type { CampusHubDatabase } from "@/server/db/client";
 import { memberships, tenants, xpLedgerEntries } from "@/server/db/schema";
+import type {OwnPlaySessionGuard} from "@/server/play/play-session-guard";
 
 type Database = Pick<CampusHubDatabase,"transaction">;
 type Outcome = Readonly<{kind:"DENIED"|"UNAVAILABLE"}> | Readonly<{kind:"OWN_XP_SUMMARY";summary:OwnXpSummary}>;
@@ -17,7 +18,7 @@ type Outcome = Readonly<{kind:"DENIED"|"UNAVAILABLE"}> | Readonly<{kind:"OWN_XP_
  * active Tenant + own verified Membership before any ledger lookup. The XP
  * history is cross-feature within that Membership, so Quiz being off does not
  * silently erase existing Event XP. No production factory or role grant here. */
-export async function readOwnXpSummary(database:Database,context:TrustedRequestContext):Promise<Outcome>{
+export async function readOwnXpSummary(database:Database,context:TrustedRequestContext,guard?:OwnPlaySessionGuard):Promise<Outcome>{
   if(!context||!isUuid(context.tenantId)||!isUuid(context.membershipId)||
     typeof context.identitySubjectId!=="string"||context.identitySubjectId.trim().length===0)return {kind:"DENIED"};
   try{
@@ -32,6 +33,7 @@ export async function readOwnXpSummary(database:Database,context:TrustedRequestC
       const assurance=parseAssuranceLevel(member?.assuranceLevel);
       if(!member||member.id!==context.membershipId||member.tenantId!==tenant.id||member.identitySubjectId!==context.identitySubjectId||
         member.lifecycle!=="verified"||!assurance||!assuranceAtLeast(assurance,"L1"))return {kind:"DENIED"} as const;
+      if(guard&&!await guard.lock(tx,context))return {kind:"DENIED"} as const;
       const [event,quiz]=OWN_XP_SUPPORTED_RULES;
       // ONE statement snapshot for total, cap, rejected historical rows and
       // bounded recent history, after exact authority locks. Use actual DB UTC
@@ -68,6 +70,7 @@ export async function readOwnXpSummary(database:Database,context:TrustedRequestC
           ) order by occurred_at desc,id desc) from recent),'[]'::jsonb) as recent
         from totals
       `);
+      if(guard&&!await guard.recheck(tx,context))return {kind:"DENIED"} as const;
       const summary=result.rows.length===1?projectOwnXpSummary(result.rows[0]):null;
       return summary?{kind:"OWN_XP_SUMMARY",summary} as const:{kind:"UNAVAILABLE"} as const;
     });

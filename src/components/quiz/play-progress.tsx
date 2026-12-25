@@ -1,0 +1,29 @@
+import type {OwnXpSummary} from "@/domain/xp/own-xp-summary";
+import {provisionalPlayLevel} from "@/domain/xp/play-level";
+const labels={EVENT_RSVP:"Event RSVP",DAILY_QUIZ:"Daily Quiz",CORRECTION:"XP adjustment",REVERSAL:"XP correction"} as const;
+export function PlayProgress({summary}:{summary:OwnXpSummary}){
+ const level=provisionalPlayLevel(summary.totalXp);
+ return <section aria-labelledby="own-xp-heading" className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 sm:p-6">
+  <div className="flex flex-wrap items-start justify-between gap-3">
+   <div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-800">Only you can see this</p><h2 id="own-xp-heading" className="mt-1 text-2xl font-bold">Your XP &amp; level</h2></div>
+   {level&&<p className="rounded-full bg-emerald-100 px-4 py-2 font-bold text-emerald-950">Level {level.level}</p>}
+  </div>
+  <dl className="mt-5 grid gap-3 sm:grid-cols-2">
+   <div className="rounded-xl bg-emerald-50 p-4"><dt className="text-sm font-semibold text-emerald-950">Lifetime XP balance</dt><dd className="mt-1 text-3xl font-bold">{summary.totalXp.toLocaleString("en-GB")} XP</dd></div>
+   <div className="rounded-xl bg-slate-50 p-4"><dt className="text-sm font-semibold">Today’s XP</dt><dd className="mt-1 text-2xl font-bold">{summary.awardedToday} / {summary.dailyCap}</dd>
+    <progress aria-label="XP earned today" value={summary.awardedToday} max={summary.dailyCap} className="mt-3 h-2.5 w-full accent-emerald-700"/>
+    <p className="mt-1 text-sm text-slate-700">{summary.remainingToday} XP left today.</p></div>
+  </dl>
+  {level&&<p className="mt-3 text-sm leading-6 text-slate-700">{level.nextThreshold!==null?
+    `${level.remaining} XP to preview Level ${level.level+1}.`:"You’ve reached the highest preview level."} Level thresholds are provisional in this local workspace; no reward or access depends on them.</p>}
+  {summary.cappedAwardToday&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">An activity exceeded your remaining daily XP. The activity still counts, but no XP was added for that award.</p>}
+  <h3 className="mt-6 text-lg font-semibold">Recent XP</h3>
+  {summary.recent.length===0?<p className="mt-2 text-sm text-slate-700">No XP activity yet. Join in to earn XP.</p>:<ul className="mt-2 divide-y divide-slate-200">
+    {summary.recent.map((item,i)=><li key={i} className="flex items-start justify-between gap-3 py-3 text-sm">
+     <div><p className="font-medium">{labels[item.action]}</p><p className="mt-1 text-slate-600"><time dateTime={item.tenantDay}>{item.tenantDay}</time>{item.outcome==="CAPPED"?" · Daily cap":""}</p></div>
+     <p className="shrink-0 font-semibold">{item.amount>0?"+":""}{item.amount} XP</p>
+    </li>)}
+   </ul>}
+  {summary.hasMore&&<p className="mt-3 text-sm text-slate-600">Showing your 10 most recent XP activities.</p>}
+ </section>
+}
