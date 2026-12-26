@@ -156,7 +156,7 @@ export class ReadEventService {
     if (!isUuid(input.tenantId) || !isResourceReadViewer(input.viewer) || viewerTenant(input.viewer) !== input.tenantId || input.tenantFacts.tenantId !== input.tenantId || (input.surface !== undefined && input.surface !== "home" && input.surface !== "discover")) return { outcome: "DENIED", code: "INVALID_INPUT" };
     const pastOnly = input.surface === "discover" && input.pastOnly === true;
     const effectiveInput = pastOnly ? { ...input, includePast: true } : input;
-    const options: EventListOptions = { now: input.now, surface: input.surface, campusId: input.campusId, visibility: input.visibility, limit: input.limit, includePast: effectiveInput.includePast, pastOnly };
+    const options: EventListOptions = { now: input.now, surface: input.surface, campusId: input.campusId, visibility: input.visibility, limit: input.limit, includePast: effectiveInput.includePast, ...(pastOnly ? { pastOnly: true } : {}) };
     const records = await this.dependencies.events.listEventsForTenant(input.tenantId, options);
     const items: EventReadProjection[] = [];
     for (const record of records) {
