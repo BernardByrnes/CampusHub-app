@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import {
   isEvent,
@@ -90,6 +90,7 @@ export type EventListOptions = Readonly<{
   campusId?: string;
   visibility?: "PUBLIC" | "MEMBERS" | "VERIFIED_MEMBERS";
   includePast?: boolean;
+  pastOnly?: boolean;
   limit?: number;
 }>;
 
@@ -860,19 +861,24 @@ export class DrizzleEventRepository {
     if (!isUuid(tenantId) || !isValidDate(options.now)) return [];
     if (options.surface !== undefined && options.surface !== "home" && options.surface !== "discover") return [];
     const surface = options.surface ?? "home";
-    const lifecycles = surface === "discover"
-      ? ["published", "postponed"] as const
-      : ["published", "postponed", "cancelled"] as const;
+    const pastOnly = surface === "discover" && options.pastOnly === true;
+    const lifecycles = pastOnly
+      ? ["published"] as const
+      : surface === "discover"
+        ? ["published", "postponed"] as const
+        : ["published", "postponed", "cancelled"] as const;
     const clauses = [eq(events.tenantId, tenantId), inArray(events.lifecycle, lifecycles)];
     if (options.campusId !== undefined) clauses.push(eq(events.campusId, options.campusId));
     if (options.visibility !== undefined) clauses.push(eq(events.visibility, options.visibility));
-    if (!options.includePast) {
+    if (pastOnly) {
+      clauses.push(sql`coalesce(${events.endsAt}, ${events.startsAt}) <= ${options.now}`);
+    } else if (!options.includePast) {
       clauses.push(surface === "discover"
         ? sql`coalesce(${events.endsAt}, ${events.startsAt}) > ${options.now}`
         : sql`case when ${events.lifecycle} = 'cancelled' then ${events.cancellationRetentionUntil} > ${options.now} else coalesce(${events.endsAt}, ${events.startsAt}) > ${options.now} end`);
     }
     const limit = Number.isSafeInteger(options.limit) && (options.limit ?? 0) >= 1 && (options.limit ?? 0) <= 100 ? options.limit! : 50;
-    const rows = await this.database.select().from(events).where(and(...clauses)).orderBy(asc(events.startsAt), asc(events.id)).limit(limit);
+    const rows = await this.database.select().from(events).where(and(...clauses)).orderBy(pastOnly ? desc(events.startsAt) : asc(events.startsAt), asc(events.id)).limit(limit);
     const records: EventRecord[] = [];
     for (const row of rows) {
       const event = toEvent(row);
@@ -880,7 +886,7 @@ export class DrizzleEventRepository {
       const history = await loadLifecycleHistory(this.database, tenantId, event.id);
       if (history === null || !historyIsConsistent(event, history)) continue;
       const past = isEventPast(event, options.now);
-      if (!options.includePast && past) continue;
+      if (pastOnly ? !past : !options.includePast && past) continue;
       const audience = await loadAudience(this.database, tenantId, event);
       const organiser = await loadOrganiser(this.database, tenantId, event.organiserId);
       if (audience !== null && (event.organiserId === null || organiser !== null)) {

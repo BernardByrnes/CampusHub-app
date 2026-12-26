@@ -52,6 +52,7 @@ export type EventCollectionInput = Readonly<{
   visibility?: Event["visibility"];
   limit?: number;
   includePast?: boolean;
+  pastOnly?: boolean;
 }>;
 
 export type EventCollectionResult =
@@ -153,13 +154,15 @@ export class ReadEventService {
 
   public async listEvents(input: EventCollectionInput): Promise<EventCollectionResult> {
     if (!isUuid(input.tenantId) || !isResourceReadViewer(input.viewer) || viewerTenant(input.viewer) !== input.tenantId || input.tenantFacts.tenantId !== input.tenantId || (input.surface !== undefined && input.surface !== "home" && input.surface !== "discover")) return { outcome: "DENIED", code: "INVALID_INPUT" };
-    const options: EventListOptions = { now: input.now, surface: input.surface, campusId: input.campusId, visibility: input.visibility, limit: input.limit, includePast: input.includePast };
+    const pastOnly = input.surface === "discover" && input.pastOnly === true;
+    const effectiveInput = pastOnly ? { ...input, includePast: true } : input;
+    const options: EventListOptions = { now: input.now, surface: input.surface, campusId: input.campusId, visibility: input.visibility, limit: input.limit, includePast: effectiveInput.includePast, pastOnly };
     const records = await this.dependencies.events.listEventsForTenant(input.tenantId, options);
     const items: EventReadProjection[] = [];
     for (const record of records) {
-      if (!(await allowed(record, input, this.dependencies))) continue;
+      if (!(await allowed(record, effectiveInput, this.dependencies))) continue;
       const item = project(record, input.now);
-      if (item !== null) items.push(item);
+      if (item !== null && (!pastOnly || (item.lifecycle === "published" && item.past))) items.push(item);
     }
     return { outcome: "OK", items };
   }

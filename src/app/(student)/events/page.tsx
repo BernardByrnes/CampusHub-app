@@ -57,6 +57,7 @@ export default async function StudentEventsRoute({
     );
   }
 
+  const view = params?.view === "past" ? "past" : "upcoming";
   const now = new Date();
   let result: EventCollectionResult | null = null;
   let loadFailed = false;
@@ -70,6 +71,7 @@ export default async function StudentEventsRoute({
       tenantFacts: access.request.tenantFacts,
       now,
       surface: "discover",
+      pastOnly: view === "past",
       limit: 50,
     });
   } catch {
@@ -86,6 +88,7 @@ export default async function StudentEventsRoute({
   return (
     <EventsPage
       items={result.items}
+      view={view}
       now={now}
       tenantSlug={access.tenantSlug}
       tenantDisplayName={access.request.tenantDisplayName}

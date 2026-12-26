@@ -83,12 +83,14 @@ function EventDateTime({
 
 export function EventsPage({
   items,
+  view = "upcoming",
   now,
   tenantSlug,
   tenantDisplayName,
   tenantTimezone,
 }: Readonly<{
   items: readonly EventReadProjection[];
+  view?: "upcoming" | "past";
   now: Date;
   tenantSlug: string;
   tenantDisplayName: string;
@@ -115,7 +117,7 @@ export function EventsPage({
     year: "numeric",
   });
   const days = new Map<string, { label: string; events: EventReadProjection[] }>();
-  // Group only the already authorized, start-time-ordered Discover list.
+  // Group the already authorized, start-time-ordered Discover list.
   for (const event of items) {
     const date = dayKey(event.startsAt);
     const group = days.get(date);
@@ -141,15 +143,27 @@ export function EventsPage({
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" />
         <h1 className="text-4xl font-semibold tracking-tight">{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">
-          {studentEventsContent.list.introduction}
+          {view === "past" ? studentEventsContent.list.pastIntroduction : studentEventsContent.list.introduction}
         </p>
         <p className="mt-2 text-sm text-slate-600">
           {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
         </p>
 
+        <nav aria-label={studentEventsContent.list.timeFilterLabel} className="mt-5 flex flex-wrap gap-2">
+          {(["upcoming", "past"] as const).map((tab) => (
+            <Link
+              key={tab}
+              href={"/events?tenant=" + encodeURIComponent(tenantSlug) + (tab === "past" ? "&view=past" : "")}
+              aria-current={view === tab ? "page" : undefined}
+              className={"inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 " + (view === tab ? "border-slate-950 bg-slate-950 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}
+            >
+              {tab === "past" ? studentEventsContent.list.pastTab : studentEventsContent.list.upcomingTab}
+            </Link>
+          ))}
+        </nav>
         {items.length === 0 ? (
           <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
-            {studentEventsContent.list.empty}
+            {view === "past" ? studentEventsContent.list.pastEmpty : studentEventsContent.list.empty}
           </p>
         ) : (
           <div className="mt-8 space-y-8">
@@ -179,7 +193,7 @@ export function EventsPage({
                             }
                             className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
                             aria-labelledby={`event-title-${event.id}${
-                              event.lifecycle === "cancelled" ||
+                              event.past || event.lifecycle === "cancelled" ||
                               event.lifecycle === "postponed"
                                 ? ` event-status-${event.id}`
                                 : ""
@@ -269,6 +283,7 @@ export function EventDetailPage({
     event.lifecycle === "published" &&
     now.getTime() < event.startsAt.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
+  const returnToPast = event.lifecycle === "published" && event.past;
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -364,10 +379,10 @@ export function EventDetailPage({
 
         <p className="mt-8">
           <Link
-            href={"/events?tenant=" + encodeURIComponent(tenantSlug)}
-          className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+            href={"/events?tenant=" + encodeURIComponent(tenantSlug) + (returnToPast ? "&view=past" : "")}
+            className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
-            {studentEventsContent.detail.backToEvents}
+            {returnToPast ? studentEventsContent.detail.backToPast : studentEventsContent.detail.backToEvents}
           </Link>
         </p>
       </article>

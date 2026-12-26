@@ -152,3 +152,15 @@ describe("ReadEventService", () => {
     await expect(foreign.listEvents({ tenantId: TENANT_ID, viewer: publicViewer, tenantFacts: facts, now: NOW })).resolves.toEqual({ outcome: "OK", items: [] });
   });
 });
+
+it("limits recent-past Discover to derived-past ordinary publications", async () => {
+  const recentPast = record({ startsAt: new Date("2026-09-20T09:00:00Z"), endsAt: NOW });
+  const ongoing = record({ id: "22222222-2222-4222-8222-222222222223", startsAt: new Date("2026-09-20T09:00:00Z"), endsAt: new Date("2026-09-20T11:00:00Z") });
+  const postponed = record({ id: "22222222-2222-4222-8222-222222222224", lifecycle: "postponed", startsAt: new Date("2026-09-19T09:00:00Z") });
+  const reader = new ReadEventService({
+    events: { findEventByIdForTenant: async () => null, listEventsForTenant: async () => [recentPast, ongoing, postponed] },
+    memberships: { findMembershipAudienceFactsByIdForTenant: async () => null },
+  });
+  const result = await reader.listEvents({ tenantId: TENANT_ID, viewer: publicViewer, tenantFacts: facts, now: NOW, surface: "discover", includePast: true, pastOnly: true });
+  expect(result).toMatchObject({ outcome: "OK", items: [{ id: EVENT_ID, past: true }] });
+});

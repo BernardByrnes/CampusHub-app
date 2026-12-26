@@ -2048,3 +2048,23 @@ it("groups the authorized event list by campus-local start date and labels today
   expect(groups[1]![2]).toContain("Postponed campus event");
   expect(groups[1]![2]).toContain(">Postponed<");
 });
+
+it("shows the appropriate selected event-time link and recent-past empty state", () => {
+  const props = { items: [], now: beforeStart, tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala" };
+  const upcoming = renderToStaticMarkup(createElement(EventsPage, props));
+  const past = renderToStaticMarkup(createElement(EventsPage, { ...props, view: "past" }));
+  const selected = (html: string) => html.match(/<a\b[^>]*aria-current="page"[^>]*>[^<]*<\/a>/g) ?? [];
+  expect(selected(upcoming).some(link => link.includes(">Upcoming<"))).toBe(true);
+  expect(selected(past).some(link => link.includes(">Past events<"))).toBe(true);
+  expect(past).toContain("No recent past events are available.");
+  expect(past).toContain("href=\"/events?tenant=campus-a&amp;view=past\"");
+});
+
+it("returns an ordinary past event detail to the recent-past list", () => {
+  const html = renderToStaticMarkup(createElement(EventDetailPage, {
+    event: event({ past: true }), now: new Date("2026-12-02T10:00:00Z"), tenantSlug: "campus-a",
+    tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala", participation: { status: "UNAVAILABLE" },
+  }));
+  expect(html).toContain('href="/events?tenant=campus-a&amp;view=past"');
+  expect(html).toContain("Back to Past events");
+});
