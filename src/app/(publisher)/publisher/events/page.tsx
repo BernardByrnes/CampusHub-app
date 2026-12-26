@@ -65,7 +65,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
     }
     return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <PublicationWorkspaceContext tenantDisplayName={saved.tenantDisplayName}/>
-      <Link href={attribution==="review"?route+"?attribution=1":route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">{attribution==="review"?"Back to organiser":"Back to events"}</Link>
+      <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
       {attribution==="review"?<EventPublishForm key={id+":"+version} draft={saved.draft} version={version} campusLabel={saved.campusLabel} organiserLabel={saved.organiserName} action={publishAttribution}/>:
         <>
           <p className="mt-2 text-sm text-slate-600">Local test · Fictional existing label only.</p>
