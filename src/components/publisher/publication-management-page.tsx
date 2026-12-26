@@ -14,12 +14,13 @@ export function PublicationWorkspaceContext({ tenantDisplayName }: Readonly<{ te
   </div>;
 }
 
-export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, tenantDisplayName, localLifecycle = false }: {
+export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, tenantDisplayName, localLifecycle = false, published }: {
   tenantDisplayName: string;
   drafts: OrdinaryDraftSummary[];
   nextAfterId: string | null;
   isOlderPage: boolean;
   localLifecycle?: boolean;
+  published?: readonly { id:string; title:string; version:number; authorOfficeLabel:string }[];
 }) {
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
@@ -69,6 +70,16 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
           ? "Fictional local publication exercise. Create an ordinary notice or news draft, review its saved version, and publish it only to the isolated university's members."
           : "New draft creation requires approved office attribution. Publishing, scheduling and audience targeting are not available in this engineering view."}</p>
       </section>
+      {published !== undefined && <section aria-labelledby="published-heading" className="mt-10">
+        <h2 id="published-heading" className="mb-4 text-xl font-semibold">Published notices and news</h2>
+        {published.length===0 ? <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">There are no current ordinary publications from this fictional office.</p> :
+        <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
+          {published.map(item=><li key={item.id} className="flex flex-wrap items-center justify-between gap-4 p-5 sm:flex-nowrap">
+            <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-slate-600">Published · Version {item.version}</p><h3 className="mt-2 wrap-anywhere text-lg font-semibold">{item.title}</h3><p className="mt-1 wrap-anywhere text-sm text-slate-600">{item.authorOfficeLabel}</p></div>
+            <Link href={`/publisher/publications?correct=${encodeURIComponent(item.id)}`} prefetch={false} aria-label={`Correct ${item.title}`} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">Correct publication</Link>
+          </li>)}
+        </ul>}
+      </section>}
     </main>
   );
 }

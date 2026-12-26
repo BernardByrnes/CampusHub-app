@@ -5,6 +5,8 @@ import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { opportunityVettingRecords } from "@/server/db/schema/opportunities";
 import { sponsors, sponsorPlacements } from "@/server/db/schema/sponsorship";
 import { memberships } from "@/server/db/schema/membership";
+import { publications } from "@/server/db/schema/publication";
+import { localPublicationFixture } from "@/server/publications/local-publication-fixture";
 
 import {
   AUDIT_EVENT_CONTRACT_VERSION,
@@ -36,6 +38,9 @@ import {
   type OrganiserAuditEventFacts,
   type OrganiserAuditEventType,
   type PublicationPublishedAuditEventFacts,
+  type PublicationRevisionAuditEventType,
+  type PublicationRevisionAuditEventFacts,
+  normalizePublicationRevisionAuditEventFacts,
   type SportsAuditEventFacts,
   type SportsAuditEventType,
   type SportsAuditResourceType,
@@ -971,6 +976,59 @@ export class DrizzleAuditEventRepository {
     // Only the existing opaque business receipt fields; no key/hash/chain ID.
     return Object.freeze({tenantId:input.tenantId,actorMembershipId:input.actorMembershipId,resourceType:input.resourceType,
       resourceId:input.resourceId,resourceVersion:input.resourceVersion,eventType:input.eventType,occurredAt:input.occurredAt,eventFacts});
+  }
+
+  /** Local ordinary correction; exact existing Tenant transaction is already locked.
+   * The application calls only from the independently admitted disposable mutation. */
+  public async appendLocalPublicationRevisionInTransaction(
+    transaction: Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0],
+    input: Readonly<{tenantId:string;actorMembershipId:string;publicationId:string;
+      publicationVersion:number;occurredAt:Date;eventType:PublicationRevisionAuditEventType;
+      eventFacts:PublicationRevisionAuditEventFacts}>,
+  ):Promise<void> {
+    const facts=normalizePublicationRevisionAuditEventFacts(input.eventFacts,input.eventType,input.publicationVersion);
+    if(!localPublicationFixture()?.revisionEnabled||!facts||!isUuid(input.tenantId)||
+       !isUuid(input.actorMembershipId)||!isUuid(input.publicationId)||
+       !(input.occurredAt instanceof Date)||!Number.isFinite(input.occurredAt.getTime()))
+      throw new Error("Invalid local publication revision audit input.");
+    const rows=await transaction.select({version:publications.version,lifecycle:publications.lifecycle,updatedAt:publications.updatedAt})
+      .from(publications).where(and(eq(publications.tenantId,input.tenantId),eq(publications.id,input.publicationId))).limit(1);
+    const resource=rows[0];
+    if(!resource||resource.version!==facts.newVersion||resource.lifecycle!==facts.lifecycle||
+        resource.updatedAt.getTime()!==input.occurredAt.getTime())throw new Error("Publication revision resource mismatch.");
+    const recorded=await transaction.execute<{present:boolean}>(sql`
+      SELECT EXISTS(SELECT 1 FROM local_publication_revisions WHERE tenant_id=${input.tenantId}
+        AND publication_id=${input.publicationId} AND previous_version=${facts.previousVersion}
+        AND new_version=${facts.newVersion} AND mutation='correct'
+        AND actor_membership_id=${input.actorMembershipId} AND recorded_at=${input.occurredAt}) AS present
+    `);
+    if(recorded.rows[0]?.present!==true)throw new Error("Publication revision history mismatch.");
+    const keyProvider=this.dependencies.keyProvider;
+    const latestRows=await transaction.select().from(auditEvents).where(eq(auditEvents.tenantId,input.tenantId)).orderBy(desc(auditEvents.sequence)).limit(1);
+    const previous=latestRows[0]?toAuditEvent(latestRows[0]):null,genesis="0".repeat(64);
+    if(latestRows.length===1&&(!previous||previous.tenantId!==input.tenantId||
+      !isPositiveInteger(previous.sequence)||previous.sequence>=2147483647||
+      (previous.sequence===1&&previous.previousHash!==genesis)||!verifyAuditEvent(previous,keyProvider)))
+      throw new Error("Invalid publication audit chain head.");
+    const key=keyProvider.getActiveSigningKey();
+    if(!key||!isPositiveInteger(key.keyVersion)||key.keyVersion>2147483647||key.key.byteLength<32)
+      throw new Error("Publication revision audit key unavailable.");
+    const verification=keyProvider.getVerificationKey(key.keyVersion);
+    if(!verification||verification.byteLength!==key.key.byteLength||!timingSafeEqual(verification,key.key))
+      throw new Error("Publication revision audit verification key mismatch.");
+    const event:AuditEvent={
+      id:(this.dependencies.eventIdFactory??randomUUID)(),tenantId:input.tenantId,
+      sequence:previous?previous.sequence+1:1,eventType:input.eventType,actorMembershipId:input.actorMembershipId,
+      resourceType:"publication",resourceId:input.publicationId,resourceVersion:facts.newVersion,
+      occurredAt:input.occurredAt,eventFacts:facts,previousHash:previous?.currentHash??genesis,currentHash:"",
+      keyVersion:key.keyVersion,integrityFormatVersion:AUDIT_INTEGRITY_FORMAT_VERSION,eventContractVersion:AUDIT_EVENT_CONTRACT_VERSION,
+    };
+    const envelope=auditEventToIntegrityEnvelope(event),currentHash=computeAuditCurrentHash(envelope,key.key);
+    const inserted=await transaction.insert(auditEvents).values({...event,currentHash}).returning();
+    const persisted=inserted.length===1?toAuditEvent(inserted[0]!):null;
+    if(!persisted||persisted.currentHash!==currentHash||
+      canonicalizeAuditIntegrityEnvelope(auditEventToIntegrityEnvelope(persisted))!==canonicalizeAuditIntegrityEnvelope(envelope)||
+      !verifyAuditEvent(persisted,keyProvider))throw new Error("Local publication revision audit did not persist exactly.");
   }
 
   public async findAuditEventByIdForTenant(

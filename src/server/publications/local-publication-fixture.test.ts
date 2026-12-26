@@ -48,3 +48,9 @@ describe("finite local ordinary report fixture",()=>{
     expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_REPORT:"1",CAMPUSHUB_LOCAL_PUBLICATION_PLAN:JSON.stringify([{...plans[0],studentId:plans[0].publisherId},plans[1]])})).toBeNull();
   });
 });
+
+it("activates correction only under explicit exact local fixture marker",()=>{
+  expect(localPublicationFixture(env)?.revisionEnabled).toBe(false);
+  expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_CORRECTION:"1"})?.revisionEnabled).toBe(true);
+  expect(localPublicationFixture({...env,NODE_ENV:"production",CAMPUSHUB_LOCAL_PUBLICATION_CORRECTION:"1"})).toBeNull();
+});
