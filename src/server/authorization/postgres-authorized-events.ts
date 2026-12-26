@@ -23,6 +23,8 @@ import type {
 } from "@/domain/events/events";
 import type { CampusHubDatabase } from "@/server/db/client";
 import { parseOrdinaryEventDraft } from "@/domain/events/ordinary-event-draft";
+import { parseOrdinaryEventPublishCommand } from "@/domain/events/ordinary-event-publish";
+import { localEventPublishFixture } from "@/server/events/local-event-publish-fixture";
 import {
   PostgresPrivilegedMutationAuthority,
   type PrivilegedMutationTransactionDatabase,
@@ -359,6 +361,54 @@ export class PostgresAuthorizedEventManagementExecutor {
         : repository.updateEventInTransaction(transaction, tenantId, eventId, input, prepared, databaseTime),
       "changed",
     );
+  }
+
+  /** Ordinary initial publication, only for the designated local fictional draft.
+   * The existing canonical Event mutation transaction and audit remain in use. */
+  public async publishOrdinaryDraft(request:EventManagementAuthorizationRequest,tenantId:string,value:unknown):Promise<EventMutationResult>{
+    const target=parseOrdinaryEventPublishCommand(value);
+    const plan=localEventPublishFixture()?.plans.find(p=>p.tenantId===tenantId&&p.publisherId===request?.actor?.identitySubjectId&&
+      p.publisherMembershipId===request?.actor?.membershipId&&p.eventId===target?.eventId);
+    if(!target||!plan)return {ok:false,error:"NOT_READY"};
+    const {eventId,expectedVersion}=target,input={expectedVersion};
+    const repository=this.dependencies.eventRepository??new DrizzleEventRepository();
+    let prepared:PreparedEventMutation|undefined;
+    return this.execute(request,tenantId,eventId,this.dependencies.applicationName??`campushub-event-${eventId}`,
+      async transaction=>{
+        const result=await repository.prepareEventMutationInTransaction(transaction,tenantId,eventId,expectedVersion,"publish");
+        if(typeof result==="string")return result;
+        const old=result.event;
+        if(old.tenantId!==tenantId||old.id!==eventId||old.version!==expectedVersion||old.lifecycle!=="draft"||
+           old.campusId!==plan.campusId||old.visibility!=="MEMBERS"||old.audienceMode!=="entire_tenant"||
+           old.organiserId!==null||old.rsvpEnabled||old.cancellationRetentionUntil!==null||result.organiser!==null||
+           result.history.length!==0||result.currentAudience.tenantId!==tenantId||result.currentAudience.eventId!==eventId||
+           result.currentAudience.mode!=="entire_tenant"||result.currentAudience.groups.length!==0||
+           result.audience.tenantId!==tenantId||result.audience.eventId!==eventId||
+           result.audience.mode!=="entire_tenant"||result.audience.groups.length!==0||
+           !parseOrdinaryEventDraft({title:old.title,description:old.description,venue:old.venue,startsAt:old.startsAt,endsAt:old.endsAt,
+             campusId:old.campusId,organiserId:null,visibility:"MEMBERS",audienceMode:"entire_tenant",rsvpEnabled:false,
+             audience:{mode:"entire_tenant",groups:[]}},false))return "NOT_READY";
+        prepared=result;
+        return true;
+      },
+      async(transaction,_actor,databaseTime)=>{
+        if(!prepared)return {ok:false,error:"PERSISTENCE_FAILED"};
+        const old=prepared.event;
+        if(old.startsAt.getTime()<=databaseTime.getTime()||(old.endsAt!==null&&old.endsAt.getTime()<=old.startsAt.getTime()))
+          return {ok:false,error:"NOT_READY"};
+        const published=await repository.publishEventInTransaction(transaction,tenantId,eventId,input,prepared,databaseTime);
+        if(!published.ok)return published;
+        const next=published.record.event,history=published.record.history;
+        if(!published.changed||next.lifecycle!=="published"||next.version!==expectedVersion+1||
+          next.tenantId!==old.tenantId||next.id!==old.id||next.campusId!==old.campusId||next.title!==old.title||
+          next.description!==old.description||next.venue!==old.venue||next.startsAt.getTime()!==old.startsAt.getTime()||
+          (next.endsAt?.getTime()??null)!==(old.endsAt?.getTime()??null)||next.organiserId!==null||next.rsvpEnabled||
+          next.visibility!=="MEMBERS"||next.audienceMode!=="entire_tenant"||next.cancellationRetentionUntil!==null||
+          history.length!==1||history[0]?.sequence!==1||history[0]?.fromLifecycle!=="draft"||
+          history[0]?.toLifecycle!=="published"||history[0]?.eventVersion!==next.version)
+          return {ok:false,error:"PERSISTENCE_FAILED"};
+        return published;
+      },"published");
   }
 
   public async publishEvent(

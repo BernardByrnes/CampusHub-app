@@ -9,6 +9,9 @@ import { isIsolatedEventEngineeringWorkspace } from "@/server/events/event-engin
 import { PublicationWorkspaceContext } from "@/components/publisher/publication-management-page";
 import { EventDraftForm,type EventEditorState } from "@/components/publisher/event-draft-form";
 import { parsePublisherEventDraftForm } from "@/components/publisher/event-draft-fields";
+import { EventPublishForm,type EventPublishState } from "@/components/publisher/event-publish-form";
+import { parseOrdinaryEventPublishForm } from "@/domain/events/ordinary-event-publish";
+import { localEventPublishFixture } from "@/server/events/local-event-publish-fixture";
 
 export const metadata:Metadata={title:"Manage events | CampusHub",robots:{index:false,follow:false}};
 const route="/publisher/events",linkClass="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2";
@@ -22,11 +25,37 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
   if(!isIsolatedEventEngineeringWorkspace())return <Unavailable/>;
   const tenantSlug=(await cookies()).get("campushub-selected-tenant")?.value;
   if(!tenantSlug||!isValidTenantSlug(tenantSlug))return <Unavailable/>;
-  const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create;
-  if(Object.keys(params).some(k=>!["draft","after","create"].includes(k))||
+  const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create,publishId=params.publish;
+  const localPublish=localEventPublishFixture();
+  if(Object.keys(params).some(k=>!["draft","after","create",...(localPublish?["publish"]:[])].includes(k))||
     (draftId!==undefined&&(typeof draftId!=="string"||!isUuid(draftId)))||
     (afterId!==undefined&&(typeof afterId!=="string"||!isUuid(afterId)))||
-    (create!==undefined&&create!=="1")||[draftId,afterId,create].filter(v=>v!==undefined).length>1)return <Unavailable/>;
+    (publishId!==undefined&&(typeof publishId!=="string"||!isUuid(publishId)))||
+    (create!==undefined&&create!=="1")||[draftId,afterId,create,publishId].filter(v=>v!==undefined).length>1)return <Unavailable/>;
+  if(typeof publishId==="string"){
+    const {readPublisherEventPublishPreview}=await import("@/server/events/publisher-event-drafts");
+    const preview=await readPublisherEventPublishPreview(await headers(),tenantSlug,publishId);
+    if(!preview||preview.id!==publishId)return <Unavailable/>;
+    const slug=tenantSlug,id=preview.id,version=preview.version;
+    async function publish(_previous:EventPublishState,form:FormData):Promise<EventPublishState>{
+      "use server";
+      if(!isIsolatedEventEngineeringWorkspace()||!localEventPublishFixture()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
+      const command=parseOrdinaryEventPublishForm(id,version,form);
+      if(!command)return "invalid";
+      const {publishPublisherEventDraft}=await import("@/server/events/publisher-event-drafts");
+      const outcome=await publishPublisherEventDraft(await headers(),slug,command);
+      if(outcome.outcome==="PUBLISHED")return "published";
+      if(outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE"||outcome.code==="NOT_FOUND")return "conflict";
+      if(outcome.code==="PERMISSION_DENIED")redirect(route);
+      if(outcome.code==="INVALID_INPUT"||outcome.code==="NOT_READY")return "invalid";
+      return "failed";
+    }
+    return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+      <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName}/>
+      <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
+      <EventPublishForm key={id+":"+version} draft={preview.draft} version={version} campusLabel={preview.campusLabel} action={publish}/>
+    </main>;
+  }
   const {readPublisherEventDrafts}=await import("@/server/events/publisher-event-drafts");
   const result=await readPublisherEventDrafts(await headers(),tenantSlug,draftId,afterId);
   if(result.status==="LIST"&&create===undefined&&draftId===undefined){
@@ -49,7 +78,8 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
               <div className="min-w-0 flex-1"><p className="text-xs font-medium text-slate-600">Draft · Version {draft.version}</p>
                 <h3 className="mt-1 wrap-anywhere text-lg font-semibold">{draft.title}</h3>
                 <p className="mt-1 wrap-anywhere text-sm text-slate-600">{draft.campusLabel} · {draft.startsAt.toISOString().slice(0,16).replace("T"," ")} UTC</p>
-              </div><Link href={route+"?draft="+encodeURIComponent(draft.id)} prefetch={false} className={linkClass} aria-label={"Edit "+draft.title}>Edit draft</Link>
+              </div><div className="flex min-w-0 flex-wrap gap-2"><Link href={route+"?draft="+encodeURIComponent(draft.id)} prefetch={false} className={linkClass} aria-label={"Edit "+draft.title}>Edit draft</Link>
+                  {localPublish&&result.publishId===draft.id&&<Link href={route+"?publish="+encodeURIComponent(draft.id)} prefetch={false} className={linkClass}>Review to publish</Link>}</div>
             </li>)}</ul>}
         {(afterId||result.nextAfterId)&&<nav aria-label="Draft pages" className="mt-4 flex flex-wrap gap-3">
           {afterId&&<Link href={route} prefetch={false} className={linkClass}>Latest drafts</Link>}
@@ -81,6 +111,6 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
     <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
     <p className="mb-2 text-sm leading-6 text-slate-600">Save draft changes before switching universities or signing out.</p>
     <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
-    <EventDraftForm key={tenantSlug+":"+(editId??"new")} draft={result.status==="FOUND"?result.draft:undefined} version={version} campuses={result.campuses} action={save}/>
+    <EventDraftForm key={tenantSlug+":"+(editId??"new")} draft={result.status==="FOUND"?result.draft:undefined} version={version} campuses={result.campuses} action={save} publicationExercise={!!(localPublish&&editId&&localPublish.plans.some(p=>p.eventId===editId&&p.tenantSlug===tenantSlug))}/>
   </main>;
 }

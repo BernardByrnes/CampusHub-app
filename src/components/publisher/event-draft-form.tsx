@@ -4,7 +4,7 @@ import type {EventDraftFields,EventCampusChoice} from "@/server/events/publisher
 
 export type EventEditorState="idle"|"invalid"|"conflict"|"failed";
 const control="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-3 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
-export function EventDraftForm({draft,version,campuses,action}:{draft?:EventDraftFields;version?:number;campuses:EventCampusChoice[];
+export function EventDraftForm({draft,version,campuses,action,publicationExercise=false}:{draft?:EventDraftFields;version?:number;campuses:EventCampusChoice[];publicationExercise?:boolean;
   action:(previous:EventEditorState,form:FormData)=>Promise<EventEditorState>}){
   const [state,formAction,pending]=useActionState(action,"idle");
   const [expectedVersion]=useState(version);
@@ -64,7 +64,7 @@ export function EventDraftForm({draft,version,campuses,action}:{draft?:EventDraf
           <div><dt className="text-slate-600">Audience</dt><dd className="font-medium">Entire university</dd></div>
           {expectedVersion!==undefined&&<div><dt className="text-slate-600">Editing version</dt><dd className="font-medium">{expectedVersion}</dd></div>}
         </dl>
-        <p className="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-600">Publishing and cancellation are unavailable in this local workspace.</p>
+        <p className="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-600">{publicationExercise?"Eligible saved drafts can be reviewed for publication from the event list. Cancellation is unavailable.":"Publishing and cancellation are unavailable in this local workspace."}</p>
       </aside>
     </form>
   </section>;
