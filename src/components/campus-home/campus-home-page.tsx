@@ -24,6 +24,7 @@ export function CampusHomePage({
   showLocalSave = false,
   showLocalSponsorAdmin = false,
   localSponsorCard,
+  localNotificationUnread,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -36,6 +37,7 @@ export function CampusHomePage({
   showLocalSave?: boolean;
   showLocalSponsorAdmin?: boolean;
   localSponsorCard?: SponsorshipCard;
+  localNotificationUnread?: number;
 }>) {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -59,6 +61,12 @@ export function CampusHomePage({
             <p className="text-sm font-medium text-slate-600">
               {campusHomeContent.studentHome}
             </p>
+            {localNotificationUnread!==undefined&&<Link prefetch={false} href={"/notifications?tenant="+encodeURIComponent(tenantSlug)}
+              aria-label={"Notifications, "+localNotificationUnread+" unread"} title="Notifications"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+              {localNotificationUnread>0&&<span aria-hidden="true" className="rounded-full bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-950">{localNotificationUnread}</span>}
+            </Link>}
             <StudentUniversitySwitchLink />
             <form action={signOutAction}>
               <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />
