@@ -7,6 +7,7 @@ import { resolveStudentHomeContext } from "@/server/context/student-home-context
 import { localNotificationCentrePlans } from "@/server/notifications/local-notifications-fixture";
 import {localEventCancelFixture} from "@/server/events/local-event-cancel-fixture";
 import {localEventChangeFixture} from "@/server/events/local-event-change-fixture";
+import {localEventChangeReliabilityFixture} from "@/server/events/local-event-change-reliability-fixture";
 import { applyLocalNotificationCommand,readLocalNotificationCentre } from "@/server/notifications/local-notifications";
 import { parseLocalNotificationCommand } from "@/domain/notifications/local-notification-command";
 
@@ -28,7 +29,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
   const centre=access.status==="READY"?await readLocalNotificationCentre(access.tenantSlug):null;
   if(!centre)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Notifications unavailable</h1>
     <p className="mt-4">We could not check your notifications right now.</p><Link className="mt-4 inline-flex min-h-11 items-center underline" href="/">Campus Home</Link></main>;
-  const slug=centre.tenantSlug,localCancellation=Boolean(localEventCancelFixture()),localChange=Boolean(localEventChangeFixture());
+  const slug=centre.tenantSlug,localCancellation=Boolean(localEventCancelFixture()),localChange=Boolean(localEventChangeFixture()??localEventChangeReliabilityFixture());
   async function update(form:FormData){
     "use server";
     const command=parseLocalNotificationCommand(form);

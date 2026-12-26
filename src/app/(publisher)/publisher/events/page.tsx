@@ -19,6 +19,7 @@ import { localEventCancelFixture } from "@/server/events/local-event-cancel-fixt
 import { EventCancelForm,type EventCancelState } from "@/components/publisher/event-cancel-form";
 import {parseOrdinaryEventCancelForm} from "@/domain/events/ordinary-event-cancel";
 import {localEventChangeFixture} from "@/server/events/local-event-change-fixture";
+import {localEventChangeReliabilityFixture} from "@/server/events/local-event-change-reliability-fixture";
 import {EventPostponeForm,type EventPostponeState} from "@/components/publisher/event-postpone-form";
 import {parseOrdinaryEventPostponeForm} from "@/domain/events/ordinary-event-postpone";
 
@@ -35,7 +36,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
   const tenantSlug=(await cookies()).get("campushub-selected-tenant")?.value;
   if(!tenantSlug||!isValidTenantSlug(tenantSlug))return <Unavailable/>;
   const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create,publishId=params.publish,attribution=params.attribution,cancel=params.cancel,postpone=params.postpone;
-  const localPublish=localEventPublicationExercise(),localAttribution=localEventAttributionFixture(),localCancel=localEventCancelFixture(),localChange=localEventChangeFixture();
+  const localPublish=localEventPublicationExercise(),localAttribution=localEventAttributionFixture(),localCancel=localEventCancelFixture(),localChange=localEventChangeFixture()??localEventChangeReliabilityFixture();
   if(Object.keys(params).some(k=>!["draft","after","create",...(localPublish?["publish"]:[]),...(localAttribution?["attribution"]:[]),...(localCancel?["cancel"]:[]),...(localChange?["postpone"]:[])].includes(k))||
     (draftId!==undefined&&(typeof draftId!=="string"||!isUuid(draftId)))||
     (afterId!==undefined&&(typeof afterId!=="string"||!isUuid(afterId)))||
@@ -50,7 +51,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
     const slug=tenantSlug,id=preview.id,version=preview.version;
     async function postponeEvent(_previous:EventPostponeState,form:FormData):Promise<EventPostponeState>{
       "use server";
-      if(!isIsolatedEventEngineeringWorkspace()||!localEventChangeFixture()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
+      if(!isIsolatedEventEngineeringWorkspace()||!(localEventChangeFixture()??localEventChangeReliabilityFixture())||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
       const command=parseOrdinaryEventPostponeForm(id,version,form);if(!command)return "invalid";
       const {postponePublisherEvent}=await import("@/server/events/publisher-event-drafts");
       const outcome=await postponePublisherEvent(await headers(),slug,command);

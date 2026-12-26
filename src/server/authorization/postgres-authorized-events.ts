@@ -30,6 +30,8 @@ import { localEventCancelFixture } from "@/server/events/local-event-cancel-fixt
 import { parseOrdinaryEventCancelCommand } from "@/domain/events/ordinary-event-cancel";
 import { localCancellationRecipients,storeLocalCancellationIntent } from "@/server/notifications/local-cancellation-intent";
 import { localEventChangeFixture } from "@/server/events/local-event-change-fixture";
+import { localEventChangeReliabilityFixture } from "@/server/events/local-event-change-reliability-fixture";
+import { storeLocalReliabilityIntent } from "@/server/notifications/local-event-reliability-intent";
 import { parseOrdinaryEventPostponeCommand } from "@/domain/events/ordinary-event-postpone";
 import { localChangeRecipients,storeLocalChangeIntent } from "@/server/notifications/local-event-change-intent";
 import {
@@ -528,7 +530,8 @@ export class PostgresAuthorizedEventManagementExecutor {
   /** Exact ordinary first fictional postponement plus durable preference-aware in-app intent. */
   public async postponeOrdinaryLocalEvent(request:EventManagementAuthorizationRequest,tenantId:string,value:unknown):Promise<EventMutationResult>{
     const command=parseOrdinaryEventPostponeCommand(value);
-    const plan=command&&localEventChangeFixture()?.plans.find(p=>p.tenantId===tenantId&&p.eventId===command.eventId&&
+    const reliability=localEventChangeReliabilityFixture();
+    const plan=command&&(localEventChangeFixture()??reliability)?.plans.find(p=>p.tenantId===tenantId&&p.eventId===command.eventId&&
       p.publisherId===request?.actor?.identitySubjectId&&p.publisherMembershipId===request?.actor?.membershipId);
     if(!command||!plan)return {ok:false,error:"NOT_READY"};
     const {eventId,expectedVersion,startsAt,endsAt,reason}=command,input={expectedVersion,startsAt,endsAt,reason};
@@ -558,7 +561,8 @@ export class PostgresAuthorizedEventManagementExecutor {
         next.organiserId!==null||!next.rsvpEnabled||next.visibility!==old.visibility||next.audienceMode!==old.audienceMode||next.cancellationRetentionUntil!==null||
         history.length!==2||latest?.fromLifecycle!=="published"||latest.toLifecycle!=="postponed"||
         latest.eventVersion!==next.version||latest.reason!==reason||latest.postponedFromStartsAt?.getTime()!==old.startsAt.getTime())return {ok:false,error:"PERSISTENCE_FAILED"};
-      await storeLocalChangeIntent(transaction,plan,next.version,databaseTime,recipients);
+      if(reliability)await storeLocalReliabilityIntent(transaction,plan,next.version,databaseTime,recipients);
+      else await storeLocalChangeIntent(transaction,plan,next.version,databaseTime,recipients);
       return result;
     },"postponed");
   }

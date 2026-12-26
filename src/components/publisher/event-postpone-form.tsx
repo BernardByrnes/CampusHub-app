@@ -3,7 +3,7 @@ import {useActionState} from "react";
 import {EVENT_REASON_MAX_LENGTH} from "@/domain/events/events";
 export type EventPostponeState="idle"|"invalid"|"conflict"|"failed";
 type Preview={title:string;venue:string;startsAt:Date;endsAt:Date|null;campusLabel:string;version:number;postponed:boolean;priorStartsAt:Date|null;reason:string|null;
- delivery:"not_started"|"pending"|"complete"|"withheld"|"none"|"held"};
+ delivery:"not_started"|"pending"|"complete"|"withheld"|"none"|"held"|"awaiting_recovery"};
 const textTime=(value:Date|null)=>value?value.toISOString().slice(0,16).replace("T"," ")+" UTC":"Not set";
 const inputClass="mt-2 block w-full min-w-0 rounded-xl border border-slate-400 bg-white p-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2";
 export function EventPostponeForm({preview,action}:{preview:Preview;action:(state:EventPostponeState,form:FormData)=>Promise<EventPostponeState>}){
@@ -24,8 +24,8 @@ export function EventPostponeForm({preview,action}:{preview:Preview;action:(stat
    {preview.postponed?<div role="status" className="mt-5 rounded-xl bg-slate-100 p-4 text-sm leading-6">
     <p className="font-semibold">Event postponed. Responses are closed until republished.</p>
     <p className="mt-1 wrap-anywhere">Reason: {preview.reason}</p>
-    <p className="mt-1">{preview.delivery==="complete"?"Opted-in RSVP students received the local in-app change notice.":preview.delivery==="withheld"?"Local notices settled; some were withheld.":preview.delivery==="none"?"No eligible opted-in RSVP notices were required.":preview.delivery==="held"?"Some local delivery remains unconfirmed.":"Local change notices recorded; delivery pending."}</p>
-    {(preview.delivery==="pending"||preview.delivery==="held")&&<p className="mt-1">Reload to view the latest delivery status.</p>}
+    <p className="mt-1">{preview.delivery==="complete"?"Opted-in RSVP students received the local in-app change notice.":preview.delivery==="withheld"?"Local notices settled; some were withheld.":preview.delivery==="none"?"No eligible opted-in RSVP notices were required.":preview.delivery==="held"?"Some local delivery remains unconfirmed.":preview.delivery==="awaiting_recovery"?"Some local alerts are waiting for delivery.":"Local change notices recorded; delivery pending."}</p>
+    {(preview.delivery==="pending"||preview.delivery==="held"||preview.delivery==="awaiting_recovery")&&<p className="mt-1">Reload to view the latest delivery status.</p>}
    </div>:
    <form action={submit} className="mt-5 space-y-4 min-w-0">
     <p className="rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950">Students who are going or interested and have Event-change alerts enabled receive one in-app notice. No external email is sent.</p>

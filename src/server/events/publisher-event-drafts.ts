@@ -12,6 +12,7 @@ import { localEventAttributionFixture } from "./local-event-attribution-fixture"
 import { localEventCancelFixture } from "./local-event-cancel-fixture";
 import { parseOrdinaryEventCancelCommand } from "@/domain/events/ordinary-event-cancel";
 import { localEventChangeFixture } from "./local-event-change-fixture";
+import { localEventChangeReliabilityFixture } from "./local-event-change-reliability-fixture";
 import { parseOrdinaryEventPostponeCommand } from "@/domain/events/ordinary-event-postpone";
 import type { AttributionChoice } from "@/domain/events/ordinary-event-attribution";
 import { DrizzleEventRepository } from "@/server/repositories/event-repository";
@@ -294,7 +295,8 @@ export async function readPublisherEventPostponement(headers:Headers,slug:string
  try{
   const resolved=await scope(headers,slug);if(!resolved)return null;
   const {context,request}=resolved,tenantId=context.tenantId;
-  const plan=localEventChangeFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===tenantId&&
+  const reliability=localEventChangeReliabilityFixture();
+  const plan=(localEventChangeFixture()??reliability)?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===tenantId&&
    p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId);
   if(!plan)return null;
   return await db.transaction(async tx=>{
@@ -311,13 +313,18 @@ export async function readPublisherEventPostponement(headers:Headers,slug:string
      const campus=await tx.select({label:campuses.label}).from(campuses).where(and(eq(campuses.tenantId,tenantId),eq(campuses.id,plan.campusId),eq(campuses.status,"active"))).limit(2);
      const university=await tx.select({name:tenants.displayName}).from(tenants).where(and(eq(tenants.id,tenantId),eq(tenants.slug,slug),eq(tenants.status,"active"))).limit(2);
      if(campus.length!==1||university.length!==1||!campus[0]?.label.trim()||!university[0]?.name.trim())return null;
-     let delivery:"not_started"|"pending"|"complete"|"withheld"|"none"|"held"="not_started";
+     let delivery:"not_started"|"pending"|"complete"|"withheld"|"none"|"held"|"awaiting_recovery"="not_started";
      if(postponed){
-      const occurrence=(await tx.execute(sql`SELECT event_id FROM local_event_change_occurrences WHERE tenant_id=${tenantId}
+      const occurrence=(await tx.execute(reliability?sql`SELECT event_id FROM local_event_reliability_occurrences WHERE tenant_id=${tenantId}
+        AND event_id=${item.id} AND source_version=${item.version} AND policy='event_changed.v2.local-reliability'`:
+        sql`SELECT event_id FROM local_event_change_occurrences WHERE tenant_id=${tenantId}
         AND event_id=${item.id} AND source_version=${item.version} AND policy='event_changed.v1'`)).rows;
-      const rows=(await tx.execute<{state:string}>(sql`SELECT state FROM local_event_change_effects WHERE tenant_id=${tenantId}
+      const rows=(await tx.execute<{state:string}>(reliability?sql`SELECT state FROM local_event_reliability_effects WHERE tenant_id=${tenantId}
+        AND event_id=${item.id} AND source_version=${item.version} AND policy='event_changed.v2.local-reliability'`:
+        sql`SELECT state FROM local_event_change_effects WHERE tenant_id=${tenantId}
         AND event_id=${item.id} AND source_version=${item.version} AND policy='event_changed.v1'`)).rows;
-      delivery=occurrence.length!==1||rows.some(r=>r.state==="held"||r.state==="unknown")?"held":
+      delivery=occurrence.length!==1||rows.some(r=>r.state==="held"||r.state==="unknown"||r.state==="attempting")?"held":
+       reliability&&rows.some(r=>r.state==="known_refused")?"awaiting_recovery":
        rows.length===0?"none":rows.every(r=>r.state==="delivered"||r.state==="withheld")?
         (rows.some(r=>r.state==="withheld")?"withheld":"complete"):"pending";
      }
@@ -335,7 +342,7 @@ export async function postponePublisherEvent(headers:Headers,slug:string,value:u
   const command=parseOrdinaryEventPostponeCommand(value);if(!command)return {outcome:"DENIED",code:"INVALID_INPUT"} as const;
   const resolved=await scope(headers,slug);if(!resolved)return denied;
   const {context,request}=resolved;
-  const plan=localEventChangeFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
+  const plan=(localEventChangeFixture()??localEventChangeReliabilityFixture())?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
    p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId&&p.eventId===command.eventId);
   if(!plan)return denied;
   const authorizer=new PostgresCapabilityAuthorizer({tenants:new DrizzleTenantRepository(),memberships:new DrizzleMembershipRepository(),
