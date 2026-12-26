@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
+import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
 
 import type { EventReadProjection } from "@/application/events/read-events";
 
@@ -287,6 +288,7 @@ export function EventDetailPage({
   searchQuery = "",
   searchView,
   returnToNotifications = false,
+  returnNotificationView = "all",
 }: Readonly<{
   event: EventReadProjection;
   now: Date;
@@ -297,6 +299,7 @@ export function EventDetailPage({
   searchQuery?: string;
   searchView?: EventListView;
   returnToNotifications?: boolean;
+  returnNotificationView?: NotificationListView;
 }>) {
   const descriptionParagraphs = event.description
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
@@ -403,7 +406,7 @@ export function EventDetailPage({
 
         <p className="mt-8 flex flex-wrap gap-x-4">
           {returnToNotifications && (
-            <Link href={"/notifications?tenant=" + encodeURIComponent(tenantSlug)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}</Link>
+            <Link href={notificationCentreHref(tenantSlug, returnNotificationView)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}</Link>
           )}
           <Link
             href={eventListHref(tenantSlug, returnToPast ? "past" : "upcoming", query)}

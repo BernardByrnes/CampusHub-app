@@ -16,6 +16,7 @@ import {
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { normalizeEventListSearch } from "@/components/events/event-list-search";
+import { parseNotificationListView } from "@/components/notifications/notification-list-filter";
 
 type StudentEventsSearchParams = Record<
   string,
@@ -177,7 +178,7 @@ export default async function StudentEventDetailRoute({
       tenantTimezone={access.request.tenantTimezone}
       participation={participation}
       {...(searchQuery ? { searchQuery, searchView } : {})}
-      {...(returnToNotifications ? { returnToNotifications } : {})}
+      {...(returnToNotifications ? { returnToNotifications, returnNotificationView: parseNotificationListView(query?.noticeView) } : {})}
     />
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationListEmptyMessage, parseNotificationListView, visibleNotificationItems } from "./notification-list-filter";
+import { notificationCentreHref, notificationEventHref, notificationListEmptyMessage, parseNotificationListView, visibleNotificationItems } from "./notification-list-filter";
 
 describe("Notification list display filter", () => {
   const items = [{id:"latest",read:false},{id:"older-read",read:true},{id:"oldest",read:false}] as const;
@@ -8,6 +8,12 @@ describe("Notification list display filter", () => {
     expect(parseNotificationListView("unread")).toBe("unread");
     expect(parseNotificationListView("all")).toBe("all");
     expect(parseNotificationListView(["unread","all"])).toBe("all");
+  });
+  it("preserves only the closed display view in fixed centre and event links", () => {
+    expect(notificationCentreHref("campus a","all")).toBe("/notifications?tenant=campus%20a");
+    expect(notificationCentreHref("campus-a","unread","unavailable")).toBe("/notifications?tenant=campus-a&view=unread&status=unavailable");
+    expect(notificationEventHref("campus-a","event-a","all")).toBe("/events/event-a?tenant=campus-a&from=notifications");
+    expect(notificationEventHref("campus-a","event-a","unread")).toBe("/events/event-a?tenant=campus-a&from=notifications&noticeView=unread");
   });
   it("returns only existing unread items in order without altering the original list", () => {
     expect(visibleNotificationItems(items,"all")).toBe(items);

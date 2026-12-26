@@ -2113,11 +2113,16 @@ it("keeps a filtered detail Back query and optionally the fixed Notifications re
   };
   const ordinary = renderToStaticMarkup(createElement(EventDetailPage, props));
   const opened = renderToStaticMarkup(createElement(EventDetailPage, { ...props, returnToNotifications: true }));
+  const openedUnread = renderToStaticMarkup(createElement(EventDetailPage, { ...props, returnToNotifications: true, returnNotificationView: "unread" }));
+  const hintOnly = renderToStaticMarkup(createElement(EventDetailPage, { ...props, returnNotificationView: "unread" }));
   expect(ordinary).toContain('href="/events?tenant=campus-a&amp;view=past&amp;q=Rose%20Hall"');
   expect(ordinary).not.toContain("Back to Notifications");
   expect(opened).toContain('href="/notifications?tenant=campus-a"');
   expect(opened).toContain("Back to Notifications");
   expect(opened).toContain("Back to Past events");
+  expect(openedUnread).toContain('href="/notifications?tenant=campus-a&amp;view=unread"');
+  expect(openedUnread).toContain("Back to Past events");
+  expect(hintOnly).not.toContain("Back to Notifications");
 });
 
 it("bounds ordinary event search display hints and preserves complete characters", () => {
