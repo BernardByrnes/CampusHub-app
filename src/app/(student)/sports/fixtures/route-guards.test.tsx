@@ -412,7 +412,7 @@ describe("Student Fixture route trusted-context guards", () => {
     );
     for (const [name, placeholder] of [
       ["sport", "All sports"],
-      ["competition", "All competitions"],
+      ["competition", "All"],
       ["team", "All teams"],
     ] as const) {
       const input = markup.match(

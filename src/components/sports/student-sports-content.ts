@@ -123,7 +123,7 @@ export const studentSportsContent = {
     competition: "Competition",
     team: "Team",
     allSports: "All sports",
-    allCompetitions: "All competitions",
+    allCompetitions: "All",
     allTeams: "All teams",
     apply: "Apply filters",
     clear: "Clear filters",

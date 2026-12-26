@@ -241,7 +241,7 @@ describe("Student Fixture surface", () => {
     expect(html).toContain("name=\"competition\"");
     expect(html).toContain("name=\"team\"");
     expect(html).toContain("All sports");
-    expect(html).toContain("All competitions");
+    expect(renderedFilterInput(html, "competition")).toContain('placeholder="All"');
     expect(html).toContain("All teams");
     const statusSelect = html.match(/<select\b[^>]*name="state"[^>]*>/)?.[0];
     expect(statusSelect).toContain("px-[6px] py-2 sm:p-2");
@@ -269,7 +269,7 @@ describe("Student Fixture surface", () => {
     expect(html).not.toContain("Fixture status filter:");
     for (const [name, placeholder] of [
       ["sport", "All sports"],
-      ["competition", "All competitions"],
+      ["competition", "All"],
       ["team", "All teams"],
     ] as const) {
       const input = renderedFilterInput(html, name);
@@ -431,7 +431,7 @@ describe("Student Fixture surface", () => {
     expect(renderedFilterInput(html, "sport")).toContain('placeholder="All sports"');
     expect(renderedFilterInput(html, "competition")).toContain('value=""');
     expect(renderedFilterInput(html, "competition")).toContain(
-      'placeholder="All competitions"',
+      'placeholder="All"',
     );
     expect(renderedFilterInput(html, "team")).toContain('value=""');
     expect(renderedFilterInput(html, "team")).toContain('placeholder="All teams"');
@@ -539,7 +539,7 @@ describe("Student Fixture surface", () => {
     ]);
     expect(renderedFilterInput(freshHtml, "competition")).toContain('value=""');
     expect(renderedFilterInput(freshHtml, "competition")).toContain(
-      'placeholder="All competitions"',
+      'placeholder="All"',
     );
     expect(renderedFilterSuggestions(freshHtml, "competition")).toEqual([
       '<option value="Campus League">Campus League</option>',
