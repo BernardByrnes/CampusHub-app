@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { campusHomeContent } from "./campus-home-content";
 
-type CampusPage = "home" | "fixtures" | "results" | "events" | "opportunities";
+type CampusPage = "home" | "fixtures" | "results" | "events" | "opportunities" | "me";
 
 const destinations: readonly Readonly<{ page: CampusPage; path: string; label: string }>[] = [
   { page: "home", path: "/", label: campusHomeContent.navigation.campusHome },
@@ -13,7 +13,7 @@ const destinations: readonly Readonly<{ page: CampusPage; path: string; label: s
 ];
 
 export function CampusHomeNavigation({
-  tenantSlug, omitCampusHomeLink = false, isCampusHomeLinkCurrent = true, currentPage, compact = false, showLocalPlay = false,
+  tenantSlug, omitCampusHomeLink = false, isCampusHomeLinkCurrent = true, currentPage, compact = false, showLocalPlay = false, showLocalSave = false,
 }: Readonly<{
   tenantSlug: string;
   omitCampusHomeLink?: boolean;
@@ -21,6 +21,7 @@ export function CampusHomeNavigation({
   currentPage?: CampusPage;
   compact?: boolean;
   showLocalPlay?: boolean;
+  showLocalSave?: boolean;
 }>) {
   const current = currentPage ?? (isCampusHomeLinkCurrent ? "home" : undefined);
   return (
@@ -34,6 +35,7 @@ export function CampusHomeNavigation({
         </Link>
       ))}
       {showLocalPlay && <Link prefetch={false} href="/play" className="inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 text-slate-700 hover:bg-slate-100">Play Daily Quiz</Link>}
+      {showLocalSave && <Link prefetch={false} href={"/me?tenant="+encodeURIComponent(tenantSlug)} aria-current={current==="me"?"page":undefined} className={"inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 "+(current==="me"?"bg-slate-200 font-bold text-slate-950":"text-slate-700 hover:bg-slate-100")}>Me</Link>}
     </nav>
   );
 }

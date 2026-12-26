@@ -12,6 +12,7 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import type { CampusHomeHighlight } from "@/components/campus-home/campus-home-highlights";
 
 import { CampusHomePage } from "@/components/campus-home/campus-home-page";
+import { localSaveFixture } from "@/server/opportunities/local-save-fixture";
 import { isIsolatedPlayEngineeringWorkspace } from "@/server/play/play-engineering-workspace";
 import { campusHomeContent } from "@/components/campus-home/campus-home-content";
 import {
@@ -227,6 +228,7 @@ export default async function StudentHomePage({
       tenantDisplayName={result.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
       showLocalPlay={isIsolatedPlayEngineeringWorkspace()}
+      {...(localSaveFixture() ? {showLocalSave:true}: {})}
         items={result.items}
       nextCursor={result.nextCursor}
       returnCursor={cursor ?? undefined}

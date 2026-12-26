@@ -18,6 +18,7 @@ export function CampusHomePage({
   returnCursor,
   highlights = [],
   showLocalPlay = false,
+  showLocalSave = false,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -27,6 +28,7 @@ export function CampusHomePage({
   returnCursor?: string;
   highlights?: readonly CampusHomeHighlight[];
   showLocalPlay?: boolean;
+  showLocalSave?: boolean;
 }>) {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -61,6 +63,7 @@ export function CampusHomePage({
           tenantSlug={tenantSlug}
           isCampusHomeLinkCurrent={returnCursor === undefined}
           showLocalPlay={showLocalPlay}
+          showLocalSave={showLocalSave}
         />
 
         <div>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import { localSaveFixture } from "@/server/opportunities/local-save-fixture";
 import { readStudentOpportunities } from "@/server/opportunities/read-student-opportunities";
 import { OpportunityCollectionPage, OpportunitiesUnavailable } from "@/components/opportunities/opportunity-surfaces";
 
@@ -15,5 +16,5 @@ export default async function StudentOpportunitiesRoute({ searchParams }: {
   if (result.status === "AUTH_REQUIRED") redirect("/sign-in");
   if (result.status === "SELECTION_REQUIRED") redirect("/select-university");
   if (result.status !== "COLLECTION") return <OpportunitiesUnavailable error={result.status === "UNAVAILABLE"} />;
-  return <OpportunityCollectionPage campus={result} opportunities={result.opportunities} complete={result.complete} />;
+  return <OpportunityCollectionPage campus={result} opportunities={result.opportunities} complete={result.complete} {...(localSaveFixture()?{showLocalSave:true}:{})} />;
 }

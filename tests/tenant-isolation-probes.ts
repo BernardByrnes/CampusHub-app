@@ -3440,6 +3440,23 @@ export const tenantIsolationProbeRegistry: Readonly<
       action: "preview", code: "CAMPUS-" + "A".repeat(24), assurance: "L3",
     }))).toBeNull();
   },
+  "opportunity.local-save": async () => {
+    const { localSaveFixture } = await import("@/server/opportunities/local-save-fixture");
+    expect(localSaveFixture({ NODE_ENV: "production", CAMPUSHUB_LOCAL_SAVE: "1" })).toBeNull();
+    expect(localSaveFixture({ NODE_ENV: "development", CAMPUSHUB_LOCAL_SAVE: "1" })).toBeNull();
+    const { makeLocalSaveProof, verifyLocalSaveProof } = await import("@/domain/opportunities/local-save-intent");
+    const key = "a".repeat(64);
+    const intent = {subject:"subject",session:"session",tenantId:"tenant",membershipId:"member",opportunityId:"resource",resourceVersion:1,revision:0,desiredSaved:true};
+    const proof = makeLocalSaveProof(key,intent);
+    expect(verifyLocalSaveProof(key,intent,proof)).toBe(true);
+    for (const changed of [{subject:"other"}, {tenantId:"foreign"}, {session:"new"}, {membershipId:"rejoined"}, {opportunityId:"foreign"}, {resourceVersion:2}, {revision:1}, {desiredSaved:false}]) {
+      expect(verifyLocalSaveProof(key,{...intent,...changed},proof)).toBe(false);
+    }
+    const { POST } = await import("@/app/api/local/opportunity-save/route");
+    const response=await POST(new Request("http://127.0.0.1:41111/api/local/opportunity-save",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}));
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+  },
   "membership.identity-tenant": membershipContextProbe,
   "membership.id-tenant": membershipIdProbe,
   "membership.audience-facts": membershipAudienceFactsProbe,

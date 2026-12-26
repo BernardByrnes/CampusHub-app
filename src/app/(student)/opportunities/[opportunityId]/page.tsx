@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import { localSaveFixture } from "@/server/opportunities/local-save-fixture";
 import { readStudentOpportunities } from "@/server/opportunities/read-student-opportunities";
 import { OpportunityDetailPage, OpportunitiesUnavailable } from "@/components/opportunities/opportunity-surfaces";
 
@@ -17,5 +18,6 @@ export default async function StudentOpportunityDetailRoute({ params, searchPara
   if (result.status === "AUTH_REQUIRED") redirect("/sign-in");
   if (result.status === "SELECTION_REQUIRED") redirect("/select-university");
   if (result.status !== "DETAIL") return <OpportunitiesUnavailable error={result.status === "UNAVAILABLE"} />;
-  return <OpportunityDetailPage campus={result} opportunity={result.opportunity} />;
+  const saveControl = localSaveFixture() && result.opportunity.state === "active" ? await (await import("@/server/opportunities/local-save")).readLocalSaveControl(result.tenantSlug, opportunityId) : null;
+  return <OpportunityDetailPage campus={result} opportunity={result.opportunity} {...(saveControl?{saveControl}:{})} />;
 }

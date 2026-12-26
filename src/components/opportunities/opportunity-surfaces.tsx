@@ -1,4 +1,6 @@
 import Link from "next/link";
+import type { LocalSaveControl } from "@/domain/opportunities/local-save-intent";
+import { LocalSaveToggle } from "./local-save-toggle";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import type { OpportunityCollectionItem, OpportunityDetail } from "@/application/opportunities/read-opportunity";
@@ -21,13 +23,13 @@ function CampusHeader({ campus, detail = false }: { campus: CampusDisplay; detai
   </header>;
 }
 
-export function OpportunityCollectionPage({ campus, opportunities, complete }: {
-  campus: CampusDisplay; opportunities: readonly OpportunityCollectionItem[]; complete: boolean;
+export function OpportunityCollectionPage({ campus, opportunities, complete, showLocalSave=false }: {
+  campus: CampusDisplay; opportunities: readonly OpportunityCollectionItem[]; complete: boolean; showLocalSave?:boolean;
 }) {
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-3xl">
       <CampusHeader campus={campus} />
-      <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" />
+      <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" showLocalSave={showLocalSave} />
       <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Opportunities</h1>
       <p className="mt-3 leading-7 text-slate-700">Explore internships, scholarships, competitions and other opportunities available to you.</p>
       {!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
@@ -36,7 +38,7 @@ export function OpportunityCollectionPage({ campus, opportunities, complete }: {
   </main>;
 }
 
-export function OpportunityDetailPage({ campus, opportunity }: { campus: CampusDisplay; opportunity: OpportunityDetail }) {
+export function OpportunityDetailPage({ campus, opportunity, saveControl }: { campus: CampusDisplay; opportunity: OpportunityDetail; saveControl?: LocalSaveControl }) {
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-3xl">
       <CampusHeader campus={campus} detail />
@@ -44,6 +46,7 @@ export function OpportunityDetailPage({ campus, opportunity }: { campus: CampusD
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{labels[opportunity.type]}</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">{opportunity.title}</h1>
         <p className="mt-3 text-slate-700 wrap-anywhere">{opportunity.providerName}</p>
+        {saveControl && <LocalSaveToggle key={saveControl.proof} initial={saveControl} showMeLink/>}
         <p className="mt-5 font-medium text-slate-700">Deadline: <time dateTime={opportunity.deadline.toISOString()}>{deadlineLabel(opportunity.deadline, campus.tenantTimezone)}</time></p>
         {opportunity.state === "expired" && <p role="status" className="mt-5 rounded-lg bg-slate-100 p-4 font-semibold">Expired — the application deadline has passed.</p>}
         <section className="mt-8 border-t border-slate-200 pt-6"><h2 className="text-lg font-semibold">About this opportunity</h2><p className="mt-3 whitespace-pre-wrap leading-7 wrap-anywhere">{opportunity.description}</p></section>
