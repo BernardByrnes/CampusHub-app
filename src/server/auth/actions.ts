@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { authContent } from "@/components/auth/auth-content";
 import { getAuth } from "@/server/auth/auth";
+import { serializeLocalMfa } from "@/server/auth/local-mfa-fixture";
 import { getServerEnv } from "@/server/config/env";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 
@@ -62,7 +63,7 @@ export async function signOutAction(): Promise<void> {
     redirect("/sign-in");
   }
 
-  await auth.api.signOut({ headers: await headers() });
+  await serializeLocalMfa(async () => { await auth.api.signOut({ headers: await headers() }); });
   (await cookies()).delete(STUDENT_TENANT_COOKIE_NAME);
   redirect("/sign-in");
 }

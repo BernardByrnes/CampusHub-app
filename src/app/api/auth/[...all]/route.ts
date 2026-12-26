@@ -1,6 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 
 import { getAuth } from "@/server/auth/auth";
+import { localMfaFixture, serializeLocalMfa } from "@/server/auth/local-mfa-fixture";
 
 function jsonResponse(body: Readonly<{ message: string }>, status: number) {
   return Response.json(body, {
@@ -67,6 +68,20 @@ async function projectProviderResponse(response: Response, isTotp: boolean): Pro
 
 /** Controlled engineering sign-in and TOTP challenge only; no enrollment/reset routes. */
 export async function POST(request: Request): Promise<Response> {
+  const fixture = localMfaFixture();
+  if (process.env.CAMPUSHUB_LOCAL_MFA === "1") {
+    if (!fixture) return jsonResponse({ message: "Authentication is unavailable" }, 503);
+    if (request.headers.get("host") !== new URL(fixture.origin).host ||
+        request.headers.get("origin") !== fixture.origin) return jsonResponse({ message: "Authentication request failed" }, 403);
+  }
+  try {
+    return await serializeLocalMfa(() => dispatchAuthPost(request, fixture !== null));
+  } catch {
+    return jsonResponse({ message: "Authentication is unavailable" }, 503);
+  }
+}
+
+async function dispatchAuthPost(request: Request, localMfa: boolean): Promise<Response> {
   const pathname = new URL(request.url).pathname;
   const isTotp = pathname === "/api/auth/two-factor/verify-totp";
   if (pathname !== "/api/auth/sign-in/email" && !isTotp) {
@@ -83,6 +98,10 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse({ message: "Authentication is unavailable" }, 503);
   }
 
+  if (isTotp && localMfa) {
+    const signed = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+    if (signed) return jsonResponse({ message: "Authentication request failed" }, 403);
+  }
   if (isTotp) {
     // The browser may submit a code, but cannot request trusted-device bypass
     // or any other provider option. The provider verifies its own challenge.

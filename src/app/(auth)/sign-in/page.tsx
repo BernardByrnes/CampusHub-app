@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { localMfaFixture } from "@/server/auth/local-mfa-fixture";
 
 import { authContent } from "@/components/auth/auth-content";
 import { SignInForm } from "@/components/auth/sign-in-form";
@@ -38,6 +40,10 @@ export default function SignInPage() {
       </p>
       <div className="mt-8">
         <SignInForm />
+        {localMfaFixture() && <Link href="/account-security" prefetch={false}
+          className="mt-4 flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">
+          Authenticator or recovery help
+        </Link>}
       </div>
     </main>
   );
