@@ -10,11 +10,13 @@ import { parseResultDraftCommand, parseResultExpectedVersion, parseResultScore, 
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { readCurrentMfaSession } from "@/server/auth/auth";
 import { DrizzleAuditEventRepository } from "@/server/repositories/audit-event-repository";
-import { PostgresAuthorizedResultDraftExecutor } from "@/server/authorization/postgres-authorized-sports";
+import { PostgresAuthorizedResultDraftExecutor, PostgresAuthorizedLocalResultLifecycleExecutor } from "@/server/authorization/postgres-authorized-sports";
+import { parseLocalResultLifecycleCommand } from "@/domain/sports/local-result-lifecycle";
+import { localSportsLifecycleFixture } from "./local-sports-lifecycle-fixture";
 import { PostgresPrivilegedMutationAuthority } from "@/server/authorization/postgres-privileged-mutation-authority";
 import { createRequestContextResolver } from "@/server/context/create-request-context-resolver";
 import { db, type CampusHubDatabase } from "@/server/db/client";
-import { campuses, competitions, fixtures, results, sports, teams, tenants } from "@/server/db/schema";
+import { campuses, competitions, fixtures, results, resultRevisions, sports, teams, tenants } from "@/server/db/schema";
 import { isSportsDraftEngineeringWorkspace } from "./result-draft-engineering-workspace";
 
 const PAGE_LIMIT = 50;
@@ -164,4 +166,77 @@ export async function savePublisherResultDraft(headers: Headers, tenantSlug: str
       context.request, context.tenantId, command, context.reference);
     return result.outcome === "SAVED" ? { outcome: "SAVED" as const, id: result.result.id, version: result.result.version } : result;
   } catch { return { outcome: "DENIED" as const, code: "PERSISTENCE_FAILED" as const }; }
+}
+
+
+export type LocalPublisherResultLifecycleItem=FixtureContext&Readonly<{
+  resultId:string;version:number;lifecycle:"draft"|"published";homeScore:number;awayScore:number;revisionNumber:number|null;
+}>;
+async function resolveLifecycleContext(headers:Headers,slug:string){
+  const fixture=localSportsLifecycleFixture();
+  if(!fixture)return null;
+  const context=await resolveContext(headers,slug);
+  if(!context)return null;
+  const plan=fixture.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
+    p.publisherId===context.request.actor.identitySubjectId&&p.publisherMembershipId===context.request.actor.membershipId);
+  return plan?{...context,plan}:null;
+}
+
+/** The single designated fictional completed fixture and current score only.
+ * Current real signed Sports publish/read context is always resolved again. */
+export async function readPublisherResultLifecycle(headers:Headers,slug:string):
+  Promise<(TenantLabel&Readonly<{item:LocalPublisherResultLifecycleItem}>)|null>{
+  try{
+    const context=await resolveLifecycleContext(headers,slug);
+    if(!context)return null;
+    return await db.transaction(async tx=>{
+      const outcome=await new PostgresPrivilegedMutationAuthority().run<TenantLabel&{item:LocalPublisherResultLifecycleItem}|null>(tx,{
+        request:context.request,capability:CAPABILITIES.SPORT_MANAGE,moduleScope:"sports",resource:"result",
+        mfaSessionReference:context.reference,prepareResource:async()=>true,
+        guardedMutation:async()=>{
+          const [tenant]=await tx.select({displayName:tenants.displayName,timezone:tenants.timezone}).from(tenants).where(eq(tenants.id,context.tenantId)).limit(1);
+          if(!tenant||!tenant.displayName.trim())return null;
+          new Intl.DateTimeFormat("en-GB",{timeZone:tenant.timezone});
+          const home=alias(teams,"local_lifecycle_home"),away=alias(teams,"local_lifecycle_away");
+          const rows=await tx.select({
+            fixtureId:fixtures.id,sportName:sports.name,competitionName:competitions.name,homeTeamName:home.name,
+            awayTeamName:away.name,campusLabel:campuses.label,startsAt:fixtures.startsAt,
+            resultId:results.id,version:results.version,lifecycle:results.lifecycle,
+            draftHome:results.draftHomeScore,draftAway:results.draftAwayScore,revisionNumber:results.currentRevisionNumber,
+            revisionHome:resultRevisions.homeScore,revisionAway:resultRevisions.awayScore,
+          }).from(fixtures)
+            .innerJoin(competitions,and(eq(competitions.tenantId,fixtures.tenantId),eq(competitions.id,fixtures.competitionId)))
+            .innerJoin(sports,and(eq(sports.tenantId,competitions.tenantId),eq(sports.id,competitions.sportId)))
+            .innerJoin(home,and(eq(home.tenantId,fixtures.tenantId),eq(home.id,fixtures.homeTeamId)))
+            .innerJoin(away,and(eq(away.tenantId,fixtures.tenantId),eq(away.id,fixtures.awayTeamId)))
+            .innerJoin(campuses,and(eq(campuses.tenantId,fixtures.tenantId),eq(campuses.id,fixtures.campusId)))
+            .innerJoin(results,and(eq(results.tenantId,fixtures.tenantId),eq(results.fixtureId,fixtures.id)))
+            .leftJoin(resultRevisions,and(eq(resultRevisions.tenantId,results.tenantId),eq(resultRevisions.resultId,results.id),eq(resultRevisions.revisionNumber,results.currentRevisionNumber)))
+            .where(and(eq(fixtures.tenantId,context.tenantId),eq(fixtures.id,context.plan.fixtureId),eq(fixtures.state,"completed"))).limit(1);
+          const row=rows[0];
+          if(!row||!isUuid(row.resultId)||!Number.isFinite(row.startsAt.getTime()))return null;
+          const version=parseResultExpectedVersion(row.version);
+          if(version===null||version>=RESULT_REVISION_NUMBER_MAX)return null;
+          const draft=row.lifecycle==="draft"&&row.revisionNumber===null,published=row.lifecycle==="published"&&row.revisionNumber!==null&&row.revisionNumber>=1&&row.revisionNumber<RESULT_REVISION_NUMBER_MAX&&row.draftHome===null&&row.draftAway===null;
+          if(!draft&&!published)return null;
+          const homeScore=parseResultScore(draft?row.draftHome:row.revisionHome),awayScore=parseResultScore(draft?row.draftAway:row.revisionAway);
+          if(homeScore===null||awayScore===null)return null;
+          return {tenantDisplayName:tenant.displayName,tenantTimezone:tenant.timezone,item:{fixtureId:row.fixtureId,sportName:row.sportName,
+            competitionName:row.competitionName,homeTeamName:row.homeTeamName,awayTeamName:row.awayTeamName,campusLabel:row.campusLabel,startsAt:row.startsAt,
+            resultId:row.resultId,version,lifecycle:draft?"draft":"published",homeScore,awayScore,revisionNumber:row.revisionNumber}};
+        },
+      });
+      return outcome.ok?outcome.value:null;
+    });
+  }catch{return null}
+}
+
+export async function savePublisherResultLifecycle(headers:Headers,slug:string,input:unknown){
+  try{
+    const context=await resolveLifecycleContext(headers,slug),target=parseLocalResultLifecycleCommand(input);
+    if(!context||!target)return {outcome:"DENIED" as const,code:"PERMISSION_DENIED" as const};
+    const executor=new PostgresAuthorizedLocalResultLifecycleExecutor(db,new DrizzleAuditEventRepository({database:db,keyProvider:new EnvironmentAuditIntegrityKeyProvider()}));
+    const result=await executor.apply(context.request,context.tenantId,context.plan.fixtureId,target,context.reference);
+    return result.outcome==="SAVED"?{outcome:"SAVED" as const,id:result.result.id,version:result.result.version}:result;
+  }catch{return {outcome:"DENIED" as const,code:"PERSISTENCE_FAILED" as const}}
 }

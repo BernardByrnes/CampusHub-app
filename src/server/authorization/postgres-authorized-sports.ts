@@ -8,6 +8,8 @@ import type {
 import { CAPABILITIES } from "@/domain/authorization/capability";
 import type { CapabilityAuthorizationRequest } from "@/domain/authorization/capability-authorization";
 import { parseResultDraftCommand, type Result } from "@/domain/sports/results";
+import { parseLocalResultLifecycleCommand } from "@/domain/sports/local-result-lifecycle";
+import { localSportsLifecycleFixture } from "@/server/sports/local-sports-lifecycle-fixture";
 import { parseMfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import type {
   DeactivateCompetitionInput,
@@ -67,6 +69,7 @@ import {
 import {
   DrizzleResultRepository,
   prepareResultDraftInTransaction,
+  prepareLocalResultLifecycleInTransaction,
   type ResultMutationResult,
   type ResultRepositoryTransactionDatabase,
 } from "@/server/repositories/result-repository";
@@ -1110,5 +1113,69 @@ export class PostgresAuthorizedResultDraftExecutor {
     } catch {
       return { outcome: "DENIED", code: denial };
     }
+  }
+}
+
+
+/** Narrow fictional ordinary final-score lifecycle. The disconnected legacy
+ * transport is not used. Exact fixture boundary complements actual existing
+ * SPORT_MANAGE authority; repository and A6 write within that one transaction. */
+export class PostgresAuthorizedLocalResultLifecycleExecutor {
+  constructor(
+    private readonly database:Pick<CampusHubDatabase,"transaction">,
+    private readonly audit:DrizzleAuditEventRepository,
+  ){}
+  async apply(request:CapabilityAuthorizationRequest,tenantId:string,fixtureId:string,command:unknown,mfaSessionReference:unknown):
+    Promise<Readonly<{outcome:"SAVED";result:Result}>|Readonly<{outcome:"UNCHANGED"}>|Readonly<{outcome:"DENIED";code:PrivilegedMutationDenied["code"]}>>{
+    let denial:PrivilegedMutationDenied["code"]="PERSISTENCE_FAILED",unchanged=false;
+    try{
+      const fixture=localSportsLifecycleFixture(),plan=fixture?.plans.find(p=>p.tenantId===tenantId&&p.fixtureId===fixtureId&&
+        p.publisherId===request?.actor?.identitySubjectId&&p.publisherMembershipId===request?.actor?.membershipId);
+      const mfa=parseMfaSessionReference(mfaSessionReference),target=parseLocalResultLifecycleCommand(command);
+      if(!plan||!mfa||!target||request.actor.tenantId!==tenantId||request.scope.tenantId!==tenantId||
+        request.capability!==CAPABILITIES.SPORT_MANAGE||request.scope.module!=="sports"||request.scope.resource!=="result"||
+        mfa.identitySubjectId!==request.actor.identitySubjectId)return {outcome:"DENIED",code:"PERMISSION_DENIED"};
+      return await this.database.transaction(async tx=>{
+        let prepared:Awaited<ReturnType<typeof prepareLocalResultLifecycleInTransaction>>|null=null;
+        const outcome=await new PostgresPrivilegedMutationAuthority().run<Result>(tx,{
+          request,capability:CAPABILITIES.SPORT_MANAGE,moduleScope:"sports",resource:"result",mfaSessionReference:mfa,
+          prepareResource:async()=>{
+            if(!(await verifySportsAuditRuntimeDatabaseAuthority(tx)))return "PERSISTENCE_FAILED";
+            prepared=await prepareLocalResultLifecycleInTransaction(tx,tenantId,fixtureId,target);
+            if(!prepared.ok){unchanged=prepared.unchanged===true;return prepared.code}
+            if(!(await verifySportsAuditRuntimeDatabaseAuthority(tx)))return "PERSISTENCE_FAILED";
+            return true;
+          },
+          guardedMutation:async({databaseTime,actorMembershipId})=>{
+            if(!prepared?.ok||actorMembershipId!==plan.publisherMembershipId)throw Error("Missing exact prepared result.");
+            const repo=new DrizzleResultRepository(),previous=prepared.result;
+            const result=target.kind==="publish"?
+              await repo.publishResultInTransaction(tx,tenantId,target.resultId,{expectedVersion:target.expectedVersion},actorMembershipId,databaseTime):
+              await repo.correctResultInTransaction(tx,tenantId,target.resultId,{expectedVersion:target.expectedVersion,homeScore:target.homeScore,awayScore:target.awayScore,reason:target.reason},actorMembershipId,databaseTime);
+            if(!result.ok||!result.revision)throw Error("Result lifecycle did not persist.");
+            const current=result.result,revision=result.revision,revisionNumber=target.kind==="publish"?1:(prepared.previousRevision?.revisionNumber??0)+1;
+            const home=target.kind==="publish"?previous.draftHomeScore:target.homeScore,away=target.kind==="publish"?previous.draftAwayScore:target.awayScore;
+            if(current.id!==target.resultId||current.tenantId!==tenantId||current.fixtureId!==fixtureId||
+              current.lifecycle!=="published"||current.version!==target.expectedVersion+1||current.currentRevisionNumber!==revisionNumber||
+              current.draftHomeScore!==null||current.draftAwayScore!==null||revision.tenantId!==tenantId||revision.resultId!==current.id||
+              revision.revisionNumber!==revisionNumber||revision.homeScore!==home||revision.awayScore!==away||
+              revision.actorMembershipId!==actorMembershipId||revision.correctionReason!==(target.kind==="publish"?null:target.reason)||
+              revision.createdAt.getTime()!==databaseTime.getTime())throw Error("Result revision did not persist exactly.");
+            const action=target.kind==="publish"?"published":"corrected";
+            const eventType=resultAuditEventType(action),eventFacts=resultAuditFacts(result,action);
+            const event=await this.audit.appendResultMutationInTransaction(tx,{tenantId,actorMembershipId,resourceId:current.id,
+              resourceVersion:current.version,occurredAt:databaseTime,eventType,eventFacts});
+            const returned=normalizeResultAuditEventFacts(event.eventFacts,eventType);
+            if(!isUuid(event.id)||event.tenantId!==tenantId||event.actorMembershipId!==actorMembershipId||
+               event.resourceType!=="result"||event.resourceId!==current.id||event.resourceVersion!==current.version||
+               event.eventType!==eventType||event.occurredAt.getTime()!==databaseTime.getTime()||
+               !returned||JSON.stringify(returned)!==JSON.stringify(eventFacts))throw Error("Result lifecycle audit did not persist exactly.");
+            return current;
+          },
+        });
+        if(!outcome.ok){denial=outcome.code;throw Error("Result lifecycle denied; roll back all partial operations.")}
+        return {outcome:"SAVED",result:outcome.value} as const;
+      });
+    }catch{return unchanged?{outcome:"UNCHANGED"}:{outcome:"DENIED",code:denial}}
   }
 }

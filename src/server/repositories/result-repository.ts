@@ -13,6 +13,7 @@ import {
   parseResultReason,
   parseResultScore,
   parseResultLifecycle,
+  RESULT_REVISION_NUMBER_MAX,
   type CorrectResultInput,
   type CreateResultInput,
   type Result,
@@ -20,6 +21,7 @@ import {
   type UpdateResultDraftInput,
 } from "@/domain/sports/results";
 import { isUuid } from "@/domain/identifiers/uuid";
+import { parseLocalResultLifecycleCommand } from "@/domain/sports/local-result-lifecycle";
 import { db, type CampusHubDatabase } from "@/server/db/client";
 import {
   campuses,
@@ -368,6 +370,43 @@ export async function prepareResultDraftInTransaction(
   } catch {
     return { ok: false, code: "PERSISTENCE_FAILED" };
   }
+}
+
+type ResultLifecyclePreparation =
+  | Readonly<{ok:true;result:Result;previousRevision:ResultRevision|null}>
+  | Readonly<{ok:false;code:"NOT_FOUND"|"VERSION_CONFLICT"|"INVALID_STATE"|"NOT_READY"|"PERSISTENCE_FAILED";unchanged?:true}>;
+
+/** Ordinary product preparation inside the caller's existing local guarded
+ * transaction. Holds completed Fixture then exact Result before final clock. */
+export async function prepareLocalResultLifecycleInTransaction(
+  transaction:ResultRepositoryTransactionDatabase,tenantId:string,fixtureId:string,command:unknown,
+):Promise<ResultLifecyclePreparation>{
+  const target=parseLocalResultLifecycleCommand(command);
+  if(!isUuid(tenantId)||!isUuid(fixtureId)||!target)return {ok:false,code:"NOT_READY"};
+  try{
+    const references=await transaction.select({fixtureId:results.fixtureId}).from(results)
+      .where(and(eq(results.tenantId,tenantId),eq(results.id,target.resultId))).limit(1);
+    if(references[0]?.fixtureId!==fixtureId)return {ok:false,code:"NOT_FOUND"};
+    const fixtureRows=await transaction.select({id:fixtures.id,tenantId:fixtures.tenantId,state:fixtures.state}).from(fixtures)
+      .where(and(eq(fixtures.tenantId,tenantId),eq(fixtures.id,fixtureId))).for("update").limit(1);
+    const fixture=fixtureRows[0];
+    if(!fixture||fixture.id!==fixtureId||fixture.tenantId!==tenantId)return {ok:false,code:"NOT_FOUND"};
+    if(fixture.state!=="completed")return {ok:false,code:"NOT_READY"};
+    const rows=await transaction.select().from(results).where(and(eq(results.tenantId,tenantId),eq(results.id,target.resultId))).for("update").limit(1);
+    const current=rows[0]?toResult(rows[0]):null;
+    if(!current||current.fixtureId!==fixtureId||current.tenantId!==tenantId)return {ok:false,code:"NOT_FOUND"};
+    if(current.version!==target.expectedVersion)return {ok:false,code:"VERSION_CONFLICT"};
+    if(target.kind==="publish"){
+      if(current.lifecycle!=="draft"||current.currentRevisionNumber!==null||scorePair(current.draftHomeScore,current.draftAwayScore)===null)return {ok:false,code:"INVALID_STATE"};
+      return {ok:true,result:current,previousRevision:null};
+    }
+    if(current.lifecycle!=="published"||current.currentRevisionNumber===null||current.currentRevisionNumber>=RESULT_REVISION_NUMBER_MAX)return {ok:false,code:"INVALID_STATE"};
+    const revisions=await transaction.select().from(resultRevisions).where(and(eq(resultRevisions.tenantId,tenantId),eq(resultRevisions.resultId,current.id),eq(resultRevisions.revisionNumber,current.currentRevisionNumber))).limit(1);
+    const prior=revisions[0]?toRevision(revisions[0]):null;
+    if(!prior||prior.resultId!==current.id||prior.revisionNumber!==current.currentRevisionNumber)return {ok:false,code:"NOT_READY"};
+    if(prior.homeScore===target.homeScore&&prior.awayScore===target.awayScore)return {ok:false,code:"INVALID_STATE",unchanged:true};
+    return {ok:true,result:current,previousRevision:prior};
+  }catch{return {ok:false,code:"PERSISTENCE_FAILED"}}
 }
 
 export class DrizzleResultRepository {

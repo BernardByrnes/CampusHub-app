@@ -8,6 +8,9 @@ import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { PublicationWorkspaceContext } from "@/components/publisher/publication-management-page";
 import { ResultDraftForm, type ResultDraftEditorState } from "@/components/publisher/result-draft-form";
 import { parseResultDraftForm } from "@/components/publisher/result-draft-fields";
+import { ResultLocalLifecycleForm, type ResultLifecycleEditorState } from "@/components/publisher/result-local-lifecycle-form";
+import { parseLocalResultLifecycleForm } from "@/domain/sports/local-result-lifecycle";
+import { localSportsLifecycleFixture } from "@/server/sports/local-sports-lifecycle-fixture";
 import { createStudentSportsDateTimeFormatter } from "@/components/sports/student-sports-content";
 import { isSportsDraftEngineeringWorkspace } from "@/server/sports/result-draft-engineering-workspace";
 import type { PublisherResultDraftItem } from "@/server/sports/publisher-result-drafts";
@@ -42,22 +45,54 @@ export default async function PublisherResultsRoute({ searchParams }: {
   const tenantSlug = (await cookies()).get("campushub-selected-tenant")?.value;
   if (!tenantSlug || !isValidTenantSlug(tenantSlug)) return <Unavailable />;
   const params = await searchParams ?? {};
-  if (Object.keys(params).some(key => !["fixture", "draft", "after"].includes(key))) return <Unavailable />;
-  const { fixture, draft, after } = params;
-  const values = [fixture, draft, after].filter(value => value !== undefined);
+  const lifecycleFixture=localSportsLifecycleFixture();
+  if (Object.keys(params).some(key => !["fixture", "draft", "after", ...(lifecycleFixture?["publish","correct"]:[])].includes(key))) return <Unavailable />;
+  const { fixture, draft, after, publish, correct } = params;
+  const values = [fixture, draft, after, publish, correct].filter(value => value !== undefined);
   if (values.length > 1 || values.some(value => typeof value !== "string" || !isUuid(value))) return <Unavailable />;
+  const lifecycleMode=typeof publish==="string"?"publish":typeof correct==="string"?"correct":null;
+  if(lifecycleMode){
+    if(!lifecycleFixture)return <Unavailable/>;
+    const {readPublisherResultLifecycle}=await import("@/server/sports/publisher-result-drafts");
+    const current=await readPublisherResultLifecycle(await headers(),tenantSlug);
+    const id=lifecycleMode==="publish"?publish:correct;
+    if(!current||!id||current.item.resultId!==id||current.item.lifecycle!==(lifecycleMode==="publish"?"draft":"published"))return <Unavailable/>;
+    const item=current.item,slug=tenantSlug,version=item.version,mode=lifecycleMode,resultId=item.resultId;
+    async function apply(_previous:ResultLifecycleEditorState,form:FormData):Promise<ResultLifecycleEditorState>{
+      "use server";
+      if(!isSportsDraftEngineeringWorkspace()||!localSportsLifecycleFixture()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
+      const target=parseLocalResultLifecycleForm(mode,resultId,version,form);
+      if(!target)return "invalid";
+      const {savePublisherResultLifecycle}=await import("@/server/sports/publisher-result-drafts");
+      const outcome=await savePublisherResultLifecycle(await headers(),slug,target);
+      if(outcome.outcome==="SAVED")redirect(route);
+      if(outcome.outcome==="UNCHANGED")return "unchanged";
+      if(outcome.code==="PERMISSION_DENIED"||outcome.code==="NOT_FOUND")redirect(route);
+      if(outcome.code==="NOT_READY"||outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE")return "conflict";
+      return "failed";
+    }
+    return <main className="mx-auto max-w-3xl px-4 py-6 text-slate-950 sm:px-6">
+      <PublicationWorkspaceContext tenantDisplayName={current.tenantDisplayName}/>
+      <Link href={route} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to results</Link>
+      <h1 className="mt-4 text-3xl font-semibold tracking-tight">{mode==="publish"?"Publish result":"Correct result"}</h1>
+      <p className="mt-2 wrap-anywhere text-sm text-slate-600">{item.sportName} · {item.competitionName} · {createStudentSportsDateTimeFormatter(current.tenantTimezone).format(item.startsAt)} · {item.campusLabel}</p>
+      <p className="my-4 wrap-anywhere text-base font-semibold">{item.homeTeamName} vs {item.awayTeamName}</p>
+      <ResultLocalLifecycleForm key={resultId+":"+version} mode={mode} score={item} action={apply}/>
+    </main>;
+  }
   const selection = typeof fixture === "string" ? { kind: "create" as const, fixtureId: fixture } :
     typeof draft === "string" ? { kind: "edit" as const, resultId: draft } :
     typeof after === "string" ? { kind: "list" as const, afterFixtureId: after } : { kind: "list" as const };
   const { readPublisherResultDrafts } = await import("@/server/sports/publisher-result-drafts");
   const result = await readPublisherResultDrafts(await headers(), tenantSlug, selection);
   if (result.status === "LIST" && selection.kind === "list") {
+    const lifecycle=lifecycleFixture?await (await import("@/server/sports/publisher-result-drafts")).readPublisherResultLifecycle(await headers(),tenantSlug):null;
     return <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
       <header className="mb-6 border-b border-slate-200 pb-6">
         <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
         <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-slate-600">Publisher workspace · Sports</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Manage results</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Record and edit private final-score drafts for completed fixtures at your university. Publishing and corrections are not available here.</p>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{lifecycleFixture?"Record private final-score drafts for completed fixtures. The designated fictional fixture supports reviewed publication and correction.":"Record and edit private final-score drafts for completed fixtures at your university. Publishing and corrections are not available here."}</p>
       </header>
       <section aria-labelledby="completed-fixtures-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -72,6 +107,7 @@ export default async function PublisherResultsRoute({ searchParams }: {
                 prefetch={false} className={linkClass} aria-label={(item.kind === "create" ? "Record score for " : "Edit draft for ") + item.homeTeamName + " vs " + item.awayTeamName + ", " + item.competitionName + ", " + createStudentSportsDateTimeFormatter(result.tenantTimezone).format(item.startsAt)}>
                 {item.kind === "create" ? "Record score" : "Edit draft"}
               </Link>
+              {item.kind==="edit"&&lifecycle?.item.lifecycle==="draft"&&lifecycle.item.resultId===item.resultId&&<Link href={route+"?publish="+encodeURIComponent(item.resultId)} prefetch={false} className={linkClass}>Review to publish</Link>}
             </li>)}
           </ul>}
         {(after || result.nextAfterFixtureId) && <nav aria-label="Completed fixture pages" className="mt-4 flex flex-wrap gap-3">
@@ -79,6 +115,15 @@ export default async function PublisherResultsRoute({ searchParams }: {
           {result.nextAfterFixtureId && <Link href={route + "?after=" + encodeURIComponent(result.nextAfterFixtureId)} prefetch={false} className={linkClass}>Older fixtures</Link>}
         </nav>}
       </section>
+      {lifecycle?.item.lifecycle==="published"&&<section aria-labelledby="published-sports-heading" className="mt-8">
+        <h2 id="published-sports-heading" className="mb-4 text-xl font-semibold">Published result</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="min-w-0"><p className="wrap-anywhere font-semibold">{lifecycle.item.homeTeamName} vs {lifecycle.item.awayTeamName}</p>
+            <p className="mt-2 text-xl font-semibold tabular-nums">{lifecycle.item.homeScore} – {lifecycle.item.awayScore}</p>
+            <p className="mt-2 text-sm text-slate-600">Published · Version {lifecycle.item.version} · Revision {lifecycle.item.revisionNumber}</p>
+          </div><Link href={route+"?correct="+encodeURIComponent(lifecycle.item.resultId)} prefetch={false} className={linkClass}>Correct score</Link>
+        </div>
+      </section>}
     </main>;
   }
   if (result.status !== "FOUND" || selection.kind === "list" ||
