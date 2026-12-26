@@ -1,7 +1,10 @@
+import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import { SelectUniversityForm } from "@/components/auth/select-university-form";
+import { localUniversityJoinFixture } from "@/server/auth/local-university-join";
 import { readOwnUniversityChoices } from "@/server/auth/read-own-university-choices";
 
 export default async function SelectUniversityPage() {
@@ -9,11 +12,18 @@ export default async function SelectUniversityPage() {
   const result = await readOwnUniversityChoices();
   if (result.status === "AUTH_REQUIRED") redirect("/sign-in");
 
+  const fixture = localUniversityJoinFixture();
+  const showJoin = fixture !== null && (await headers()).get("host") === new URL(fixture.origin).host;
+
   return (
     <SelectUniversityForm
       choices={result.status === "READY" ? result.choices : []}
       incomplete={result.status === "READY" && result.incomplete}
       unavailable={result.status === "UNAVAILABLE"}
+      {...(showJoin ? { extra: <Link href="/join-university" prefetch={false}
+        className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">
+        Join a university with a code
+      </Link> } : {})}
     />
   );
 }

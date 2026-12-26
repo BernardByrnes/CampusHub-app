@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type ReactElement } from "react";
 const h = vi.hoisted(() => ({ connection: vi.fn(), read: vi.fn(), redirect: vi.fn() }));
 vi.mock("next/server", () => ({ connection: h.connection }));
+vi.mock("@/server/auth/local-university-join", () => ({ localUniversityJoinFixture: () => null }));
 vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("@/server/auth/read-own-university-choices", () => ({ readOwnUniversityChoices: h.read }));
 vi.mock("@/components/auth/select-university-form", () => ({ SelectUniversityForm: vi.fn() }));

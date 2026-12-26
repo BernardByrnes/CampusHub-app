@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { authContent } from "@/components/auth/auth-content";
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
@@ -12,7 +12,8 @@ export function SelectUniversityForm({
   choices = [],
   incomplete = false,
   unavailable = false,
-}: Readonly<{ choices?: readonly UniversityChoice[]; incomplete?: boolean; unavailable?: boolean }> = {}) {
+  extra = null,
+}: Readonly<{ choices?: readonly UniversityChoice[]; incomplete?: boolean; unavailable?: boolean; extra?: ReactNode }> = {}) {
   const [error, action, pending] = useActionState(selectUniversityAction, null);
   const [tenantSlug, setTenantSlug] = useState("");
   const [submissionKind, setSubmissionKind] = useState<"choice" | "manual">("manual");
@@ -158,6 +159,7 @@ export function SelectUniversityForm({
           {pending ? authContent.universitySelection.pendingLabel : null}
         </p>
       </form>
+      {extra ? <div className="mt-4">{extra}</div> : null}
       <form action={signOutAction} className="mt-4">
         <StudentSignOutSubmit
           idleLabel={authContent.universitySelection.signOutLabel}

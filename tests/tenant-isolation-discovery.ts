@@ -37,6 +37,7 @@ export const GOVERNED_SINGLE_FILE_PREFIXES = [
   "src/middleware",
   "src/proxy",
   "src/app/(auth)/select-university/page",
+  "src/app/(auth)/join-university/page",
 ] as const;
 
 export const GOVERNED_MIGRATION_ROOT = "drizzle";

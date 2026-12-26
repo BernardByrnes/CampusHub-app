@@ -3423,6 +3423,23 @@ export const tenantIsolationProbeRegistry: Readonly<
   "membership.context": membershipContextProbe,
   "auth.student-context": authStudentContextProbe,
   "auth.own-university-choices": ownUniversityChoicesProbe,
+  "auth.local-invitation": async () => {
+    const local = await import("@/server/auth/local-university-join");
+    expect(local.localUniversityJoinFixture({ NODE_ENV: "production", CAMPUSHUB_LOCAL_L1_JOIN: "1" })).toBeNull();
+    const { POST } = await import("@/app/api/local/university-join/route");
+    const request = (body: unknown) => new Request("http://127.0.0.1:41111/api/local/university-join", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const response = await POST(request({ action: "confirm", proof: "e".repeat(48) }));
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    expect(await local.readLocalUniversityJoinInput(request({
+      action: "confirm", proof: "e".repeat(48), tenant: "foreign-university",
+    }))).toBeNull();
+    expect(await local.readLocalUniversityJoinInput(request({
+      action: "preview", code: "CAMPUS-" + "A".repeat(24), assurance: "L3",
+    }))).toBeNull();
+  },
   "membership.identity-tenant": membershipContextProbe,
   "membership.id-tenant": membershipIdProbe,
   "membership.audience-facts": membershipAudienceFactsProbe,
