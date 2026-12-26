@@ -10,6 +10,7 @@ import {localEventChangeFixture} from "@/server/events/local-event-change-fixtur
 import {localEventChangeReliabilityFixture} from "@/server/events/local-event-change-reliability-fixture";
 import { applyLocalNotificationCommand,readLocalNotificationCentre } from "@/server/notifications/local-notifications";
 import { parseLocalNotificationCommand } from "@/domain/notifications/local-notification-command";
+import { notificationListEmptyMessage, parseNotificationListView, visibleNotificationItems } from "@/components/notifications/notification-list-filter";
 
 export const metadata:Metadata={title:"Notifications | CampusHub",robots:{index:false,follow:false}};
 
@@ -41,6 +42,9 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
     }
     redirect(centreUrl(slug,result.kind==="updated"?undefined:"unavailable"));
   }
+  const view=parseNotificationListView(query?.view);
+  const items=visibleNotificationItems(centre.items,view);
+  const filterLinkStyle="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 ";
   const dateFormat=new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:centre.tenantTimezone});
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto w-full max-w-3xl">
@@ -63,9 +67,15 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
             <button type="submit" disabled={centre.unread===0} className="min-h-11 rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 disabled:text-slate-500 disabled:border-slate-300 disabled:bg-slate-100">Mark all as read</button>
           </form>
         </div>
-        {centre.items.length===0?<p className="mt-4 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">No notifications yet.</p>:
+        <nav aria-label="Notification filters" className="mt-4 flex flex-wrap gap-2">
+          <Link prefetch={false} href={centreUrl(slug)} aria-current={view==="all"?"page":undefined}
+            className={filterLinkStyle+(view==="all"?"bg-slate-200 text-slate-950 decoration-2":"text-slate-700 hover:bg-slate-100")}>All updates</Link>
+          <Link prefetch={false} href={centreUrl(slug)+"&view=unread"} aria-current={view==="unread"?"page":undefined}
+            className={filterLinkStyle+(view==="unread"?"bg-slate-200 text-slate-950 decoration-2":"text-slate-700 hover:bg-slate-100")}>Unread</Link>
+        </nav>
+        {items.length===0?<p className="mt-4 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">{notificationListEmptyMessage(centre.items.length)}</p>:
           <ul className="mt-4 space-y-3">
-            {centre.items.map(item=><li key={item.id} className={"rounded-xl border bg-white p-4 "+(item.read?"border-slate-200":"border-sky-500")}>
+            {items.map(item=><li key={item.id} className={"rounded-xl border bg-white p-4 "+(item.read?"border-slate-200":"border-sky-500")}>
               <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold text-slate-700">{item.kind==="event_cancelled"?"Event cancelled":"Event changed"}</span>
                 {!item.read&&<span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-sky-900">Unread</span>}</div>
               <p className="mt-2 text-lg font-semibold wrap-anywhere">{item.sourceTitle??"Event no longer available"}</p>

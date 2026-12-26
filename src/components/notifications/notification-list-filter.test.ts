@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { notificationListEmptyMessage, parseNotificationListView, visibleNotificationItems } from "./notification-list-filter";
+
+describe("Notification list display filter", () => {
+  const items = [{id:"latest",read:false},{id:"older-read",read:true},{id:"oldest",read:false}] as const;
+  it("defaults to All and accepts only the exact Unread view", () => {
+    expect(parseNotificationListView(undefined)).toBe("all");
+    expect(parseNotificationListView("unread")).toBe("unread");
+    expect(parseNotificationListView("all")).toBe("all");
+    expect(parseNotificationListView(["unread","all"])).toBe("all");
+  });
+  it("returns only existing unread items in order without altering the original list", () => {
+    expect(visibleNotificationItems(items,"all")).toBe(items);
+    expect(visibleNotificationItems(items,"unread").map(x=>x.id)).toEqual(["latest","oldest"]);
+    expect(items).toHaveLength(3);
+    expect(items[1].read).toBe(true);
+  });
+  it("distinguishes a genuinely empty list from a caught-up unread view", () => {
+    expect(visibleNotificationItems([{read:true}],"unread")).toEqual([]);
+    expect(notificationListEmptyMessage(0)).toBe("No notifications yet.");
+    expect(notificationListEmptyMessage(2)).toBe("You're all caught up.");
+  });
+});
