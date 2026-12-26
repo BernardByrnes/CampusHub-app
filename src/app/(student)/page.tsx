@@ -12,6 +12,7 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import type { CampusHomeHighlight } from "@/components/campus-home/campus-home-highlights";
 
 import { CampusHomePage } from "@/components/campus-home/campus-home-page";
+import { localSponsorFixture } from "@/server/sponsorship/local-sponsor-fixture";
 import { localSaveFixture } from "@/server/opportunities/local-save-fixture";
 import { isIsolatedPlayEngineeringWorkspace } from "@/server/play/play-engineering-workspace";
 import { campusHomeContent } from "@/components/campus-home/campus-home-content";
@@ -222,6 +223,9 @@ export default async function StudentHomePage({
     );
   }
 
+  const sponsorship=localSponsorFixture()?await import("@/server/sponsorship/local-sponsorship"):null;
+  const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
+  const localSponsorCard=sponsorship&&access.request.context.assuranceLevel==="L1"&&cursor===undefined?await sponsorship.readLocalStudentSponsor(access.tenantSlug):null;
   return (
     <CampusHomePage
       tenantSlug={access.tenantSlug}
@@ -229,6 +233,8 @@ export default async function StudentHomePage({
       tenantTimezone={access.request.tenantTimezone}
       showLocalPlay={isIsolatedPlayEngineeringWorkspace()}
       {...(localSaveFixture() ? {showLocalSave:true}: {})}
+      {...(sponsorAdmin ? {showLocalSponsorAdmin:true}: {})}
+      {...(localSponsorCard ? {localSponsorCard}: {})}
         items={result.items}
       nextCursor={result.nextCursor}
       returnCursor={cursor ?? undefined}

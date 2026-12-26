@@ -3675,6 +3675,14 @@ export const tenantIsolationProbeRegistry: Readonly<
   "quiz-retry-receipts.persistence": quizPersistenceProbe,
   "sponsors.persistence": sponsorshipPersistenceProbe,
   "sponsor-placements.persistence": sponsorshipPersistenceProbe,
+  "sponsorship.local-mount": async () => {
+    const { localSponsorFixture } = await import("@/server/sponsorship/local-sponsor-fixture");
+    expect(localSponsorFixture({NODE_ENV:"production",CAMPUSHUB_LOCAL_SPONSOR:"1"})).toBeNull();
+    expect(localSponsorFixture({NODE_ENV:"development",CAMPUSHUB_LOCAL_SPONSOR:"1"})).toBeNull();
+    const { POST } = await import("@/app/api/local/sponsorship/route");
+    const r=await POST(new Request("http://127.0.0.1:41111/api/local/sponsorship",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}));
+    expect(r.status).toBe(404);expect(r.headers.get("Cache-Control")).toContain("no-store");
+  },
   "sponsorship.repository-scope": sponsorshipRepositoryScopeProbe,
   "sponsorship.audit-append-scope": sponsorshipAuditAppendScopeProbe,
   "play.local-scope": playLocalScopeProbe,

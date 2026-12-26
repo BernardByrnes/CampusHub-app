@@ -1,3 +1,6 @@
+import Link from "next/link";
+import type { SponsorshipCard } from "@/domain/sponsorship/sponsorship";
+import { SponsoredPlacementCard } from "@/components/sponsorship/sponsorship-presentation";
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
 import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
@@ -19,6 +22,8 @@ export function CampusHomePage({
   highlights = [],
   showLocalPlay = false,
   showLocalSave = false,
+  showLocalSponsorAdmin = false,
+  localSponsorCard,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -29,6 +34,8 @@ export function CampusHomePage({
   highlights?: readonly CampusHomeHighlight[];
   showLocalPlay?: boolean;
   showLocalSave?: boolean;
+  showLocalSponsorAdmin?: boolean;
+  localSponsorCard?: SponsorshipCard;
 }>) {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -85,6 +92,8 @@ export function CampusHomePage({
           ) : null}
         </div>
 
+        {showLocalSponsorAdmin && <Link prefetch={false} href={"/publisher/sponsorship?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage sponsorship</Link>}
+        {localSponsorCard && <section aria-label="Fictional sponsored placement" className="mt-8"><p className="mb-2 text-sm font-semibold text-slate-700">Local test · Fictional sponsorship · No tracking</p><SponsoredPlacementCard card={localSponsorCard}/></section>}
         <div className="mt-10">
           <PublicationFeed
             tenantSlug={tenantSlug}
