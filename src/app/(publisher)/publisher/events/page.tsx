@@ -11,7 +11,7 @@ import { EventDraftForm,type EventEditorState } from "@/components/publisher/eve
 import { parsePublisherEventDraftForm } from "@/components/publisher/event-draft-fields";
 import { EventPublishForm,type EventPublishState } from "@/components/publisher/event-publish-form";
 import { parseOrdinaryEventPublishForm } from "@/domain/events/ordinary-event-publish";
-import { localEventPublishFixture } from "@/server/events/local-event-publish-fixture";
+import { localEventPublicationExercise } from "@/server/events/local-event-publish-fixture";
 import { localEventAttributionFixture } from "@/server/events/local-event-attribution-fixture";
 import { parseAttributionChoice } from "@/domain/events/ordinary-event-attribution";
 import { EventAttributionForm,type EventAttributionState } from "@/components/publisher/event-attribution-form";
@@ -32,7 +32,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
   const tenantSlug=(await cookies()).get("campushub-selected-tenant")?.value;
   if(!tenantSlug||!isValidTenantSlug(tenantSlug))return <Unavailable/>;
   const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create,publishId=params.publish,attribution=params.attribution,cancel=params.cancel;
-  const localPublish=localEventPublishFixture(),localAttribution=localEventAttributionFixture(),localCancel=localEventCancelFixture();
+  const localPublish=localEventPublicationExercise(),localAttribution=localEventAttributionFixture(),localCancel=localEventCancelFixture();
   if(Object.keys(params).some(k=>!["draft","after","create",...(localPublish?["publish"]:[]),...(localAttribution?["attribution"]:[]),...(localCancel?["cancel"]:[])].includes(k))||
     (draftId!==undefined&&(typeof draftId!=="string"||!isUuid(draftId)))||
     (afterId!==undefined&&(typeof afterId!=="string"||!isUuid(afterId)))||
@@ -109,7 +109,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
     const slug=tenantSlug,id=preview.id,version=preview.version;
     async function publish(_previous:EventPublishState,form:FormData):Promise<EventPublishState>{
       "use server";
-      if(!isIsolatedEventEngineeringWorkspace()||!localEventPublishFixture()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
+      if(!isIsolatedEventEngineeringWorkspace()||!localEventPublicationExercise()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
       const command=parseOrdinaryEventPublishForm(id,version,form);
       if(!command)return "invalid";
       const {publishPublisherEventDraft}=await import("@/server/events/publisher-event-drafts");

@@ -24,7 +24,7 @@ import type {
 import type { CampusHubDatabase } from "@/server/db/client";
 import { parseOrdinaryEventDraft } from "@/domain/events/ordinary-event-draft";
 import { parseOrdinaryEventPublishCommand } from "@/domain/events/ordinary-event-publish";
-import { localEventPublishFixture } from "@/server/events/local-event-publish-fixture";
+import { localEventPublicationExercise } from "@/server/events/local-event-publish-fixture";
 import { localEventAttributionFixture,type LocalEventAttributionPlan } from "@/server/events/local-event-attribution-fixture";
 import { localEventCancelFixture } from "@/server/events/local-event-cancel-fixture";
 import { parseOrdinaryEventCancelCommand } from "@/domain/events/ordinary-event-cancel";
@@ -371,9 +371,10 @@ export class PostgresAuthorizedEventManagementExecutor {
    * The existing canonical Event mutation transaction and audit remain in use. */
   public async publishOrdinaryDraft(request:EventManagementAuthorizationRequest,tenantId:string,value:unknown):Promise<EventMutationResult>{
     const target=parseOrdinaryEventPublishCommand(value);
-    const plan=localEventPublishFixture()?.plans.find(p=>p.tenantId===tenantId&&p.publisherId===request?.actor?.identitySubjectId&&
+    const exercise=localEventPublicationExercise();
+    const plan=exercise?.plans.find(p=>p.tenantId===tenantId&&p.publisherId===request?.actor?.identitySubjectId&&
       p.publisherMembershipId===request?.actor?.membershipId&&p.eventId===target?.eventId);
-    if(!target||!plan)return {ok:false,error:"NOT_READY"};
+    if(!target||!plan||!exercise)return {ok:false,error:"NOT_READY"};
     const {eventId,expectedVersion}=target,input={expectedVersion};
     const repository=this.dependencies.eventRepository??new DrizzleEventRepository();
     let prepared:PreparedEventMutation|undefined;
@@ -384,13 +385,13 @@ export class PostgresAuthorizedEventManagementExecutor {
         const old=result.event;
         if(old.tenantId!==tenantId||old.id!==eventId||old.version!==expectedVersion||old.lifecycle!=="draft"||
            old.campusId!==plan.campusId||old.visibility!=="MEMBERS"||old.audienceMode!=="entire_tenant"||
-           old.organiserId!==null||old.rsvpEnabled||old.cancellationRetentionUntil!==null||result.organiser!==null||
+           old.organiserId!==null||old.rsvpEnabled!==exercise.rsvpEnabled||old.cancellationRetentionUntil!==null||result.organiser!==null||
            result.history.length!==0||result.currentAudience.tenantId!==tenantId||result.currentAudience.eventId!==eventId||
            result.currentAudience.mode!=="entire_tenant"||result.currentAudience.groups.length!==0||
            result.audience.tenantId!==tenantId||result.audience.eventId!==eventId||
            result.audience.mode!=="entire_tenant"||result.audience.groups.length!==0||
            !parseOrdinaryEventDraft({title:old.title,description:old.description,venue:old.venue,startsAt:old.startsAt,endsAt:old.endsAt,
-             campusId:old.campusId,organiserId:null,visibility:"MEMBERS",audienceMode:"entire_tenant",rsvpEnabled:false,
+             campusId:old.campusId,organiserId:null,visibility:"MEMBERS",audienceMode:"entire_tenant",rsvpEnabled:exercise.rsvpEnabled,
              audience:{mode:"entire_tenant",groups:[]}},false))return "NOT_READY";
         prepared=result;
         return true;
@@ -406,7 +407,7 @@ export class PostgresAuthorizedEventManagementExecutor {
         if(!published.changed||next.lifecycle!=="published"||next.version!==expectedVersion+1||
           next.tenantId!==old.tenantId||next.id!==old.id||next.campusId!==old.campusId||next.title!==old.title||
           next.description!==old.description||next.venue!==old.venue||next.startsAt.getTime()!==old.startsAt.getTime()||
-          (next.endsAt?.getTime()??null)!==(old.endsAt?.getTime()??null)||next.organiserId!==null||next.rsvpEnabled||
+          (next.endsAt?.getTime()??null)!==(old.endsAt?.getTime()??null)||next.organiserId!==null||next.rsvpEnabled!==exercise.rsvpEnabled||
           next.visibility!=="MEMBERS"||next.audienceMode!=="entire_tenant"||next.cancellationRetentionUntil!==null||
           history.length!==1||history[0]?.sequence!==1||history[0]?.fromLifecycle!=="draft"||
           history[0]?.toLifecycle!=="published"||history[0]?.eventVersion!==next.version)

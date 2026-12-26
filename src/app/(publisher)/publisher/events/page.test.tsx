@@ -5,13 +5,13 @@ import Route from "./page";
 import type {EventEditorState} from "@/components/publisher/event-draft-form";
 const id="00000000-0000-4000-8000-000000000011",campus="00000000-0000-4000-8000-000000000012";
 const db="postgresql://127.0.0.1:56381/campushub_event_1234567890abcdef_auth_test";
-const state=vi.hoisted(()=>({env:{} as Record<string,unknown>,tenant:"campus-a" as string|undefined,read:vi.fn(),save:vi.fn(),preview:vi.fn(),publish:vi.fn(),localPublish:false,headers:new Headers()}));
+const state=vi.hoisted(()=>({env:{} as Record<string,unknown>,tenant:"campus-a" as string|undefined,read:vi.fn(),save:vi.fn(),preview:vi.fn(),publish:vi.fn(),localPublish:false,localRsvpPublish:false,headers:new Headers()}));
 vi.mock("next/server",()=>({connection:async()=>undefined}));
 vi.mock("next/headers",()=>({headers:async()=>state.headers,cookies:async()=>({get:()=>state.tenant?{value:state.tenant}:undefined})}));
 vi.mock("next/navigation",()=>({redirect:(url:string)=>{throw new Error("REDIRECT:"+url)}}));
 vi.mock("@/server/config/env",()=>({getServerEnv:()=>state.env}));
 vi.mock("@/server/auth/actions",()=>({signOutAction:vi.fn(async()=>undefined)}));
-vi.mock("@/server/events/local-event-publish-fixture",()=>({localEventPublishFixture:()=>state.localPublish?{plans:[]}:null}));
+vi.mock("@/server/events/local-event-publish-fixture",()=>({localEventPublicationExercise:()=>state.localPublish?{plans:[],rsvpEnabled:state.localRsvpPublish}:null}));
 vi.mock("@/server/events/publisher-event-drafts",()=>({readPublisherEventDrafts:state.read,savePublisherEventDraft:state.save,
   readPublisherEventPublishPreview:state.preview,publishPublisherEventDraft:state.publish}));
 const draft={title:"Synthetic orientation",description:"Private fixture details",venue:"Hall",campusId:campus,startsAt:new Date("2027-01-02T12:34:56.789Z"),endsAt:null,rsvpEnabled:true};
@@ -19,7 +19,7 @@ const choices=[{id:campus,label:"Synthetic Campus"}],display="Synthetic Universi
 const form=(edit=false)=>{const f=new FormData();for(const [k,v] of Object.entries(draft)){if(k==="rsvpEnabled")f.append(k,"yes");else f.append(k,v instanceof Date?v.toISOString().slice(0,-1):v===null?"":String(v))}if(edit)f.append("expectedVersion","2");return f};
 const page=(params:Record<string,string|string[]|undefined>={})=>Route({searchParams:Promise.resolve(params)});
 beforeEach(()=>{state.env={NODE_ENV:"development",CAMPUSHUB_AUTH_ENGINEERING_MODE:true,CAMPUSHUB_AUTH_URL:"http://127.0.0.1:3100",DATABASE_URL:db};
-  state.tenant="campus-a";state.localPublish=false;state.preview.mockReset().mockResolvedValue(null);state.publish.mockReset();vi.stubEnv("CAMPUSHUB_AUTH_TEST_INTEGRATION","1");vi.stubEnv("CAMPUSHUB_AUTH_TEST_DATABASE_URL",db);
+  state.tenant="campus-a";state.localPublish=false;state.localRsvpPublish=false;state.preview.mockReset().mockResolvedValue(null);state.publish.mockReset();vi.stubEnv("CAMPUSHUB_AUTH_TEST_INTEGRATION","1");vi.stubEnv("CAMPUSHUB_AUTH_TEST_DATABASE_URL",db);
   state.read.mockReset().mockResolvedValue({status:"LIST",tenantDisplayName:display,campuses:choices,drafts:[],nextAfterId:null});
   state.save.mockReset().mockResolvedValue({outcome:"SAVED",id,version:3,changed:true});
 });
@@ -51,6 +51,11 @@ describe("local engineering ordinary Event Publisher route",()=>{
     state.preview.mockResolvedValue({status:"FOUND",id,version:2,tenantDisplayName:display,campuses:choices,campusLabel:choices[0].label,draft:{...draft,rsvpEnabled:false}});
     const html=renderToStaticMarkup(await page({publish:id}));expect(html).toContain("Publish event");
     expect(html).toContain("Synthetic orientation");expect(html).toContain("Version 2");expect(html).toContain("Confirm publication of this saved event.");expect(html).toContain("Publish this event");
+  });
+  it("truthfully labels the exact locally admitted saved RSVP-enabled preview",async()=>{
+    state.localPublish=true;state.localRsvpPublish=true;
+    state.preview.mockResolvedValue({status:"FOUND",id,version:2,tenantDisplayName:display,campuses:choices,campusLabel:choices[0].label,draft});
+    const html=renderToStaticMarkup(await page({publish:id}));expect(html).toContain("On for this exercise");expect(html).not.toContain("Off for this exercise");
   });
   it("render detail/create only after authoritative response",async()=>{
     state.read.mockResolvedValue({status:"NOT_FOUND"});expect(renderToStaticMarkup(await page({draft:id}))).toContain("Event management unavailable");

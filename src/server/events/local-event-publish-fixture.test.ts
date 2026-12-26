@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {localEventPublishFixture} from "./local-event-publish-fixture";
+import {localEventPublishFixture,localEventPublicationExercise} from "./local-event-publish-fixture";
 const run="0123456789abcdef",uri="postgresql://campushub_event_browser_"+run+":"+"a".repeat(64)+"@127.0.0.1:52341/campushub_event_"+run+"_auth_test";
 const uuid=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const plans=["alpha","beta"].map((tag,i)=>({tenantSlug:"event-"+tag+"-"+run,tenantId:uuid(i*5+1),publisherId:uuid(i*5+2),publisherMembershipId:uuid(i*5+3),campusId:uuid(i*5+4),eventId:uuid(i*5+5)}));
@@ -18,4 +18,16 @@ describe("designated ordinary local Event initial publication fixture",()=>{
     expect(localEventPublishFixture({...env,CAMPUSHUB_LOCAL_EVENT_PUBLISH_PLAN:JSON.stringify([plans[0],{...plans[1],eventId:plans[0]!.eventId}])})).toBeNull();
     expect(localEventPublishFixture({...env,CAMPUSHUB_LOCAL_EVENT_PUBLISH_PLAN:JSON.stringify([plans[0],{...plans[1],campusId:plans[0]!.campusId}])})).toBeNull();
   });
+});
+
+describe("distinct ordinary RSVP-enabled publication exercise",()=>{
+ it("preserves the initial RSVP-off fixture and explicit mode",()=>{
+   expect(localEventPublicationExercise(env)).toEqual({plans,rsvpEnabled:false});
+ });
+ it("selects RSVP-on only for the separate exact fictional fixture",()=>{
+   const next={...env,CAMPUSHUB_LOCAL_EVENT_PUBLISH:"0",CAMPUSHUB_LOCAL_EVENT_RSVP_PUBLISH:"1",CAMPUSHUB_LOCAL_EVENT_RSVP_PUBLISH_PLAN:JSON.stringify(plans)};
+   expect(localEventPublicationExercise(next)).toEqual({plans,rsvpEnabled:true});
+   expect(localEventPublishFixture(next)).toBeNull();
+   expect(localEventPublicationExercise({...next,CAMPUSHUB_LOCAL_EVENT_PUBLISH:"1"})).toBeNull();
+ });
 });

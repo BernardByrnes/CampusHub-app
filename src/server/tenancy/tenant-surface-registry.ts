@@ -4463,6 +4463,16 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["events.publisher-drafts"],
     operation: "localEventPublishFixture",
   },
+  {
+    id:"events.local-publication-exercise",
+    category:"application_service",
+    implementationPath:"src/server/events/local-event-publish-fixture.ts",
+    operation:"localEventPublicationExercise",
+    surface:"localEventPublicationExercise",
+    tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Selects one separately designated ordinary fictional publication exercise (RSVP on or off), no authority grant or new query.",
+    requiredNegativeTestIds:["events.publisher-drafts"],
+  },
   ...(["readPublisherEventPublishPreview", "publishPublisherEventDraft"] as const).map(operation=>({
     id: `events.publisher-local-initial-publish.${operation}`,
     category: "application_service" as const,

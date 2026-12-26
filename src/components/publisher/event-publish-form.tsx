@@ -29,7 +29,7 @@ export function EventPublishForm({draft,version,campusLabel,organiserLabel,actio
         <div><dt className="text-slate-600">Starts</dt><dd className="mt-1 font-semibold">{date(draft.startsAt)}</dd></div>
         <div><dt className="text-slate-600">Ends</dt><dd className="mt-1 font-semibold">{draft.endsAt?date(draft.endsAt):"Not specified"}</dd></div>
         <div><dt className="text-slate-600">Audience</dt><dd className="mt-1 font-semibold">University members</dd></div>
-        <div><dt className="text-slate-600">RSVPs</dt><dd className="mt-1 font-semibold">Off for this exercise</dd></div>
+        <div><dt className="text-slate-600">RSVPs</dt><dd className="mt-1 font-semibold">{draft.rsvpEnabled?"On for this exercise":"Off for this exercise"}</dd></div>
       </dl>
       {message&&<p ref={messageRef} tabIndex={-1} role={published?"status":"alert"} className={"mt-5 rounded-xl p-3 text-sm leading-6 "+(published?"bg-green-50 text-green-900":"bg-red-50 text-red-900")}>{message}</p>}
       {published?<Link href="/publisher/events" prefetch={false} className="mt-4 inline-flex min-h-12 items-center font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to event drafts</Link>:

@@ -7,7 +7,7 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { parseOrdinaryEventDraft } from "@/domain/events/ordinary-event-draft";
 import { parseOrdinaryEventPublishCommand } from "@/domain/events/ordinary-event-publish";
-import { localEventPublishFixture } from "./local-event-publish-fixture";
+import { localEventPublicationExercise } from "./local-event-publish-fixture";
 import { localEventAttributionFixture } from "./local-event-attribution-fixture";
 import { localEventCancelFixture } from "./local-event-cancel-fixture";
 import { parseOrdinaryEventCancelCommand } from "@/domain/events/ordinary-event-cancel";
@@ -87,9 +87,9 @@ export async function readPublisherEventDrafts(headers:Headers,slug:string,draft
           const rows=await tx.select({id:events.id,title:events.title,version:events.version,startsAt:events.startsAt,campusLabel:campuses.label,campusId:events.campusId,rsvpEnabled:events.rsvpEnabled})
             .from(events).innerJoin(campuses,and(eq(campuses.tenantId,events.tenantId),eq(campuses.id,events.campusId),eq(campuses.status,"active")))
             .where(and(base,older)).orderBy(desc(events.updatedAt),desc(events.id)).limit(51);
-          const page=rows.slice(0,50),plan=localEventPublishFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===tenantId&&
+          const page=rows.slice(0,50),exercise=localEventPublicationExercise(),plan=exercise?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===tenantId&&
               p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId);
-            const designated=plan&&page.find(r=>r.id===plan.eventId&&r.campusId===plan.campusId&&!r.rsvpEnabled&&r.startsAt.getTime()>Date.now()&&r.version<2147483647);
+            const designated=plan&&page.find(r=>r.id===plan.eventId&&r.campusId===plan.campusId&&r.rsvpEnabled===exercise?.rsvpEnabled&&r.startsAt.getTime()>Date.now()&&r.version<2147483647);
             const drafts=page.map(r=>({id:r.id,title:r.title,version:r.version,startsAt:r.startsAt,campusLabel:r.campusLabel}));
             return {status:"LIST",tenantDisplayName,campuses:choices,drafts,nextAfterId:rows.length>50?rows[49]!.id:null,
               ...(designated?{publishId:designated.id}:{})};
@@ -129,12 +129,13 @@ export async function readPublisherEventPublishPreview(headers:Headers,slug:stri
     if(!isUuid(eventId))return null;
     const resolved=await scope(headers,slug);if(!resolved)return null;
     const {context}=resolved;
-    const plan=localEventPublishFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
+    const exercise=localEventPublicationExercise();
+    const plan=exercise?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
       p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId&&p.eventId===eventId);
     if(!plan)return null;
     const existing=await readPublisherEventDrafts(headers,slug,eventId);
     if(existing.status!=="FOUND"||existing.id!==eventId||existing.draft.campusId!==plan.campusId||
-      existing.draft.rsvpEnabled||existing.draft.startsAt.getTime()<=Date.now()||existing.version>=2147483647)return null;
+      existing.draft.rsvpEnabled!==exercise?.rsvpEnabled||existing.draft.startsAt.getTime()<=Date.now()||existing.version>=2147483647)return null;
     const campus=existing.campuses.find(c=>c.id===plan.campusId);
     return campus?{...existing,campusLabel:campus.label}:null;
   }catch{return null}
@@ -146,7 +147,7 @@ export async function publishPublisherEventDraft(headers:Headers,slug:string,val
     const target=parseOrdinaryEventPublishCommand(value);if(!target)return {outcome:"DENIED",code:"INVALID_INPUT"} as const;
     const resolved=await scope(headers,slug);if(!resolved)return denied;
     const {context,request}=resolved;
-    const plan=localEventPublishFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
+    const plan=localEventPublicationExercise()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
       p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId&&p.eventId===target.eventId);
     if(!plan)return denied;
     const authorizer=new PostgresCapabilityAuthorizer({tenants:new DrizzleTenantRepository(),memberships:new DrizzleMembershipRepository(),
