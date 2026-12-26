@@ -15,6 +15,7 @@ import { CampusHomePage } from "@/components/campus-home/campus-home-page";
 import { localSponsorFixture } from "@/server/sponsorship/local-sponsor-fixture";
 import { localSaveFixture } from "@/server/opportunities/local-save-fixture";
 import { localNotificationsFixture } from "@/server/notifications/local-notifications-fixture";
+import { localProfileFixture } from "@/server/membership/local-profile-fixture";
 import { isIsolatedPlayEngineeringWorkspace } from "@/server/play/play-engineering-workspace";
 import { campusHomeContent } from "@/components/campus-home/campus-home-content";
 import {
@@ -228,6 +229,8 @@ export default async function StudentHomePage({
   const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
   const localSponsorCard=sponsorship&&access.request.context.assuranceLevel==="L1"&&cursor===undefined?await sponsorship.readLocalStudentSponsor(access.tenantSlug):null;
   const unread=localNotificationsFixture()?await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug):null;
+  const profilePlan=localProfileFixture()?.plans.find(plan=>plan.tenantSlug===access.tenantSlug&&plan.tenantId===access.request.context.tenantId&&
+    plan.membershipId===access.request.context.membershipId&&plan.studentId===access.request.context.identitySubjectId);
   return (
     <CampusHomePage
       tenantSlug={access.tenantSlug}
@@ -236,6 +239,7 @@ export default async function StudentHomePage({
       showLocalPlay={isIsolatedPlayEngineeringWorkspace()}
       {...(localSaveFixture() ? {showLocalSave:true}: {})}
       {...(unread!==null?{localNotificationUnread:unread}:{})}
+      {...(profilePlan?{showLocalProfile:true}:{})}
       {...(sponsorAdmin ? {showLocalSponsorAdmin:true}: {})}
       {...(localSponsorCard ? {localSponsorCard}: {})}
         items={result.items}

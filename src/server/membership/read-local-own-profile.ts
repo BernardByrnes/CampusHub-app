@@ -1,0 +1,40 @@
+import "server-only";
+import { and,eq } from "drizzle-orm";
+import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
+import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { db } from "@/server/db/client";
+import { campuses } from "@/server/db/schema";
+import { profileAssuranceText,profileProvenanceText } from "@/domain/membership/own-profile-display";
+import { localProfileFixture } from "./local-profile-fixture";
+
+/** A projection of existing current own fictional Membership facts, never an editor. */
+export async function readLocalOwnProfile(tenantSlug:string){
+  try{
+    const plan=localProfileFixture()?.plans.find(p=>p.tenantSlug===tenantSlug);
+    if(!plan)return null;
+    const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug:tenantSlug});
+    if(access.status!=="READY")return null;
+    const current=access.request.context;
+    if(current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==plan.studentId||
+      current.tenantStatus!=="active"||current.membershipStatus!=="verified")return null;
+    const repository=new DrizzleMembershipRepository();
+    const membership=await repository.findMembershipByIdForTenant(current.tenantId,current.membershipId);
+    if(!membership||membership.id!==current.membershipId||membership.tenantId!==current.tenantId||
+      membership.identitySubjectId!==current.identitySubjectId||membership.lifecycle!==current.membershipStatus||
+      membership.assuranceLevel!==current.assuranceLevel)return null;
+    const facts=await repository.findMembershipAudienceFactsByIdForTenant(current.tenantId,current.membershipId);
+    if(!facts||facts.tenantId!==current.tenantId||facts.membershipId!==current.membershipId||!facts.campus.value)return null;
+    const location=await db.select({label:campuses.label}).from(campuses)
+      .where(and(eq(campuses.tenantId,current.tenantId),eq(campuses.id,facts.campus.value),eq(campuses.status,"active"))).limit(2);
+    if(location.length!==1||!location[0]?.label.trim())return null;
+    const year=facts.academicYear;
+    return {
+      tenantSlug,university:access.request.tenantDisplayName,
+      membershipState:"Current membership · Verified status",
+      assurance:profileAssuranceText(membership.assuranceLevel),
+      campus:{value:location[0].label,provenance:profileProvenanceText(facts.campus.provenance)},
+      year:{value:year?.value===undefined||year.value===null?"Not provided":"Year "+year.value,
+        provenance:profileProvenanceText(year?.provenance??"optional")},
+    };
+  }catch{return null}
+}

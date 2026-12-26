@@ -1,0 +1,52 @@
+import Link from "next/link";
+import type { Metadata } from "next";
+import { connection } from "next/server";
+import { notFound,redirect } from "next/navigation";
+import { StudentSessionActions } from "@/components/auth/student-session-actions";
+import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { localProfileFixture } from "@/server/membership/local-profile-fixture";
+import { readLocalOwnProfile } from "@/server/membership/read-local-own-profile";
+
+export const metadata:Metadata={title:"Your profile | CampusHub",robots:{index:false,follow:false}};
+
+export default async function StudentProfileRoute({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
+  await connection();
+  if(!localProfileFixture())notFound();
+  const value=(await searchParams)?.tenant;
+  const expectedTenantSlug=typeof value==="string"||value===undefined?value:"";
+  const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug});
+  if(access.status==="AUTH_REQUIRED")redirect("/sign-in");
+  if(access.status==="SELECTION_REQUIRED")redirect("/select-university");
+  const profile=access.status==="READY"?await readLocalOwnProfile(access.tenantSlug):null;
+  if(!profile)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Profile unavailable</h1>
+    <p className="mt-4">We could not check your profile right now.</p><Link href="/" className="mt-4 inline-flex min-h-11 items-center underline">Campus Home</Link></main>;
+  return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+    <div className="mx-auto w-full max-w-3xl">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div className="min-w-0"><p className="text-sm font-semibold uppercase tracking-widest text-slate-600">CampusHub</p><p className="mt-2 text-sm text-slate-600 wrap-anywhere">{profile.university}</p></div>
+        <StudentSessionActions/>
+      </header>
+      <Link prefetch={false} href={"/?tenant="+encodeURIComponent(profile.tenantSlug)} className="mb-4 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">← Campus Home</Link>
+      <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Your profile</h1>
+      <p className="mt-3 text-slate-700">A summary of your membership at this university and where the existing details came from.</p>
+      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional details only. This view is read-only.</p>
+      <section aria-labelledby="membership-heading" className="mt-7 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <h2 id="membership-heading" className="text-xl font-semibold">Membership</h2>
+        <dl className="mt-4 space-y-5">
+          <div><dt className="text-sm font-semibold text-slate-700">University</dt><dd className="mt-1 text-lg font-semibold wrap-anywhere">{profile.university}</dd></div>
+          <div><dt className="text-sm font-semibold text-slate-700">Membership status</dt><dd className="mt-1 font-semibold">{profile.membershipState}</dd></div>
+          <div className="border-t border-slate-200 pt-4"><dt className="text-sm font-semibold text-slate-700">Verification level</dt><dd className="mt-1 font-semibold">{profile.assurance.label}</dd><dd className="mt-2 text-sm leading-6 text-slate-700">{profile.assurance.description}</dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="details-heading" className="mt-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <h2 id="details-heading" className="text-xl font-semibold">Campus details</h2>
+        <dl className="mt-4 space-y-5">
+          <div><dt className="text-sm font-semibold text-slate-700">Campus</dt><dd className="mt-1 font-semibold wrap-anywhere">{profile.campus.value}</dd><dd className="mt-1 text-sm text-slate-600">{profile.campus.provenance}</dd></div>
+          <div className="border-t border-slate-200 pt-4"><dt className="text-sm font-semibold text-slate-700">Academic year</dt><dd className="mt-1 font-semibold">{profile.year.value}</dd>
+            {profile.year.value!==profile.year.provenance&&<dd className="mt-1 text-sm text-slate-600">{profile.year.provenance}</dd>}</div>
+        </dl>
+      </section>
+      <p className="mt-5 text-sm leading-6 text-slate-700">You do not have to complete optional profile fields to read your campus information.</p>
+    </div>
+  </main>;
+}
