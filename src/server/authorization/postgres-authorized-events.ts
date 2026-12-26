@@ -25,6 +25,7 @@ import type { CampusHubDatabase } from "@/server/db/client";
 import { parseOrdinaryEventDraft } from "@/domain/events/ordinary-event-draft";
 import { parseOrdinaryEventPublishCommand } from "@/domain/events/ordinary-event-publish";
 import { localEventPublishFixture } from "@/server/events/local-event-publish-fixture";
+import { localEventAttributionFixture,type LocalEventAttributionPlan } from "@/server/events/local-event-attribution-fixture";
 import {
   PostgresPrivilegedMutationAuthority,
   type PrivilegedMutationTransactionDatabase,
@@ -409,6 +410,86 @@ export class PostgresAuthorizedEventManagementExecutor {
           return {ok:false,error:"PERSISTENCE_FAILED"};
         return published;
       },"published");
+  }
+
+  /** Separate exact local attribution exercise. The ordinary no-organiser path is unchanged. */
+  private attributionPlan(request:EventManagementAuthorizationRequest,tenantId:string,eventId:string):LocalEventAttributionPlan|undefined{
+    return localEventAttributionFixture()?.plans.find(p=>p.tenantId===tenantId&&p.eventId===eventId&&
+      p.publisherId===request?.actor?.identitySubjectId&&p.publisherMembershipId===request?.actor?.membershipId);
+  }
+  private attributionPrepared(prepared:PreparedEventMutation,plan:LocalEventAttributionPlan,version:number,wanted:string|null):boolean{
+    const old=prepared.event;
+    return old.id===plan.eventId&&old.tenantId===plan.tenantId&&old.version===version&&old.lifecycle==="draft"&&
+      old.campusId===plan.campusId&&old.visibility==="MEMBERS"&&old.audienceMode==="entire_tenant"&&!old.rsvpEnabled&&
+      (old.organiserId===null||old.organiserId===plan.organiserId)&&old.cancellationRetentionUntil===null&&prepared.history.length===0&&
+      prepared.currentAudience.tenantId===plan.tenantId&&prepared.currentAudience.eventId===plan.eventId&&
+      prepared.currentAudience.mode==="entire_tenant"&&prepared.currentAudience.groups.length===0&&
+      prepared.audience.tenantId===plan.tenantId&&prepared.audience.eventId===plan.eventId&&
+      prepared.audience.mode==="entire_tenant"&&prepared.audience.groups.length===0&&
+      (wanted===null?prepared.organiser===null:prepared.organiser?.id===wanted&&prepared.organiser.tenantId===plan.tenantId);
+  }
+  private sameAttributionFields(old:PreparedEventMutation["event"],next:Pick<UpdateEventInput,"title"|"description"|"venue"|"startsAt"|"endsAt"|"campusId">):boolean{
+    return old.title===next.title&&old.description===next.description&&old.venue===next.venue&&
+      old.startsAt.getTime()===next.startsAt.getTime()&&(old.endsAt?.getTime()??null)===(next.endsAt?.getTime()??null)&&old.campusId===next.campusId;
+  }
+  public async saveOrdinaryAttribution(request:EventManagementAuthorizationRequest,tenantId:string,eventId:string,value:unknown):Promise<EventMutationResult>{
+    const plan=this.attributionPlan(request,tenantId,eventId);
+    if(!plan||!value||typeof value!=="object"||Array.isArray(value))return {ok:false,error:"NOT_READY"};
+    const raw=value as Record<string,unknown>,wanted=raw.organiserId;
+    if(wanted!==null&&wanted!==plan.organiserId)return {ok:false,error:"NOT_READY"};
+    const draft=parseOrdinaryEventDraft({...raw,organiserId:null},true);
+    if(!draft||draft.campusId!==plan.campusId||draft.rsvpEnabled||draft.expectedVersion>=2147483647)return {ok:false,error:"NOT_READY"};
+    const input:UpdateEventInput={...draft,organiserId:wanted};
+    const repository=this.dependencies.eventRepository??new DrizzleEventRepository();
+    let prepared:PreparedEventMutation|undefined;
+    return this.execute(request,tenantId,eventId,this.dependencies.applicationName??`campushub-event-${eventId}`,async transaction=>{
+      const result=await repository.prepareEventMutationInTransaction(transaction,tenantId,eventId,input.expectedVersion,"edit",input);
+      if(typeof result==="string")return result;
+      if(!this.attributionPrepared(result,plan,input.expectedVersion,wanted)||!this.sameAttributionFields(result.event,input))return "NOT_READY";
+      prepared=result;return true;
+    },async(transaction,_actor,databaseTime)=>{
+      if(!prepared||prepared.event.startsAt.getTime()<=databaseTime.getTime())return {ok:false,error:"NOT_READY"};
+      const old=prepared.event,changed=old.organiserId!==wanted;
+      const result=await repository.updateEventInTransaction(transaction,tenantId,eventId,input,prepared,databaseTime);
+      if(!result.ok)return result;
+      const next=result.record.event;
+      if(result.changed!==changed||next.version!==old.version+(changed?1:0)||!this.sameAttributionFields(old,next)||
+        next.id!==old.id||next.tenantId!==old.tenantId||next.lifecycle!=="draft"||next.organiserId!==wanted||
+        next.rsvpEnabled||next.visibility!=="MEMBERS"||next.audienceMode!=="entire_tenant"||next.cancellationRetentionUntil!==null||
+        result.record.history.length!==0||
+        (wanted===null?result.record.organiser!==null:result.record.organiser?.id!==wanted||result.record.organiser.tenantId!==tenantId))
+        return {ok:false,error:"PERSISTENCE_FAILED"};
+      return result;
+    },"changed");
+  }
+  public async publishOrdinaryAttributedDraft(request:EventManagementAuthorizationRequest,tenantId:string,value:unknown):Promise<EventMutationResult>{
+    const target=parseOrdinaryEventPublishCommand(value);
+    const plan=target&&this.attributionPlan(request,tenantId,target.eventId);
+    if(!target||!plan)return {ok:false,error:"NOT_READY"};
+    const {eventId,expectedVersion}=target,input={expectedVersion};
+    const repository=this.dependencies.eventRepository??new DrizzleEventRepository();
+    let prepared:PreparedEventMutation|undefined;
+    return this.execute(request,tenantId,eventId,this.dependencies.applicationName??`campushub-event-${eventId}`,async transaction=>{
+      const result=await repository.prepareEventMutationInTransaction(transaction,tenantId,eventId,expectedVersion,"publish");
+      if(typeof result==="string")return result;
+      const old=result.event;
+      if(!this.attributionPrepared(result,plan,expectedVersion,plan.organiserId)||old.organiserId!==plan.organiserId||
+        !parseOrdinaryEventDraft({title:old.title,description:old.description,venue:old.venue,startsAt:old.startsAt,endsAt:old.endsAt,
+          campusId:old.campusId,organiserId:null,visibility:"MEMBERS",audienceMode:"entire_tenant",rsvpEnabled:false,audience:{mode:"entire_tenant",groups:[]}},false))
+        return "NOT_READY";
+      prepared=result;return true;
+    },async(transaction,_actor,databaseTime)=>{
+      if(!prepared||prepared.event.startsAt.getTime()<=databaseTime.getTime())return {ok:false,error:"NOT_READY"};
+      const old=prepared.event,result=await repository.publishEventInTransaction(transaction,tenantId,eventId,input,prepared,databaseTime);
+      if(!result.ok)return result;
+      const next=result.record.event,history=result.record.history;
+      if(!result.changed||next.version!==expectedVersion+1||next.lifecycle!=="published"||!this.sameAttributionFields(old,next)||
+        next.id!==old.id||next.tenantId!==old.tenantId||next.organiserId!==plan.organiserId||result.record.organiser?.id!==plan.organiserId||
+        result.record.organiser.tenantId!==tenantId||next.rsvpEnabled||next.visibility!=="MEMBERS"||next.audienceMode!=="entire_tenant"||
+        next.cancellationRetentionUntil!==null||history.length!==1||history[0]?.sequence!==1||history[0]?.eventVersion!==next.version||
+        history[0]?.fromLifecycle!=="draft"||history[0]?.toLifecycle!=="published")return {ok:false,error:"PERSISTENCE_FAILED"};
+      return result;
+    },"published");
   }
 
   public async publishEvent(

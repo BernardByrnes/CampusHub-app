@@ -8,6 +8,10 @@ import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { parseOrdinaryEventDraft } from "@/domain/events/ordinary-event-draft";
 import { parseOrdinaryEventPublishCommand } from "@/domain/events/ordinary-event-publish";
 import { localEventPublishFixture } from "./local-event-publish-fixture";
+import { localEventAttributionFixture } from "./local-event-attribution-fixture";
+import type { AttributionChoice } from "@/domain/events/ordinary-event-attribution";
+import { DrizzleEventRepository } from "@/server/repositories/event-repository";
+import { DrizzleOrganiserRepository } from "@/server/repositories/organiser-repository";
 import { readCurrentMfaSession } from "@/server/auth/auth";
 import { createRequestContextResolver } from "@/server/context/create-request-context-resolver";
 import { isIsolatedEventEngineeringWorkspace } from "./event-engineering-workspace";
@@ -152,4 +156,77 @@ export async function publishPublisherEventDraft(headers:Headers,slug:string,val
     return outcome.ok?{outcome:"PUBLISHED",id:outcome.record.event.id,version:outcome.record.event.version} as const:
       {outcome:"DENIED",code:outcome.error} as const;
   }catch{return {outcome:"DENIED",code:"PERSISTENCE_FAILED"} as const}
+}
+
+type AttributionDraft=Readonly<{id:string;version:number;draft:EventDraftFields;tenantDisplayName:string;campusLabel:string;organiserName:string;selected:boolean}>;
+/** Exact fictional ordinary saved draft, with one pre-existing same-tenant label only. */
+export async function readPublisherEventAttribution(headers:Headers,slug:string):Promise<AttributionDraft|null>{
+  try{
+    const resolved=await scope(headers,slug);if(!resolved)return null;
+    const {context,request}=resolved,tenantId=context.tenantId;
+    const plan=localEventAttributionFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===tenantId&&p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId);
+    if(!plan)return null;
+    return await db.transaction(async tx=>{
+      const result=await new PostgresPrivilegedMutationAuthority().run<AttributionDraft|null>(tx,{
+        request,capability:CAPABILITIES.EVENT_MANAGE,moduleScope:"event",resource:"event",mfaSessionReference:request.mfaSessionReference,
+        prepareResource:async()=>true,guardedMutation:async()=>{
+          const record=await new DrizzleEventRepository().findEventByIdForTenant(tenantId,plan.eventId,tx);
+          const label=await new DrizzleOrganiserRepository().findOrganiserByIdForTenant(tenantId,plan.organiserId,tx);
+          if(!record||!label||label.tenantId!==tenantId||label.id!==plan.organiserId||record.event.id!==plan.eventId||
+            record.event.tenantId!==tenantId||record.event.lifecycle!=="draft"||record.event.campusId!==plan.campusId||
+            record.event.rsvpEnabled||record.event.visibility!=="MEMBERS"||record.event.audienceMode!=="entire_tenant"||
+            record.event.cancellationRetentionUntil!==null||record.history.length!==0||record.audience.tenantId!==tenantId||
+            record.audience.eventId!==plan.eventId||record.audience.mode!=="entire_tenant"||record.audience.groups.length!==0||
+            (record.event.organiserId!==null&&record.event.organiserId!==plan.organiserId)||
+            (record.event.organiserId===null?record.organiser!==null:record.organiser?.id!==plan.organiserId||record.organiser.tenantId!==tenantId)||
+            record.event.version>=2147483647||record.event.startsAt.getTime()<=Date.now())return null;
+          const old=record.event;
+          const draft=parseOrdinaryEventDraft({title:old.title,description:old.description,venue:old.venue,startsAt:old.startsAt,endsAt:old.endsAt,
+            campusId:old.campusId,organiserId:null,visibility:"MEMBERS",audienceMode:"entire_tenant",rsvpEnabled:false,audience:{mode:"entire_tenant",groups:[]}},false);
+          if(!draft||draft.title!==old.title||draft.description!==old.description||draft.venue!==old.venue)return null;
+          const location=await tx.select({label:campuses.label}).from(campuses).where(and(eq(campuses.tenantId,tenantId),eq(campuses.id,plan.campusId),eq(campuses.status,"active"))).limit(2);
+          const university=await tx.select({name:tenants.displayName}).from(tenants).where(and(eq(tenants.id,tenantId),eq(tenants.slug,slug),eq(tenants.status,"active"))).limit(2);
+          if(location.length!==1||university.length!==1||!location[0]?.label.trim()||!university[0]?.name.trim())return null;
+          return {id:old.id,version:old.version,draft:{title:old.title,description:old.description,venue:old.venue,startsAt:old.startsAt,endsAt:old.endsAt,campusId:old.campusId,rsvpEnabled:false},
+            tenantDisplayName:university[0].name,campusLabel:location[0].label,organiserName:label.name,selected:old.organiserId===plan.organiserId};
+        }
+      });
+      return result.ok?result.value:null;
+    });
+  }catch{return null;}
+}
+async function attributedExecutor(headers:Headers,slug:string){
+  const resolved=await scope(headers,slug);if(!resolved)return null;
+  const {context,request}=resolved;
+  const plan=localEventAttributionFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId);
+  if(!plan)return null;
+  const authorizer=new PostgresCapabilityAuthorizer({tenants:new DrizzleTenantRepository(),memberships:new DrizzleMembershipRepository(),
+    guildTerms:new DrizzleGuildTermRepository(),roleGrants:new DrizzleRoleGrantRepository()});
+  if(!(await authorizer.authorize(request)).allowed)return null;
+  const executor=new PostgresAuthorizedEventManagementExecutor({database:db,authorizer,auditEvents:new DrizzleAuditEventRepository({database:db,keyProvider:new EnvironmentAuditIntegrityKeyProvider()})});
+  return {context,request,plan,executor};
+}
+export async function savePublisherEventAttribution(headers:Headers,slug:string,id:string,version:number,choice:AttributionChoice){
+  const denied={outcome:"DENIED",code:"PERMISSION_DENIED"} as const;
+  try{
+    const current=await attributedExecutor(headers,slug);if(!current||current.plan.eventId!==id)return denied;
+    const saved=await readPublisherEventAttribution(headers,slug);
+    if(!saved||saved.id!==id||saved.version!==version)return {outcome:"DENIED",code:"VERSION_CONFLICT"} as const;
+    if(choice!=="existing"&&choice!=="none")return {outcome:"DENIED",code:"INVALID_INPUT"} as const;
+    const organiserId=choice==="existing"?current.plan.organiserId:null;
+    const result=await current.executor.saveOrdinaryAttribution(current.request,current.context.tenantId,id,{...saved.draft,organiserId,
+      visibility:"MEMBERS",audienceMode:"entire_tenant",audience:{mode:"entire_tenant",groups:[]},expectedVersion:version});
+    return result.ok?{outcome:"SAVED",version:result.record.event.version,changed:result.changed} as const:{outcome:"DENIED",code:result.error} as const;
+  }catch{return {outcome:"DENIED",code:"PERSISTENCE_FAILED"} as const;}
+}
+export async function publishPublisherEventAttribution(headers:Headers,slug:string,value:unknown){
+  const denied={outcome:"DENIED",code:"PERMISSION_DENIED"} as const;
+  try{
+    const target=parseOrdinaryEventPublishCommand(value);if(!target)return {outcome:"DENIED",code:"INVALID_INPUT"} as const;
+    const current=await attributedExecutor(headers,slug);if(!current||current.plan.eventId!==target.eventId)return denied;
+    const saved=await readPublisherEventAttribution(headers,slug);
+    if(!saved||!saved.selected||saved.id!==target.eventId||saved.version!==target.expectedVersion)return {outcome:"DENIED",code:"VERSION_CONFLICT"} as const;
+    const result=await current.executor.publishOrdinaryAttributedDraft(current.request,current.context.tenantId,target);
+    return result.ok?{outcome:"PUBLISHED",version:result.record.event.version} as const:{outcome:"DENIED",code:result.error} as const;
+  }catch{return {outcome:"DENIED",code:"PERSISTENCE_FAILED"} as const;}
 }

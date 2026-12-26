@@ -12,6 +12,9 @@ import { parsePublisherEventDraftForm } from "@/components/publisher/event-draft
 import { EventPublishForm,type EventPublishState } from "@/components/publisher/event-publish-form";
 import { parseOrdinaryEventPublishForm } from "@/domain/events/ordinary-event-publish";
 import { localEventPublishFixture } from "@/server/events/local-event-publish-fixture";
+import { localEventAttributionFixture } from "@/server/events/local-event-attribution-fixture";
+import { parseAttributionChoice } from "@/domain/events/ordinary-event-attribution";
+import { EventAttributionForm,type EventAttributionState } from "@/components/publisher/event-attribution-form";
 
 export const metadata:Metadata={title:"Manage events | CampusHub",robots:{index:false,follow:false}};
 const route="/publisher/events",linkClass="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2";
@@ -25,13 +28,54 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
   if(!isIsolatedEventEngineeringWorkspace())return <Unavailable/>;
   const tenantSlug=(await cookies()).get("campushub-selected-tenant")?.value;
   if(!tenantSlug||!isValidTenantSlug(tenantSlug))return <Unavailable/>;
-  const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create,publishId=params.publish;
-  const localPublish=localEventPublishFixture();
-  if(Object.keys(params).some(k=>!["draft","after","create",...(localPublish?["publish"]:[])].includes(k))||
+  const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create,publishId=params.publish,attribution=params.attribution;
+  const localPublish=localEventPublishFixture(),localAttribution=localEventAttributionFixture();
+  if(Object.keys(params).some(k=>!["draft","after","create",...(localPublish?["publish"]:[]),...(localAttribution?["attribution"]:[])].includes(k))||
     (draftId!==undefined&&(typeof draftId!=="string"||!isUuid(draftId)))||
     (afterId!==undefined&&(typeof afterId!=="string"||!isUuid(afterId)))||
     (publishId!==undefined&&(typeof publishId!=="string"||!isUuid(publishId)))||
-    (create!==undefined&&create!=="1")||[draftId,afterId,create,publishId].filter(v=>v!==undefined).length>1)return <Unavailable/>;
+    (create!==undefined&&create!=="1")||(attribution!==undefined&&(!localAttribution||(attribution!=="1"&&attribution!=="review")))||
+    [draftId,afterId,create,publishId,attribution].filter(v=>v!==undefined).length>1)return <Unavailable/>;
+  if(attribution==="1"||attribution==="review"){
+    const {readPublisherEventAttribution}=await import("@/server/events/publisher-event-drafts");
+    const saved=await readPublisherEventAttribution(await headers(),tenantSlug);
+    if(!saved||(attribution==="review"&&!saved.selected))return <Unavailable/>;
+    const slug=tenantSlug,id=saved.id,version=saved.version;
+    async function saveAttribution(_previous:EventAttributionState,form:FormData):Promise<EventAttributionState>{
+      "use server";
+      if(!isIsolatedEventEngineeringWorkspace()||!localEventAttributionFixture()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
+      const choice=parseAttributionChoice(form);if(!choice)return "invalid";
+      const {savePublisherEventAttribution}=await import("@/server/events/publisher-event-drafts");
+      const result=await savePublisherEventAttribution(await headers(),slug,id,version,choice);
+      if(result.outcome==="SAVED")redirect(route+"?attribution=1");
+      if(result.code==="PERMISSION_DENIED")redirect(route);
+      if(result.code==="VERSION_CONFLICT"||result.code==="INVALID_STATE"||result.code==="NOT_FOUND")return "conflict";
+      return result.code==="INVALID_INPUT"||result.code==="NOT_READY"?"invalid":"failed";
+    }
+    async function publishAttribution(_previous:EventPublishState,form:FormData):Promise<EventPublishState>{
+      "use server";
+      if(!isIsolatedEventEngineeringWorkspace()||!localEventAttributionFixture()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
+      const command=parseOrdinaryEventPublishForm(id,version,form);if(!command)return "invalid";
+      const {publishPublisherEventAttribution}=await import("@/server/events/publisher-event-drafts");
+      const outcome=await publishPublisherEventAttribution(await headers(),slug,command);
+      if(outcome.outcome==="PUBLISHED")return "published";
+      if(outcome.code==="PERMISSION_DENIED")redirect(route);
+      if(outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE"||outcome.code==="NOT_FOUND")return "conflict";
+      return outcome.code==="INVALID_INPUT"||outcome.code==="NOT_READY"?"invalid":"failed";
+    }
+    return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+      <PublicationWorkspaceContext tenantDisplayName={saved.tenantDisplayName}/>
+      <Link href={attribution==="review"?route+"?attribution=1":route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">{attribution==="review"?"Back to organiser":"Back to events"}</Link>
+      {attribution==="review"?<EventPublishForm key={id+":"+version} draft={saved.draft} version={version} campusLabel={saved.campusLabel} organiserLabel={saved.organiserName} action={publishAttribution}/>:
+        <>
+          <p className="mt-2 text-sm text-slate-600">Local test · Fictional existing label only.</p>
+          <EventAttributionForm key={id+":"+version} title={saved.draft.title} version={version} organiserName={saved.organiserName} selected={saved.selected} action={saveAttribution}/>
+          {saved.selected&&<div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+            <p className="text-sm text-slate-700 wrap-anywhere">Saved organiser: <strong>{saved.organiserName}</strong></p>
+            <Link className={linkClass} href={route+"?attribution=review"} prefetch={false}>Review attributed event to publish</Link></div>}
+        </>}
+    </main>;
+  }
   if(typeof publishId==="string"){
     const {readPublisherEventPublishPreview}=await import("@/server/events/publisher-event-drafts");
     const preview=await readPublisherEventPublishPreview(await headers(),tenantSlug,publishId);
@@ -59,6 +103,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
   const {readPublisherEventDrafts}=await import("@/server/events/publisher-event-drafts");
   const result=await readPublisherEventDrafts(await headers(),tenantSlug,draftId,afterId);
   if(result.status==="LIST"&&create===undefined&&draftId===undefined){
+    const attributionDraft=localAttribution?await (await import("@/server/events/publisher-event-drafts")).readPublisherEventAttribution(await headers(),tenantSlug):null;
     return <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
       <header className="mb-6 border-b border-slate-200 pb-6">
         <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
@@ -70,7 +115,9 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
             <p className="text-sm text-slate-600">No active campus. New drafts are unavailable.</p>}
         </div>
       </header>
-      <section aria-labelledby="draft-list">
+      {attributionDraft&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-sm font-medium wrap-anywhere">Existing organiser · {attributionDraft.draft.title}</p><Link href={route+"?attribution=1"} prefetch={false} className={linkClass}>Set event organiser</Link></div>}
+        <section aria-labelledby="draft-list">
         <div className="mb-4 flex items-center justify-between gap-3"><h2 id="draft-list" className="text-xl font-semibold">Drafts</h2><span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium text-slate-700">{result.drafts.length}{result.nextAfterId?"+":""} shown</span></div>
         {result.drafts.length===0?<p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-600">{afterId?"No older drafts on this page.":"No ordinary event drafts yet. Create an event to get started."}</p>:
           <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">

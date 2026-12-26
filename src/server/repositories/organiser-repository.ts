@@ -167,9 +167,10 @@ export class DrizzleOrganiserRepository {
   public async findOrganiserByIdForTenant(
     tenantId: string,
     organiserId: string,
+    reader:Pick<CampusHubDatabase,"select">=this.database,
   ): Promise<Organiser | null> {
     if (!isUuid(tenantId) || !isUuid(organiserId)) return null;
-    const rows = await this.database
+    const rows = await reader
       .select()
       .from(organisers)
       .where(and(eq(organisers.tenantId, tenantId), eq(organisers.id, organiserId)))

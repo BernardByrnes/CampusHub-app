@@ -4,7 +4,7 @@ import Link from "next/link";
 import type {EventDraftFields} from "@/server/events/publisher-event-drafts";
 
 export type EventPublishState="idle"|"invalid"|"conflict"|"failed"|"published";
-export function EventPublishForm({draft,version,campusLabel,action}:{draft:EventDraftFields;version:number;campusLabel:string;
+export function EventPublishForm({draft,version,campusLabel,organiserLabel,action}:{draft:EventDraftFields;version:number;campusLabel:string;organiserLabel?:string;
   action:(previous:EventPublishState,form:FormData)=>Promise<EventPublishState>}){
   const [state,submit,pending]=useActionState(action,"idle" as EventPublishState);
   const messageRef=useRef<HTMLParagraphElement>(null),published=state==="published";
@@ -25,6 +25,7 @@ export function EventPublishForm({draft,version,campusLabel,action}:{draft:Event
       <dl className="mt-5 grid gap-4 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
         <div><dt className="text-slate-600">Campus</dt><dd className="mt-1 wrap-anywhere font-semibold">{campusLabel}</dd></div>
         <div><dt className="text-slate-600">Venue</dt><dd className="mt-1 wrap-anywhere font-semibold">{draft.venue}</dd></div>
+        {organiserLabel&&<div><dt className="text-slate-600">Organiser</dt><dd className="mt-1 wrap-anywhere font-semibold">{organiserLabel}</dd></div>}
         <div><dt className="text-slate-600">Starts</dt><dd className="mt-1 font-semibold">{date(draft.startsAt)}</dd></div>
         <div><dt className="text-slate-600">Ends</dt><dd className="mt-1 font-semibold">{draft.endsAt?date(draft.endsAt):"Not specified"}</dd></div>
         <div><dt className="text-slate-600">Audience</dt><dd className="mt-1 font-semibold">University members</dd></div>
