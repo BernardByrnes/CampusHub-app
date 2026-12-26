@@ -22,6 +22,8 @@ describe("SignInPage English copy", () => {
     expect(html).toContain(
       "CampusHub authentication is not enabled in this environment.",
     );
+    expect(html).toContain('href="/transparency"');
+    expect(html).toContain("How CampusHub handles information");
   });
 
   it("renders the existing sign-in heading and instruction when Auth is enabled", () => {
@@ -30,5 +32,7 @@ describe("SignInPage English copy", () => {
 
     expect(html).toContain("Sign in");
     expect(html).toContain("Use the account provided for this CampusHub environment.");
+    expect(html).toContain('href="/transparency"');
+    expect(html).toContain("How CampusHub handles information");
   });
 });

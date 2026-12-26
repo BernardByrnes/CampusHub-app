@@ -10,6 +10,18 @@ export const metadata: Metadata = {
   title: `${authContent.signIn.heading} | CampusHub`,
 };
 
+function TransparencyLink() {
+  return (
+    <Link
+      href="/transparency"
+      prefetch={false}
+      className="inline-flex min-h-12 w-fit max-w-full items-center rounded-sm py-2 text-sm font-medium leading-6 text-slate-700 underline underline-offset-4 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+    >
+      How CampusHub handles information
+    </Link>
+  );
+}
+
 export default function SignInPage() {
   if (getAuth() === null) {
     return (
@@ -23,6 +35,7 @@ export default function SignInPage() {
         <p className="text-base leading-7 text-slate-700">
           {authContent.signIn.unavailableMessage}
         </p>
+        <TransparencyLink />
       </main>
     );
   }
@@ -44,6 +57,9 @@ export default function SignInPage() {
           className="mt-4 flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">
           Authenticator or recovery help
         </Link>}
+      </div>
+      <div className="mt-4">
+        <TransparencyLink />
       </div>
     </main>
   );
