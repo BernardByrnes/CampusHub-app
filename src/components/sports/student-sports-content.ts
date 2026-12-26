@@ -47,6 +47,8 @@ export type StudentSportsContent = Readonly<{
     firstPage: string;
     invalidPage: string;
     invalidRequest: string;
+    statusFilter: string;
+    allStatuses: string;
     appliedStateLabel: (state: string) => string;
     stateLabel: (state: string) => string;
     matchupVisible: string;
@@ -142,6 +144,8 @@ export const studentSportsContent = {
     firstPage: "First page",
     invalidPage: "This fixture page is unavailable. Return to the first page.",
     invalidRequest: "These fixture filters are invalid. Clear filters to start again.",
+    statusFilter: "Fixture status",
+    allStatuses: "All statuses",
     appliedStateLabel: (state: string) => `Fixture status filter: ${state}`,
     stateLabel: (state: string) => `State: ${state}`,
     matchupVisible: "vs",

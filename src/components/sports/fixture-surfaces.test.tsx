@@ -243,6 +243,10 @@ describe("Student Fixture surface", () => {
     expect(html).toContain("All sports");
     expect(html).toContain("All competitions");
     expect(html).toContain("All teams");
+    expect(html).toMatch(/Fixture status<select\b[^>]*name="state"[^>]*aria-describedby="fixtures-filter-help"/);
+    for (const state of ["scheduled", "postponed", "cancelled", "completed", "abandoned"]) {
+      expect(html).toContain(`<option value="${state}">${state[0].toUpperCase() + state.slice(1)}</option>`);
+    }
     expect(html).toContain("Apply filters");
     expect(html).toContain("Clear filters");
     expect(html).toContain(
@@ -336,7 +340,7 @@ describe("Student Fixture surface", () => {
     );
 
     expect(html).toContain("Fixture status filter: Cancelled");
-    expect(html).toContain('name="state" value="cancelled"');
+    expect(html).toMatch(/<select\b[^>]*name="state"[^>]*>[\s\S]*?<option value="cancelled" selected="">Cancelled<\/option>[\s\S]*?<\/select>/);
     expect(html).toContain("No fixtures match these filters.");
   });
 
@@ -538,7 +542,7 @@ describe("Student Fixture surface", () => {
       '<option value="Campus United">Campus United</option>',
       '<option value="Rivals">Rivals</option>',
     ]);
-    expect(freshHtml).not.toContain('name="state"');
+    expect(freshHtml).toMatch(/<select\b[^>]*name="state"[^>]*>[\s\S]*?<option value="" selected="">All statuses<\/option>[\s\S]*?<\/select>/);
     expect(freshHtml).not.toContain('name="cursor"');
   });
 
@@ -645,7 +649,7 @@ describe("Student Fixture surface", () => {
     expect(secondPage).toContain(
       'href="/sports/fixtures?tenant=campus-a&amp;sport=Football&amp;competition=Campus+League&amp;team=North+Campus&amp;state=scheduled&amp;cursor=00000000-0000-4000-8000-000000000050.2">Next page</a>',
     );
-    expect(secondPage).toContain('name="state" value="scheduled"');
+    expect(secondPage).toMatch(/<select\b[^>]*name="state"[^>]*>[\s\S]*?<option value="scheduled" selected="">Scheduled<\/option>[\s\S]*?<\/select>/);
     expect(secondPage).not.toContain('name="cursor"');
     expect(secondPage).not.toContain('id="fixtures-empty-continuation"');
   });

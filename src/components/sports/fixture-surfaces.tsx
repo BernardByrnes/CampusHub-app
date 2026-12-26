@@ -3,7 +3,7 @@ import { StudentSessionActions } from "@/components/auth/student-session-actions
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 
 import type { FixtureListItem } from "@/server/repositories/fixture-repository";
-import { parseFixtureState } from "@/domain/sports/fixtures";
+import { FIXTURE_STATES, parseFixtureState } from "@/domain/sports/fixtures";
 import { SPORTS_NAME_MAX_LENGTH } from "@/domain/sports/sports";
 
 import {
@@ -127,7 +127,6 @@ export function StudentFixturesPage({
         </div>
         <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-3">
           <input type="hidden" name="tenant" value={tenantSlug} />
-          {selectedState ? <input type="hidden" name="state" value={selectedState} /> : null}
           {!invalidRequest && appliedState !== null ? (
             <p className="text-sm text-slate-700 sm:col-span-3">
               {studentSportsContent.fixtures.appliedStateLabel(stateLabel(appliedState))}
@@ -193,7 +192,19 @@ export function StudentFixturesPage({
               {teams.map((team) => <option key={team} value={team}>{team}</option>)}
             </datalist>
           </label>
-          <div className="flex flex-wrap items-center gap-4 sm:col-span-3">
+          <label className="min-w-0 text-sm font-medium">
+            {studentSportsContent.fixtures.statusFilter}
+            <select
+              name="state"
+              aria-describedby={filterDescription}
+              defaultValue={appliedState ?? ""}
+              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 bg-white p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+            >
+              <option value="">{studentSportsContent.fixtures.allStatuses}</option>
+              {FIXTURE_STATES.map((state) => <option key={state} value={state}>{stateLabel(state)}</option>)}
+            </select>
+          </label>
+          <div className="flex flex-wrap items-center gap-4 sm:col-span-2 sm:self-end">
             <button type="submit" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">{studentSportsContent.filters.apply}</button>
             <a href={`/sports/fixtures?tenant=${encodeURIComponent(tenantSlug)}`} aria-describedby={filterErrorId} className="inline-flex min-h-11 min-w-11 items-center text-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.filters.clear}</a>
           </div>
