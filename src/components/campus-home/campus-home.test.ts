@@ -989,3 +989,46 @@ describe("Campus Home presentation", () => {
     );
   });
 });
+
+
+describe("expanded Campus updates presentation", () => {
+  const props = {
+    tenantSlug: "tenant-a",
+    tenantTimezone: "Africa/Kampala",
+    tenantDisplayName: "Campus A",
+    nextCursor: "next-page",
+  };
+  const other = { ...publication, id: "00000000-0000-4000-8000-000000000022", title: "Sports news", excerpt: "Match tomorrow", authorOfficeLabel: "Sports office" };
+  it("keeps compact Home and presents a labelled bounded search and same-page navigation only in Browse", () => {
+    const home = renderToStaticMarkup(createElement(CampusHomePage, { ...props, items: [publication, other] }));
+    expect(home).toContain("Browse campus updates");
+    expect(home).toContain('href="/?tenant=tenant-a&amp;view=updates"');
+    expect(home).not.toContain("Search updates on this page");
+    expect(home).toContain("Sports news");
+    const browse = renderToStaticMarkup(createElement(CampusHomePage, { ...props, items: [publication, other], returnCursor: "page-cursor", browseUpdates: true, publicationQuery: "Registrar" }));
+    expect(browse).toContain("Search updates on this page");
+    expect(browse).toContain("1 match on this page");
+    expect(browse).toContain("Registration notice");
+    expect(browse).not.toContain("Sports news");
+    expect(browse).toContain('href="/?tenant=tenant-a&amp;cursor=page-cursor&amp;view=updates"');
+    expect(browse).toContain('href="/?tenant=tenant-a&amp;cursor=next-page&amp;view=updates&amp;q=Registrar"');
+    expect(browse).toContain('/publications/00000000-0000-4000-8000-000000000021?tenant=tenant-a&amp;fromCursor=page-cursor&amp;fromView=updates&amp;fromQ=Registrar');
+  });
+  it("does not hide older-page navigation when a page search has no match; genuine empty remains distinct", () => {
+    const noMatch = renderToStaticMarkup(createElement(PublicationFeed, { ...props, items: [publication], browseUpdates: true, publicationQuery: "unmatched" }));
+    expect(noMatch).toContain("No updates on this page match your search.");
+    expect(noMatch).toContain("View older updates");
+    const empty = renderToStaticMarkup(createElement(PublicationFeed, { ...props, items: [], browseUpdates: true, publicationQuery: "unmatched" }));
+    expect(empty).toContain("No campus updates on this page.");
+    expect(empty).not.toContain("No updates on this page match your search.");
+  });
+  it("preserves a fixed same-campus Browse return without changing direct publication details", () => {
+    const base = { ...props, publication: { ...publication, body: "Full notice body." }, returnCursor: "page-cursor" };
+    const direct = renderToStaticMarkup(createElement(PublicationDetail, base));
+    expect(direct).toContain("Back to Campus Home");
+    expect(direct).toContain('href="/?tenant=tenant-a&amp;cursor=page-cursor"');
+    const browse = renderToStaticMarkup(createElement(PublicationDetail, { ...base, browseUpdates: true, publicationQuery: "Registrar" }));
+    expect(browse).toContain("Back to campus updates");
+    expect(browse).toContain('href="/?tenant=tenant-a&amp;cursor=page-cursor&amp;view=updates&amp;q=Registrar"');
+  });
+});

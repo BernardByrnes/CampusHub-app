@@ -11,6 +11,7 @@ import type {
 import { CampusHomeErrorState } from "@/components/campus-home/home-states";
 import { campusHomeContent } from "@/components/campus-home/campus-home-content";
 import { PublicationDetail } from "@/components/campus-home/publication-detail";
+import { browseCampusUpdates, campusUpdatesHref, normalizeCampusUpdatesQuery } from "@/components/campus-home/campus-updates-browse";
 import { decodePublicationCursor } from "@/domain/content/publication-collection";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
@@ -121,13 +122,11 @@ export default async function PublicationDetailPage({
       ? fromCursor
       : undefined;
 
+  const browse = browseCampusUpdates(query?.fromView);
+  const publicationQuery = browse ? normalizeCampusUpdatesQuery(query?.fromQ) : "";
   const result = await loadPublicationDetail(access.request, publicationId);
   if (result === null) {
-    const publicationReturnHref =
-      `/?tenant=${encodeURIComponent(access.tenantSlug)}` +
-      (returnCursor === undefined
-        ? ""
-        : `&cursor=${encodeURIComponent(returnCursor)}`);
+    const publicationReturnHref = campusUpdatesHref(access.tenantSlug, returnCursor, browse, publicationQuery);
 
     return (
       <CampusHomeErrorState
@@ -162,6 +161,8 @@ export default async function PublicationDetailPage({
       tenantTimezone={access.request.tenantTimezone}
       publication={result.publication}
       returnCursor={returnCursor}
+      browseUpdates={browse}
+      publicationQuery={publicationQuery}
       {...(reportSection ? { reportSection } : {})}
     />
   );

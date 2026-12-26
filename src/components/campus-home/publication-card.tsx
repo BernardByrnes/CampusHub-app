@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
+import { publicationCardHref } from "./campus-updates-browse";
 
 import {
   campusHomeContent,
@@ -12,22 +13,19 @@ export function PublicationCard({
   tenantTimezone,
   publication,
   returnCursor,
+  browseUpdates = false,
+  publicationQuery = "",
 }: Readonly<{
   tenantSlug: string;
   tenantTimezone: string;
   publication: CampusHomePublicationCard;
   returnCursor?: string;
+  browseUpdates?: boolean;
+  publicationQuery?: string;
 }>) {
   const priority = publication.priority === "priority";
   const publicationTypeId = `publication-type-${publication.id}`;
-  const detailHref =
-    "/publications/" +
-    encodeURIComponent(publication.id) +
-    "?tenant=" +
-    encodeURIComponent(tenantSlug) +
-    (returnCursor
-      ? "&fromCursor=" + encodeURIComponent(returnCursor)
-      : "");
+  const detailHref = publicationCardHref(tenantSlug, publication.id, returnCursor, browseUpdates, publicationQuery);
 
   return (
     <article

@@ -11,6 +11,7 @@ import { CampusHomeJumpLink } from "./campus-home-jump-link";
 import { CampusHomeNavigation } from "./campus-home-navigation";
 import { CampusHomeHighlights, type CampusHomeHighlight } from "./campus-home-highlights";
 import { PublicationFeed } from "./publication-feed";
+import { campusUpdatesHref } from "./campus-updates-browse";
 
 export function CampusHomePage({
   tenantSlug,
@@ -19,6 +20,8 @@ export function CampusHomePage({
   items,
   nextCursor,
   returnCursor,
+  browseUpdates = false,
+  publicationQuery = "",
   highlights = [],
   showLocalPlay = false,
   showLocalSave = false,
@@ -33,6 +36,8 @@ export function CampusHomePage({
   items: readonly CampusHomePublicationCard[];
   nextCursor: string | null;
   returnCursor?: string;
+  browseUpdates?: boolean;
+  publicationQuery?: string;
   highlights?: readonly CampusHomeHighlight[];
   showLocalPlay?: boolean;
   showLocalSave?: boolean;
@@ -80,7 +85,7 @@ export function CampusHomePage({
 
         <CampusHomeNavigation
           tenantSlug={tenantSlug}
-          isCampusHomeLinkCurrent={returnCursor === undefined}
+          isCampusHomeLinkCurrent={!browseUpdates && returnCursor === undefined}
           showLocalPlay={showLocalPlay}
           showLocalSave={showLocalSave}
         />
@@ -90,22 +95,23 @@ export function CampusHomePage({
             {campusHomeContent.campus.eyebrow}
           </p>
           <h1 className="mt-2 text-4xl font-semibold tracking-tight text-slate-950 sm:text-5xl">
-            {campusHomeContent.campus.heading}
+            {browseUpdates ? "Browse campus updates" : campusHomeContent.campus.heading}
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">
-            {returnCursor === undefined
+            {browseUpdates ? "Read notices and news published for you, in pages of up to 20." : returnCursor === undefined
               ? campusHomeContent.campus.introduction
               : campusHomeContent.campus.olderUpdatesIntroduction}
           </p>
-          {returnCursor === undefined && highlights.length > 0 ? (
+          {browseUpdates && <Link href={campusUpdatesHref(tenantSlug)} className="mt-3 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Back to Campus Home</Link>}
+          {!browseUpdates && returnCursor === undefined && highlights.length > 0 ? (
             <CampusHomeJumpLink className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950" target="home-highlights-heading">
               {campusHomeContent.highlights.jump}
             </CampusHomeJumpLink>
           ) : null}
         </div>
 
-        {showLocalSponsorAdmin && <Link prefetch={false} href={"/publisher/sponsorship?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage sponsorship</Link>}
-        {localSponsorCard && <section aria-label="Fictional sponsored placement" className="mt-8"><p className="mb-2 text-sm font-semibold text-slate-700">Local test · Fictional sponsorship · No tracking</p><SponsoredPlacementCard card={localSponsorCard}/></section>}
+        {!browseUpdates && showLocalSponsorAdmin && <Link prefetch={false} href={"/publisher/sponsorship?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage sponsorship</Link>}
+        {!browseUpdates && localSponsorCard && <section aria-label="Fictional sponsored placement" className="mt-8"><p className="mb-2 text-sm font-semibold text-slate-700">Local test · Fictional sponsorship · No tracking</p><SponsoredPlacementCard card={localSponsorCard}/></section>}
         <div className="mt-10">
           <PublicationFeed
             tenantSlug={tenantSlug}
@@ -113,9 +119,11 @@ export function CampusHomePage({
             items={items}
             nextCursor={nextCursor}
             returnCursor={returnCursor}
+            browseUpdates={browseUpdates}
+            publicationQuery={publicationQuery}
           />
         </div>
-        {returnCursor === undefined ? (
+        {!browseUpdates && returnCursor === undefined ? (
           <CampusHomeHighlights items={highlights} tenantSlug={tenantSlug} tenantTimezone={tenantTimezone} />
         ) : null}
       </div>

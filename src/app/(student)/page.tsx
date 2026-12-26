@@ -7,7 +7,8 @@ import type {
   CampusHomeFeedResult,
   CampusHomeRequest,
 } from "@/application/content/campus-home";
-import { decodePublicationCursor } from "@/domain/content/publication-collection";
+import { decodePublicationCursor, DEFAULT_PUBLICATION_PAGE_SIZE } from "@/domain/content/publication-collection";
+import { browseCampusUpdates, normalizeCampusUpdatesQuery } from "@/components/campus-home/campus-updates-browse";
 import { isUuid } from "@/domain/identifiers/uuid";
 import type { CampusHomeHighlight } from "@/components/campus-home/campus-home-highlights";
 
@@ -62,6 +63,7 @@ const loadCampusHomeFeed = cache(
   async (
     trustedRequest: CampusHomeRequest,
     cursor: string | null,
+    browseUpdates: boolean,
   ): Promise<CampusHomeFeedResult | null> => {
     try {
       const { createCampusHomeService } = await import(
@@ -70,7 +72,7 @@ const loadCampusHomeFeed = cache(
       return await createCampusHomeService().getFeed({
         ...trustedRequest,
         cursor,
-        limit: HOME_PUBLICATION_PAGE_SIZE,
+        limit: browseUpdates ? DEFAULT_PUBLICATION_PAGE_SIZE : HOME_PUBLICATION_PAGE_SIZE,
         now: new Date(),
       });
     } catch {
@@ -165,7 +167,8 @@ export async function generateMetadata({
   await connection();
   const query = await searchParams;
   const cursor = query?.cursor;
-  const title = campusHomeContent.campus.browserTitle;
+  const browse = browseCampusUpdates(query?.view);
+  const title = browse ? "Campus updates | CampusHub" : campusHomeContent.campus.browserTitle;
   if (!isPublicationCursor(cursor)) return { title };
 
   const access = await resolveCampusHomeContext(
@@ -173,7 +176,7 @@ export async function generateMetadata({
   );
   if (access.status !== "READY") return { title };
 
-  const result = await loadCampusHomeFeed(access.request, cursor);
+  const result = await loadCampusHomeFeed(access.request, cursor, browse);
   return {
     title:
       result?.outcome === "READY"
@@ -215,7 +218,9 @@ export default async function StudentHomePage({
     return <CampusHomeErrorState recoveryTenantSlug={access.tenantSlug} />;
   }
 
-  const result = await loadCampusHomeFeed(access.request, cursor ?? null);
+  const browse = browseCampusUpdates(query?.view);
+  const publicationQuery = browse ? normalizeCampusUpdatesQuery(query?.q) : "";
+  const result = await loadCampusHomeFeed(access.request, cursor ?? null, browse);
   if (result === null || result.outcome !== "READY") {
     return (
       <CampusHomeErrorState
@@ -225,7 +230,7 @@ export default async function StudentHomePage({
     );
   }
 
-  const sponsorship=localSponsorFixture()?await import("@/server/sponsorship/local-sponsorship"):null;
+  const sponsorship=!browse&&localSponsorFixture()?await import("@/server/sponsorship/local-sponsorship"):null;
   const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
   const localSponsorCard=sponsorship&&access.request.context.assuranceLevel==="L1"&&cursor===undefined?await sponsorship.readLocalStudentSponsor(access.tenantSlug):null;
   const unread=localNotificationCentrePlans()?await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug):null;
@@ -245,7 +250,9 @@ export default async function StudentHomePage({
         items={result.items}
       nextCursor={result.nextCursor}
       returnCursor={cursor ?? undefined}
-      highlights={cursor === undefined ? await loadHomeHighlights(access.tenantSlug, access.request, result) : []}
+      browseUpdates={browse}
+      publicationQuery={publicationQuery}
+      highlights={!browse && cursor === undefined ? await loadHomeHighlights(access.tenantSlug, access.request, result) : []}
     />
   );
 }

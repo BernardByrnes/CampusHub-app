@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { CampusHomePublicationDetail } from "@/application/content/campus-home";
+import { campusUpdatesHref } from "./campus-updates-browse";
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
 import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
 import { signOutAction } from "@/server/auth/actions";
@@ -17,6 +18,8 @@ export function PublicationDetail({
   tenantTimezone,
   publication,
   returnCursor,
+  browseUpdates = false,
+  publicationQuery = "",
   reportSection,
 }: Readonly<{
   tenantSlug: string;
@@ -24,12 +27,11 @@ export function PublicationDetail({
   tenantTimezone: string;
   publication: CampusHomePublicationDetail;
   returnCursor?: string;
+  browseUpdates?: boolean;
+  publicationQuery?: string;
   reportSection?: ReactNode;
 }>) {
-  const returnHref =
-    "/?tenant=" +
-    encodeURIComponent(tenantSlug) +
-    (returnCursor ? "&cursor=" + encodeURIComponent(returnCursor) : "");
+  const returnHref = campusUpdatesHref(tenantSlug, returnCursor, browseUpdates, publicationQuery);
   const paragraphs = publication.body
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
     .filter((paragraph) => paragraph.trim().length > 0);
@@ -42,7 +44,7 @@ export function PublicationDetail({
             className="inline-flex min-h-11 items-center rounded-full border border-slate-500 px-4 py-2 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
             href={returnHref}
           >
-            {campusHomeContent.publicationDetail.backToCampusHome}
+            {browseUpdates ? "Back to campus updates" : campusHomeContent.publicationDetail.backToCampusHome}
           </Link>
           <StudentUniversitySwitchLink />
           <form action={signOutAction}>
