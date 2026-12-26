@@ -23,6 +23,11 @@ vi.mock("better-auth", () => ({
 vi.mock("better-auth/next-js", () => ({
   nextCookies: vi.fn(() => ({ id: "next-cookies" })),
 }));
+// Match the existing provider configuration-unit boundary: no real plugin
+// implementation is evaluated here. Real provider behavior has separate tests.
+vi.mock("better-auth/plugins", () => ({
+  twoFactor: vi.fn(() => ({ id: "two-factor" })),
+}));
 
 async function loadAuthTestContext() {
   vi.clearAllMocks();
@@ -30,8 +35,10 @@ async function loadAuthTestContext() {
   const { betterAuth: betterAuthFactory } = await import("better-auth");
   const { drizzleAdapter: drizzleAdapterFactory } =
     await import("@better-auth/drizzle-adapter");
+  const { twoFactor: twoFactorFactory } = await import("better-auth/plugins");
+  const { nextCookies: nextCookiesFactory } = await import("better-auth/next-js");
   const { getAuth } = await import("./auth");
-  return { getAuth, betterAuthFactory, drizzleAdapterFactory };
+  return { getAuth, betterAuthFactory, drizzleAdapterFactory, twoFactorFactory, nextCookiesFactory };
 }
 
 const cookieProtocolCases: Array<[string, boolean]> = [
@@ -43,7 +50,7 @@ const cookieProtocolCases: Array<[string, boolean]> = [
 
 describe("CampusHub Better Auth configuration", () => {
   it("fails closed unless explicitly enabled and uses a narrow session configuration", async () => {
-    const { getAuth, betterAuthFactory, drizzleAdapterFactory } =
+    const { getAuth, betterAuthFactory, drizzleAdapterFactory, twoFactorFactory, nextCookiesFactory } =
       await loadAuthTestContext();
     state.environment = {
       DATABASE_URL: "postgresql://offline:offline@localhost:5432/campushub_test",
@@ -61,6 +68,8 @@ describe("CampusHub Better Auth configuration", () => {
     };
     expect(getAuth()).toBeNull();
     expect(vi.mocked(betterAuthFactory)).not.toHaveBeenCalled();
+    expect(vi.mocked(twoFactorFactory)).not.toHaveBeenCalled();
+    expect(vi.mocked(nextCookiesFactory)).not.toHaveBeenCalled();
 
     state.environment = {
       ...state.environment,
@@ -107,6 +116,15 @@ describe("CampusHub Better Auth configuration", () => {
     });
     expect(options?.user).toBeUndefined();
     expect(vi.mocked(drizzleAdapterFactory)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(twoFactorFactory)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(twoFactorFactory)).toHaveBeenCalledWith({
+      skipVerificationOnEnable: false,
+      trustDeviceMaxAge: 0,
+    });
+    expect(vi.mocked(nextCookiesFactory)).toHaveBeenCalledTimes(1);
+    expect(options?.plugins).toHaveLength(2);
+    expect(options?.plugins?.[0]).toBe(vi.mocked(twoFactorFactory).mock.results[0]?.value);
+    expect(options?.plugins?.[1]).toBe(vi.mocked(nextCookiesFactory).mock.results[0]?.value);
   });
 
   it.each(cookieProtocolCases)(
@@ -122,7 +140,9 @@ describe("CampusHub Better Auth configuration", () => {
       };
 
       expect(getAuth()).not.toBeNull();
+      expect(vi.mocked(betterAuthFactory)).toHaveBeenCalledTimes(1);
       const options = vi.mocked(betterAuthFactory).mock.calls[0]?.[0];
+      expect(options?.baseURL).toBe(baseURL);
       expect(options?.advanced).toMatchObject({
         useSecureCookies: secure,
         defaultCookieAttributes: {
