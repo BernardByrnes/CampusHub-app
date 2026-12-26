@@ -14,11 +14,12 @@ export function PublicationWorkspaceContext({ tenantDisplayName }: Readonly<{ te
   </div>;
 }
 
-export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, tenantDisplayName }: {
+export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, tenantDisplayName, localLifecycle = false }: {
   tenantDisplayName: string;
   drafts: OrdinaryDraftSummary[];
   nextAfterId: string | null;
   isOlderPage: boolean;
+  localLifecycle?: boolean;
 }) {
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
@@ -27,6 +28,8 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
         <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-slate-600">Publisher workspace</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Publications</h1>
         <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">Manage ordinary campus notices and news drafts in one place. Drafts are not visible to students.</p>
+        {localLifecycle && <Link href="/publisher/publications?new=1" prefetch={false}
+          className="mt-4 inline-flex min-h-12 items-center rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">Create publication</Link>}
       </header>
       <section aria-labelledby="drafts-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -50,7 +53,10 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
                   <h3 className="mt-2 wrap-anywhere text-lg font-semibold">{draft.title}</h3>
                   <p className="mt-1 wrap-anywhere text-sm text-slate-600">{draft.authorOfficeLabel}</p>
                 </div>
-                <Link href={`/publisher/publications?draft=${encodeURIComponent(draft.id)}`} prefetch={false} aria-label={`Edit ${draft.title}`} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2">Edit draft</Link>
+                <div className="flex flex-wrap gap-2">
+                  <Link href={`/publisher/publications?draft=${encodeURIComponent(draft.id)}`} prefetch={false} aria-label={`Edit ${draft.title}`} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2">Edit draft</Link>
+                  {localLifecycle && <Link href={`/publisher/publications?preview=${encodeURIComponent(draft.id)}`} prefetch={false} aria-label={`Preview ${draft.title}`} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2">Preview to publish</Link>}
+                </div>
               </li>
             ))}
           </ul>
@@ -59,7 +65,9 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
           {isOlderPage && <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2">Latest drafts</Link>}
           {nextAfterId && <Link href={`/publisher/publications?after=${encodeURIComponent(nextAfterId)}`} prefetch={false} className="inline-flex min-h-12 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2">Older drafts</Link>}
         </nav>}
-        <p className="mt-6 rounded-xl border border-slate-200 p-4 text-sm leading-6 text-slate-600">New draft creation requires approved office attribution. Publishing, scheduling and audience targeting are not available in this engineering view.</p>
+        <p className="mt-6 rounded-xl border border-slate-200 p-4 text-sm leading-6 text-slate-600">{localLifecycle
+          ? "Fictional local publication exercise. Create an ordinary notice or news draft, review its saved version, and publish it only to the isolated university's members."
+          : "New draft creation requires approved office attribution. Publishing, scheduling and audience targeting are not available in this engineering view."}</p>
       </section>
     </main>
   );

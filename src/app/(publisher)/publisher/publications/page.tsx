@@ -6,6 +6,8 @@ import Link from "next/link";
 import { PublicationDraftForm, type DraftEditorState } from "@/components/publisher/publication-draft-form";
 import { PublicationManagementPage, PublicationManagementUnavailable, PublicationWorkspaceContext } from "@/components/publisher/publication-management-page";
 import { getServerEnv } from "@/server/config/env";
+import { PublicationLocalPreview, type PreviewState } from "@/components/publisher/publication-local-preview";
+import { localPublicationFixture } from "@/server/publications/local-publication-fixture";
 import { isUuid } from "@/domain/identifiers/uuid";
 
 export const metadata: Metadata = { title: "Publications | CampusHub", robots: { index: false, follow: false } };
@@ -37,12 +39,70 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   if (!selectedTenant) return <PublicationManagementUnavailable />;
   const params = await searchParams;
   const draftId = params?.draft;
-  if (draftId !== undefined && (typeof draftId !== "string" || !isUuid(draftId))) return <PublicationManagementUnavailable />;
   const afterId = params?.after;
-  if (afterId !== undefined && (typeof afterId !== "string" || !isUuid(afterId) || draftId !== undefined)) return <PublicationManagementUnavailable />;
+  const newDraft = params?.new;
+  const previewId = params?.preview;
+  if ([draftId, afterId, newDraft, previewId].filter(value => value !== undefined).length > 1 ||
+      (draftId !== undefined && (typeof draftId !== "string" || !isUuid(draftId))) ||
+      (afterId !== undefined && (typeof afterId !== "string" || !isUuid(afterId))) ||
+      (previewId !== undefined && (typeof previewId !== "string" || !isUuid(previewId))) ||
+      (newDraft !== undefined && newDraft !== "1")) return <PublicationManagementUnavailable />;
+
   const { readOrdinaryPublicationDrafts } = await import("@/server/publications/read-ordinary-publication-drafts");
+  const fixturePublisher = localPublicationFixture()
+    ? await (await import("@/server/publications/local-publication-publishing")).getLocalPublicationPublisher(await headers(), selectedTenant)
+    : null;
+  if ((newDraft !== undefined || previewId !== undefined) && !fixturePublisher) return <PublicationManagementUnavailable />;
+
+  if (newDraft === "1" && fixturePublisher) {
+    const workspace = await readOrdinaryPublicationDrafts(await headers(), selectedTenant);
+    if (workspace.status !== "LIST") return <PublicationManagementUnavailable />;
+    const slug = selectedTenant;
+    async function create(_previous: DraftEditorState, form: FormData): Promise<DraftEditorState> {
+      "use server";
+      if (!isIsolatedEngineeringWorkspace() ||
+          (await cookies()).get("campushub-selected-tenant")?.value !== slug) redirect("/publisher/publications");
+      const current = await (await import("@/server/publications/local-publication-publishing")).getLocalPublicationPublisher(await headers(), slug);
+      if (!current) redirect("/publisher/publications");
+      const { saveOrdinaryPublicationDraft } = await import("@/server/publications/save-ordinary-publication-draft");
+      const outcome = await saveOrdinaryPublicationDraft(await headers(), slug, { kind: "create", authorOfficeLabel: current.plan.officeLabel }, form);
+      if (outcome.outcome === "CREATED") redirect("/publisher/publications");
+      if (outcome.outcome === "DENIED" && outcome.code === "INVALID_INPUT") return "invalid";
+      return "failed";
+    }
+    return <main className="mx-auto max-w-4xl px-4 pt-6">
+      <PublicationWorkspaceContext tenantDisplayName={workspace.tenantDisplayName} />
+      <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
+      <PublicationDraftForm authorOfficeLabel={fixturePublisher.plan.officeLabel} action={create} />
+    </main>;
+  }
+
+  if (typeof previewId === "string" && fixturePublisher) {
+    const { readLocalPublicationPreview } = await import("@/server/publications/local-publication-publishing");
+    const preview = await readLocalPublicationPreview(await headers(), selectedTenant, previewId);
+    if (!preview) return <PublicationManagementUnavailable />;
+    const slug = selectedTenant, id = previewId, version = preview.draft.version, count = preview.count;
+    async function publish(_previous: PreviewState, form: FormData): Promise<PreviewState> {
+      "use server";
+      if (!isIsolatedEngineeringWorkspace() ||
+          (await cookies()).get("campushub-selected-tenant")?.value !== slug) redirect("/publisher/publications");
+      for (const key of form.keys()) if (key !== "confirm" && !key.startsWith("$ACTION_")) return "invalid";
+      if (form.getAll("confirm").length !== 1 || form.get("confirm") !== "yes") return "invalid";
+      const { publishLocalOrdinaryPublication } = await import("@/server/publications/local-publication-publishing");
+      const outcome = await publishLocalOrdinaryPublication(await headers(), slug, id, version, count);
+      if (outcome.outcome === "PUBLISHED") redirect("/publications/" + encodeURIComponent(id) + "?tenant=" + encodeURIComponent(slug));
+      if (outcome.code === "VERSION_CONFLICT" || outcome.code === "RECONFIRM_REQUIRED") return "conflict";
+      return "failed";
+    }
+    return <main className="mx-auto max-w-4xl px-4 pt-6 pb-10">
+      <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName} />
+      <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
+      <PublicationLocalPreview draft={preview.draft} recipientCount={preview.count} action={publish} />
+    </main>;
+  }
+
   const result = await readOrdinaryPublicationDrafts(await headers(), selectedTenant, draftId, afterId);
-  if (result.status === "LIST") return <PublicationManagementPage tenantDisplayName={result.tenantDisplayName} drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} />;
+  if (result.status === "LIST") return <PublicationManagementPage tenantDisplayName={result.tenantDisplayName} drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} {...(fixturePublisher ? { localLifecycle: true } : {})} />;
   if (result.status !== "FOUND" || draftId === undefined) return <PublicationManagementUnavailable />;
   const publicationId = draftId;
   const tenantSlug = selectedTenant;

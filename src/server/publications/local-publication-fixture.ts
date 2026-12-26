@@ -1,0 +1,47 @@
+import "server-only";
+import { isUuid } from "@/domain/identifiers/uuid";
+
+type Plan = Readonly<{
+  tenantSlug: string;
+  tenantId: string;
+  publisherId: string;
+  publisherMembershipId: string;
+}>;
+
+function isPlan(value: unknown): value is Plan {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 4) return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.tenantSlug === "string" && isUuid(row.tenantId) &&
+    isUuid(row.publisherId) && isUuid(row.publisherMembershipId);
+}
+
+/** Only the authorized, disposable two-university integration exercise. */
+export function localPublicationFixture(env: Readonly<Record<string, string | undefined>> = process.env) {
+  if (env.NODE_ENV !== "development" || env.CAMPUSHUB_LOCAL_PUBLICATION !== "1" ||
+      env.CAMPUSHUB_AUTH_ENGINEERING_MODE !== "true" || env.CAMPUSHUB_AUTH_TEST_INTEGRATION !== "1" ||
+      ["CAMPUSHUB_LOCAL_SAVE","CAMPUSHUB_LOCAL_SPONSOR","CAMPUSHUB_LOCAL_MFA","CAMPUSHUB_LOCAL_L1_JOIN"]
+        .some(key => env[key] === "1") ||
+      !env.DATABASE_URL || env.DATABASE_URL !== env.CAMPUSHUB_AUTH_TEST_DATABASE_URL ||
+      !env.CAMPUSHUB_AUTH_URL || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(env.CAMPUSHUB_AUTH_URL) ||
+      !/^[a-f0-9]{64}$/.test(env.CAMPUSHUB_LOCAL_PUBLICATION_AUDIT_KEY ?? "")) return null;
+  try {
+    const database = new URL(env.DATABASE_URL), origin = new URL(env.CAMPUSHUB_AUTH_URL);
+    const run = /^\/campushub_publication_([a-f0-9]{16})_auth_test$/.exec(database.pathname)?.[1];
+    if (!run || database.protocol !== "postgresql:" || database.hostname !== "127.0.0.1" ||
+        Number(database.port) < 1024 || ["5432","55435",origin.port].includes(database.port) ||
+        database.username !== "campushub_publication_" + run ||
+        !/^[a-f0-9]{64}$/.test(database.password) || database.search || database.hash) return null;
+    const value: unknown = JSON.parse(env.CAMPUSHUB_LOCAL_PUBLICATION_PLAN ?? "null");
+    if (!Array.isArray(value) || value.length !== 2 || !value.every(isPlan) ||
+        new Set(value.map(p => p.tenantId)).size !== 2 ||
+        new Set(value.map(p => p.publisherId)).size !== 2 ||
+        new Set(value.map(p => p.publisherMembershipId)).size !== 2) return null;
+    const plans = ["alpha","beta"].map(tag => {
+      const plan = value.find(row => row.tenantSlug === "publication-" + tag + "-" + run);
+      if (!plan) return null;
+      return { ...plan, officeLabel: "Fictional " + (tag === "alpha" ? "Alpha" : "Beta") + " university communications" };
+    });
+    if (!plans[0] || !plans[1]) return null;
+    return { plans: [plans[0],plans[1]] as const, auditKey: env.CAMPUSHUB_LOCAL_PUBLICATION_AUDIT_KEY! };
+  } catch { return null; }
+}
