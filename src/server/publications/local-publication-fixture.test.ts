@@ -32,3 +32,19 @@ describe("disposable Publication fixture flag",()=>{
     expect(localPublicationFixture({...env,CAMPUSHUB_AUTH_TEST_DATABASE_URL:"postgresql://example.invalid/test"})).toBeNull();
   });
 });
+
+
+describe("finite local ordinary report fixture",()=>{
+  const studentPlan=(tag:"alpha"|"beta",n:number)=>({...plan(tag,n),studentId:"10000000-0000-4000-8000-"+String(n).padStart(12,"0"),studentMembershipId:"20000000-0000-4000-8000-"+String(n).padStart(12,"0")});
+  const plans=[studentPlan("alpha",1),studentPlan("beta",4)];
+  it("exposes report mode only with exact two additional fictional student plans",()=>{
+    expect(localPublicationFixture(env)?.reportEnabled).toBe(false);
+    expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_REPORT:"1"})).toBeNull();
+    expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_PLAN:JSON.stringify(plans)})).toBeNull();
+    expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_REPORT:"1",CAMPUSHUB_LOCAL_PUBLICATION_PLAN:JSON.stringify(plans)})?.reportEnabled).toBe(true);
+  });
+  it("refuses identical fictional student or publisher and student identities",()=>{
+    expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_REPORT:"1",CAMPUSHUB_LOCAL_PUBLICATION_PLAN:JSON.stringify([plans[0],{...plans[1],studentId:plans[0].studentId}])})).toBeNull();
+    expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_REPORT:"1",CAMPUSHUB_LOCAL_PUBLICATION_PLAN:JSON.stringify([{...plans[0],studentId:plans[0].publisherId},plans[1]])})).toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { cache } from "react";
+import { cache, type ReactNode } from "react";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 
@@ -14,6 +14,8 @@ import { PublicationDetail } from "@/components/campus-home/publication-detail";
 import { decodePublicationCursor } from "@/domain/content/publication-collection";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { localPublicationFixture } from "@/server/publications/local-publication-fixture";
+import { PublicationLocalReportForm, type ReportFormState } from "@/components/campus-home/publication-local-report-form";
 
 const publicationDetailsMetadata: Metadata = {
   title: campusHomeContent.publicationDetail.browserTitle,
@@ -138,6 +140,21 @@ export default async function PublicationDetailPage({
     notFound();
   }
 
+  let reportSection: ReactNode = null;
+  if (localPublicationFixture()?.reportEnabled) {
+    const { readLocalPublicationReport } = await import("@/server/publications/local-publication-report");
+    const report = await readLocalPublicationReport(access.tenantSlug,result.publication);
+    if (report) {
+      const slug=access.tenantSlug, id=publicationId, version=report.version;
+      async function submit(_previous: ReportFormState, form: FormData): Promise<ReportFormState> {
+        "use server";
+        const { submitLocalPublicationReport } = await import("@/server/publications/local-publication-report");
+        return submitLocalPublicationReport(slug,id,version,form);
+      }
+      reportSection=<PublicationLocalReportForm received={report.received} action={submit} />;
+    }
+  }
+
   return (
     <PublicationDetail
       tenantSlug={access.tenantSlug}
@@ -145,6 +162,7 @@ export default async function PublicationDetailPage({
       tenantTimezone={access.request.tenantTimezone}
       publication={result.publication}
       returnCursor={returnCursor}
+      {...(reportSection ? { reportSection } : {})}
     />
   );
 }

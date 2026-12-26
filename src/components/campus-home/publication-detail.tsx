@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import type { CampusHomePublicationDetail } from "@/application/content/campus-home";
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
@@ -16,12 +17,14 @@ export function PublicationDetail({
   tenantTimezone,
   publication,
   returnCursor,
+  reportSection,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
   tenantTimezone: string;
   publication: CampusHomePublicationDetail;
   returnCursor?: string;
+  reportSection?: ReactNode;
 }>) {
   const returnHref =
     "/?tenant=" +
@@ -74,6 +77,7 @@ export function PublicationDetail({
             <p key={index}>{paragraph}</p>
           ))}
         </div>
+        {reportSection}
       </article>
     </main>
   );
