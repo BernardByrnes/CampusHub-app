@@ -243,6 +243,11 @@ describe("Student Fixture surface", () => {
     expect(html).toContain("All sports");
     expect(html).toContain("All competitions");
     expect(html).toContain("All teams");
+    const statusSelect = html.match(/<select\b[^>]*name="state"[^>]*>/)?.[0];
+    expect(statusSelect).toContain("px-[6px] py-2 sm:p-2");
+    const filterForm = html.match(/<form\b[^>]*method="get"[^>]*>/)?.[0];
+    expect(filterForm).toContain("p-[10px]");
+    expect(filterForm).toContain("sm:p-5");
     expect(html).toMatch(/Fixture status<select\b[^>]*name="state"[^>]*aria-describedby="fixtures-filter-help"/);
     for (const state of ["scheduled", "postponed", "cancelled", "completed", "abandoned"]) {
       expect(html).toContain(`<option value="${state}">${state[0].toUpperCase() + state.slice(1)}</option>`);
@@ -274,6 +279,9 @@ describe("Student Fixture surface", () => {
       expect(input).toContain(`placeholder="${placeholder}"`);
       const classNames = input?.match(/\bclass="([^"]*)"/)?.[1]?.split(/\s+/) ?? [];
       expect(classNames).toContain("placeholder:text-slate-600");
+      expect(classNames).toContain("px-[6px]");
+      expect(classNames).toContain("py-2");
+      expect(classNames).toContain("sm:p-2");
       expect(input).toMatch(/\bautoCapitalize="none"/i);
       expect(input).toMatch(/\bautoCorrect="off"/i);
       expect(input).toMatch(/\bspellCheck="false"/i);

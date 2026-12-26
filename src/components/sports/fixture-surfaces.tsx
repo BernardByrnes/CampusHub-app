@@ -125,7 +125,7 @@ export function StudentFixturesPage({
           <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="fixtures" compact />
           <div className="flex flex-wrap items-center gap-3"><StudentSessionActions /></div>
         </div>
-        <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-3">
+        <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-[10px] shadow-sm sm:grid-cols-3 sm:p-5">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {!invalidRequest && appliedState !== null ? (
             <p className="text-sm text-slate-700 sm:col-span-3">
@@ -148,7 +148,7 @@ export function StudentFixturesPage({
               defaultValue={selectedSport ?? ""}
               maxLength={SPORTS_NAME_MAX_LENGTH}
               placeholder={studentSportsContent.filters.allSports}
-              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 placeholder:text-slate-600"
+              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 px-[6px] py-2 sm:p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 placeholder:text-slate-600"
             />
             <datalist id="fixtures-sport-options">
               {sports.map((sport) => <option key={sport} value={sport}>{sport}</option>)}
@@ -167,7 +167,7 @@ export function StudentFixturesPage({
               defaultValue={selectedCompetition ?? ""}
               maxLength={SPORTS_NAME_MAX_LENGTH}
               placeholder={studentSportsContent.filters.allCompetitions}
-              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 placeholder:text-slate-600"
+              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 px-[6px] py-2 sm:p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 placeholder:text-slate-600"
             />
             <datalist id="fixtures-competition-options">
               {competitions.map((competition) => <option key={competition} value={competition}>{competition}</option>)}
@@ -186,7 +186,7 @@ export function StudentFixturesPage({
               defaultValue={selectedTeam ?? ""}
               maxLength={SPORTS_NAME_MAX_LENGTH}
               placeholder={studentSportsContent.filters.allTeams}
-              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 placeholder:text-slate-600"
+              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 px-[6px] py-2 sm:p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 placeholder:text-slate-600"
             />
             <datalist id="fixtures-team-options">
               {teams.map((team) => <option key={team} value={team}>{team}</option>)}
@@ -198,7 +198,7 @@ export function StudentFixturesPage({
               name="state"
               aria-describedby={filterDescription}
               defaultValue={appliedState ?? ""}
-              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 bg-white p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+              className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 bg-white px-[6px] py-2 sm:p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
             >
               <option value="">{studentSportsContent.fixtures.allStatuses}</option>
               {FIXTURE_STATES.map((state) => <option key={state} value={state}>{stateLabel(state)}</option>)}
