@@ -36,7 +36,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
     if(!command)redirect(centreUrl(slug,"unavailable"));
     const result=await applyLocalNotificationCommand(slug,command);
     if(result.kind==="opened"){
-      if(result.sourceId)redirect("/events/"+encodeURIComponent(result.sourceId)+"?tenant="+encodeURIComponent(slug));
+      if(result.sourceId)redirect("/events/"+encodeURIComponent(result.sourceId)+"?tenant="+encodeURIComponent(slug)+"&from=notifications");
       redirect(centreUrl(slug,"source_unavailable"));
     }
     redirect(centreUrl(slug,result.kind==="updated"?undefined:"unavailable"));

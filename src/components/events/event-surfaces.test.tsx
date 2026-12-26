@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 
 import type { EventReadProjection } from "@/application/events/read-events";
+import { normalizeEventListSearch } from "./event-list-search";
 
 import {
   EventDetailPage,
@@ -2067,4 +2068,60 @@ it("returns an ordinary past event detail to the recent-past list", () => {
   }));
   expect(html).toContain('href="/events?tenant=campus-a&amp;view=past"');
   expect(html).toContain("Back to Past events");
+});
+
+it("searches only visible fields in the listed events and retains the query with the time view", () => {
+  const props = {
+    items: [
+      event({ title: "Guild briefing", venue: "Hall A" }),
+      event({ id: "22222222-2222-4222-8222-222222222223", title: "Movie night", venue: "Guild pavilion" }),
+      event({ id: "22222222-2222-4222-8222-222222222224", title: "Community day", organiserName: "Guild Society" }),
+      event({ id: "22222222-2222-4222-8222-222222222225", title: "Other event", description: "Guild details" }),
+    ], now: beforeStart, tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala",
+    view: "past" as const, searchQuery: "  GUILD  ",
+  };
+  const html = renderToStaticMarkup(createElement(EventsPage, props));
+  expect(html).toContain("Search listed events");
+  expect(html).toContain('name="q"');
+  expect(html).toContain('value="GUILD"');
+  expect(html).toContain('name="view" value="past"');
+  expect(html).toContain("Guild briefing");
+  expect(html).toContain("Movie night");
+  expect(html).toContain("Community day");
+  expect(html).not.toContain("Other event");
+  expect(html).toContain('href="/events?tenant=campus-a&amp;q=GUILD"');
+  expect(html).toContain('href="/events?tenant=campus-a&amp;view=past&amp;q=GUILD"');
+  expect(html).toContain('href="/events/22222222-2222-4222-8222-222222222223?tenant=campus-a&amp;view=past&amp;q=GUILD"');
+  expect(html).toContain("Clear search");
+});
+
+it("distinguishes a listed search with no matches from a truly empty current list", () => {
+  const props = { now: beforeStart, tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala", searchQuery: "Nothing nearby" };
+  const noMatch = renderToStaticMarkup(createElement(EventsPage, { ...props, items: [event()] }));
+  const empty = renderToStaticMarkup(createElement(EventsPage, { ...props, items: [] }));
+  expect(noMatch).toContain("No listed events match your search.");
+  expect(noMatch).not.toContain("Welcome gathering");
+  expect(empty).toContain("No events are available right now.");
+  expect(empty).not.toContain("No listed events match your search.");
+});
+
+it("keeps a filtered detail Back query and optionally the fixed Notifications return, without replacing the ordinary link", () => {
+  const props = {
+    event: event({ past: true }), now: new Date("2026-12-02T10:00:00Z"), tenantSlug: "campus-a",
+    tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala", participation: { status: "UNAVAILABLE" as const },
+    searchQuery: "Rose Hall", searchView: "past" as const,
+  };
+  const ordinary = renderToStaticMarkup(createElement(EventDetailPage, props));
+  const opened = renderToStaticMarkup(createElement(EventDetailPage, { ...props, returnToNotifications: true }));
+  expect(ordinary).toContain('href="/events?tenant=campus-a&amp;view=past&amp;q=Rose%20Hall"');
+  expect(ordinary).not.toContain("Back to Notifications");
+  expect(opened).toContain('href="/notifications?tenant=campus-a"');
+  expect(opened).toContain("Back to Notifications");
+  expect(opened).toContain("Back to Past events");
+});
+
+it("bounds ordinary event search display hints and preserves complete characters", () => {
+  expect(normalizeEventListSearch("  " + "🎓".repeat(81) + "  ")).toBe("🎓".repeat(80));
+  expect(normalizeEventListSearch(["one", "two"])).toBe("");
+  expect(normalizeEventListSearch("   ")).toBe("");
 });

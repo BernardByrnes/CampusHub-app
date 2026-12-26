@@ -20,6 +20,11 @@ export type StudentEventsContent = Readonly<{
     pastTab: string;
     timeFilterLabel: string;
     pastEmpty: string;
+    searchLabel: string;
+    searchHelp: string;
+    searchButton: string;
+    clearSearch: string;
+    searchEmpty: string;
     timeZoneLabel: (timeZone: string) => string;
     empty: string;
     starts: string;
@@ -34,6 +39,7 @@ export type StudentEventsContent = Readonly<{
     about: string;
     backToEvents: string;
     backToPast: string;
+    backToNotifications: string;
   }>;
   eventsUnavailable: Readonly<{
     heading: string;
@@ -98,6 +104,11 @@ export const studentEventsContent = {
     pastTab: "Past events",
     timeFilterLabel: "Event time",
     pastEmpty: "No recent past events are available.",
+    searchLabel: "Search listed events",
+    searchHelp: "Find by title, venue or organiser within this list.",
+    searchButton: "Search",
+    clearSearch: "Clear search",
+    searchEmpty: "No listed events match your search.",
     timeZoneLabel: (timeZone: string) => `Times shown in ${timeZone}.`,
     empty: "No events are available right now.",
     starts: "Starts:",
@@ -112,6 +123,7 @@ export const studentEventsContent = {
     about: "About this event",
     backToEvents: "Back to Events",
     backToPast: "Back to Past events",
+    backToNotifications: "Back to Notifications",
   },
   eventsUnavailable: {
     heading: "Events unavailable",

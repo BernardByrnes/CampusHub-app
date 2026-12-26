@@ -7,6 +7,7 @@ import type { EventReadProjection } from "@/application/events/read-events";
 
 import { EventParticipationControls } from "./event-participation-controls";
 import { studentEventsContent } from "./student-events-content";
+import { EVENT_SEARCH_LIMIT, eventListHref, matchListedEvents, normalizeEventListSearch, type EventListView } from "./event-list-search";
 
 type EventParticipationControlsProps = Parameters<typeof EventParticipationControls>[0];
 export type EventDetailParticipation = EventParticipationControlsProps["participation"];
@@ -84,13 +85,15 @@ function EventDateTime({
 export function EventsPage({
   items,
   view = "upcoming",
+  searchQuery = "",
   now,
   tenantSlug,
   tenantDisplayName,
   tenantTimezone,
 }: Readonly<{
   items: readonly EventReadProjection[];
-  view?: "upcoming" | "past";
+  view?: EventListView;
+  searchQuery?: string;
   now: Date;
   tenantSlug: string;
   tenantDisplayName: string;
@@ -116,9 +119,11 @@ export function EventsPage({
     month: "short",
     year: "numeric",
   });
+  const query = normalizeEventListSearch(searchQuery);
+  const listedItems = matchListedEvents(items, query);
   const days = new Map<string, { label: string; events: EventReadProjection[] }>();
   // Group the already authorized, start-time-ordered Discover list.
-  for (const event of items) {
+  for (const event of listedItems) {
     const date = dayKey(event.startsAt);
     const group = days.get(date);
     if (group) group.events.push(event);
@@ -153,7 +158,7 @@ export function EventsPage({
           {(["upcoming", "past"] as const).map((tab) => (
             <Link
               key={tab}
-              href={"/events?tenant=" + encodeURIComponent(tenantSlug) + (tab === "past" ? "&view=past" : "")}
+              href={eventListHref(tenantSlug, tab, query)}
               aria-current={view === tab ? "page" : undefined}
               className={"inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 " + (view === tab ? "border-slate-950 bg-slate-950 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}
             >
@@ -161,9 +166,20 @@ export function EventsPage({
             </Link>
           ))}
         </nav>
-        {items.length === 0 ? (
+        <form key={JSON.stringify([tenantSlug, view, query])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
+          <input type="hidden" name="tenant" value={tenantSlug} />
+          {view === "past" && <input type="hidden" name="view" value="past" />}
+          <label htmlFor="event-list-search" className="text-sm font-semibold">{studentEventsContent.list.searchLabel}</label>
+          <p id="event-list-search-help" className="mt-1 text-sm text-slate-600">{studentEventsContent.list.searchHelp}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} aria-describedby="event-list-search-help" className="min-h-11 min-w-0 w-full flex-1 basis-52 rounded-lg border border-slate-500 px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" />
+            <button type="submit" className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">{studentEventsContent.list.searchButton}</button>
+            {query && <a href={eventListHref(tenantSlug, view)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
+          </div>
+        </form>
+        {listedItems.length === 0 ? (
           <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
-            {view === "past" ? studentEventsContent.list.pastEmpty : studentEventsContent.list.empty}
+            {items.length > 0 && query ? studentEventsContent.list.searchEmpty : view === "past" ? studentEventsContent.list.pastEmpty : studentEventsContent.list.empty}
           </p>
         ) : (
           <div className="mt-8 space-y-8">
@@ -189,7 +205,8 @@ export function EventsPage({
                               "/events/" +
                               encodeURIComponent(event.id) +
                               "?tenant=" +
-                              encodeURIComponent(tenantSlug)
+                              encodeURIComponent(tenantSlug) +
+                              (query ? "&view=" + view + "&q=" + encodeURIComponent(query) : "")
                             }
                             className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
                             aria-labelledby={`event-title-${event.id}${
@@ -267,6 +284,9 @@ export function EventDetailPage({
   tenantDisplayName,
   tenantTimezone,
   participation,
+  searchQuery = "",
+  searchView,
+  returnToNotifications = false,
 }: Readonly<{
   event: EventReadProjection;
   now: Date;
@@ -274,6 +294,9 @@ export function EventDetailPage({
   tenantDisplayName: string;
   tenantTimezone: string;
   participation: EventDetailParticipation | Promise<EventDetailParticipation>;
+  searchQuery?: string;
+  searchView?: EventListView;
+  returnToNotifications?: boolean;
 }>) {
   const descriptionParagraphs = event.description
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
@@ -283,7 +306,8 @@ export function EventDetailPage({
     event.lifecycle === "published" &&
     now.getTime() < event.startsAt.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
-  const returnToPast = event.lifecycle === "published" && event.past;
+  const query = normalizeEventListSearch(searchQuery);
+  const returnToPast = query && searchView ? searchView === "past" : event.lifecycle === "published" && event.past;
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -377,9 +401,12 @@ export function EventDetailPage({
           <EventParticipationControls {...controlsProps} participation={participation} />
         )}
 
-        <p className="mt-8">
+        <p className="mt-8 flex flex-wrap gap-x-4">
+          {returnToNotifications && (
+            <Link href={"/notifications?tenant=" + encodeURIComponent(tenantSlug)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}</Link>
+          )}
           <Link
-            href={"/events?tenant=" + encodeURIComponent(tenantSlug) + (returnToPast ? "&view=past" : "")}
+            href={eventListHref(tenantSlug, returnToPast ? "past" : "upcoming", query)}
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {returnToPast ? studentEventsContent.detail.backToPast : studentEventsContent.detail.backToEvents}

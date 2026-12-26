@@ -15,6 +15,7 @@ import {
   type EventDetailParticipation,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { normalizeEventListSearch } from "@/components/events/event-list-search";
 
 type StudentEventsSearchParams = Record<
   string,
@@ -162,6 +163,11 @@ export default async function StudentEventDetailRoute({
     result.event.id,
   );
 
+  const searchQuery = normalizeEventListSearch(query?.q);
+  const searchView = query?.view === "past" || query?.view === "upcoming" ? query.view : undefined;
+  const returnToNotifications = query?.from === "notifications" &&
+    (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null;
+
   return (
     <EventDetailPage
       event={result.event}
@@ -170,6 +176,8 @@ export default async function StudentEventDetailRoute({
       tenantDisplayName={access.request.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
       participation={participation}
+      {...(searchQuery ? { searchQuery, searchView } : {})}
+      {...(returnToNotifications ? { returnToNotifications } : {})}
     />
   );
 }
