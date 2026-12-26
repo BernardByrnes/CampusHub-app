@@ -1,49 +1,136 @@
 "use client";
-import {useRef} from "react";
-import {useSearchParams} from "next/navigation";
+
+import { useCallback, useEffect, useRef, useSyncExternalStore, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { OpportunityCollectionItem } from "@/application/opportunities/read-opportunity";
 import { OPPORTUNITY_TYPES } from "@/domain/opportunities/opportunity-vocabulary";
-import { deadlineLabel, opportunitiesOfType, opportunityLabels } from "./opportunity-list-filter";
+import {
+  deadlineLabel,
+  normalizeOpportunityKeyword,
+  opportunitiesMatchingKeyword,
+  opportunitiesOfType,
+  opportunityLabels,
+  OPPORTUNITY_KEYWORD_LIMIT,
+} from "./opportunity-list-filter";
 
-const linkStyle="inline-flex min-h-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950";
-export function OpportunityList({items,tenantSlug,tenantTimezone,complete}:{
- items:readonly OpportunityCollectionItem[]; tenantSlug:string; tenantTimezone:string; complete:boolean;
-}){
- const search=useSearchParams();
- const values=search?.getAll("type")??[];
- const filter=values.length===1 ? OPPORTUNITY_TYPES.find(type=>type===values[0])??"all" : "all";
- const filterRef=useRef<HTMLSelectElement>(null);
- function setFilter(value:string){
-   // Update only the browser's same-origin history entry; server reads still
-   // use the actual selected campus and never this presentation filter.
-   const url=new URL(window.location.href);
-   const type=OPPORTUNITY_TYPES.find(item=>item===value);
-   if(type)url.searchParams.set("type",type);else url.searchParams.delete("type");
-   window.history.replaceState(null,"",url.pathname+url.search+url.hash);
- }
- const shown=opportunitiesOfType(items,filter);
- if(items.length===0)return <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">{complete?"No active opportunities are available to you right now.":"No eligible opportunities were found in the checked results."}</p>;
- return <section aria-label="Available opportunities" className="mt-6">
-  <div className="flex flex-wrap items-end justify-between gap-3">
-   <div className="min-w-0 w-full sm:w-auto">
-    <label htmlFor="opportunity-type-filter" className="block text-sm font-semibold text-slate-800">Filter loaded opportunities by type</label>
-    <select ref={filterRef} id="opportunity-type-filter" className="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 sm:min-w-64" value={filter} onChange={e=>setFilter(e.target.value)}>
-     <option value="all">All types</option>
-     {OPPORTUNITY_TYPES.map(type=><option key={type} value={type}>{opportunityLabels[type]}</option>)}
-    </select>
-   </div>
-   <p role="status" className="text-sm text-slate-700">{shown.length} shown {complete?"":"in checked results"}</p>
-  </div>
-  <noscript><p className="mt-2 text-sm text-slate-600">Changing the filter requires JavaScript. <Link href={"/opportunities?tenant="+encodeURIComponent(tenantSlug)} className="underline">Show all loaded types</Link>.</p></noscript>
-  {shown.length===0?<div className="mt-5 rounded-xl border border-slate-200 bg-white p-5"><p className="text-slate-700">No matching opportunities in the loaded list.</p><button type="button" onClick={()=>{setFilter("all");filterRef.current?.focus()}} className={linkStyle+" mt-2"}>Show all types</button></div>:
-   <ul className="mt-5 space-y-4">
-    {shown.map(item=><li key={item.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{opportunityLabels[item.type]}</p>
-      <h2 className="mt-1 text-xl font-semibold wrap-anywhere"><Link className={linkStyle} href={"/opportunities/"+encodeURIComponent(item.id)+"?tenant="+encodeURIComponent(tenantSlug)}>{item.title}</Link></h2>
-      <p className="text-sm text-slate-700 wrap-anywhere">{item.providerName}</p>
-      <p className="mt-4 text-sm font-medium text-slate-700">Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline,tenantTimezone)}</time></p>
-    </li>)}
-   </ul>}
- </section>;
+const linkStyle = "inline-flex min-h-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950";
+const fieldStyle = "min-h-11 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
+const keywordChangeEvent = "campushub:opportunity-keyword";
+const emptyKeyword = () => "";
+
+function subscribeToKeyword(notify: () => void) {
+  window.addEventListener("popstate", notify);
+  window.addEventListener(keywordChangeEvent, notify);
+  return () => {
+    window.removeEventListener("popstate", notify);
+    window.removeEventListener(keywordChangeEvent, notify);
+  };
+}
+
+function getKeyword(tenantSlug: string): string {
+  const entry = window.history.state?.campusHubOpportunityKeyword;
+  return entry?.tenantSlug === tenantSlug && typeof entry.keyword === "string"
+    ? normalizeOpportunityKeyword(entry.keyword)
+    : "";
+}
+
+export function OpportunityList({ items, tenantSlug, tenantTimezone, complete }: {
+  items: readonly OpportunityCollectionItem[];
+  tenantSlug: string;
+  tenantTimezone: string;
+  complete: boolean;
+}) {
+  const search = useSearchParams();
+  const values = search?.getAll("type") ?? [];
+  const filter = values.length === 1 ? OPPORTUNITY_TYPES.find(type => type === values[0]) ?? "all" : "all";
+  const readKeyword = useCallback(() => getKeyword(tenantSlug), [tenantSlug]);
+  const keyword = useSyncExternalStore(subscribeToKeyword, readKeyword, emptyKeyword);
+  const filterRef = useRef<HTMLSelectElement>(null);
+  const keywordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (keywordRef.current) keywordRef.current.value = keyword;
+  }, [keyword]);
+
+  function updatePresentation(nextKeyword: string, type?: string) {
+    // Remember only the current history entry, not the URL, a server query, or
+    // persistent site storage. Back can restore it for this campus view.
+    const state = { campusHubOpportunityKeyword: { tenantSlug, keyword: nextKeyword } };
+    if (type === undefined) {
+      window.history.replaceState(state, "");
+    } else {
+      const url = new URL(window.location.href);
+      const selected = OPPORTUNITY_TYPES.find(item => item === type);
+      if (selected) url.searchParams.set("type", selected);
+      else url.searchParams.delete("type");
+      window.history.replaceState(state, "", url.pathname + url.search + url.hash);
+    }
+    window.dispatchEvent(new Event(keywordChangeEvent));
+  }
+
+  function submitKeyword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!keywordRef.current) return;
+    const next = normalizeOpportunityKeyword(keywordRef.current.value);
+    keywordRef.current.value = next;
+    updatePresentation(next);
+  }
+
+  function clearKeyword(type?: string) {
+    updatePresentation("", type);
+    if (keywordRef.current) {
+      keywordRef.current.value = "";
+      keywordRef.current.focus();
+    }
+  }
+
+  const shown = opportunitiesMatchingKeyword(opportunitiesOfType(items, filter), keyword);
+  if (items.length === 0) {
+    return <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
+      {complete ? "No active opportunities are available to you right now." : "No eligible opportunities were found in the checked results."}
+    </p>;
+  }
+
+  return <section aria-label="Available opportunities" className="mt-6">
+    <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="min-w-0">
+        <label htmlFor="opportunity-keyword" className="block text-sm font-semibold text-slate-800">Search loaded opportunities</label>
+        <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <input ref={keywordRef} id="opportunity-keyword" type="search" maxLength={OPPORTUNITY_KEYWORD_LIMIT}
+            aria-describedby="opportunity-keyword-help" className={fieldStyle} />
+          <button type="submit" className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">Search</button>
+        </div>
+        <p id="opportunity-keyword-help" className="mt-2 text-sm text-slate-600">Search by title or provider.</p>
+      </form>
+      <div className="min-w-0">
+        <label htmlFor="opportunity-type-filter" className="block text-sm font-semibold text-slate-800">Filter loaded opportunities by type</label>
+        <select ref={filterRef} id="opportunity-type-filter" className={fieldStyle + " mt-2"}
+          value={filter} onChange={event => updatePresentation(keyword, event.target.value)}>
+          <option value="all">All types</option>
+          {OPPORTUNITY_TYPES.map(type => <option key={type} value={type}>{opportunityLabels[type]}</option>)}
+        </select>
+      </div>
+    </div>
+    <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+      <p role="status" className="text-sm text-slate-700">{shown.length} shown{complete ? "" : " in checked results"}</p>
+      {keyword && <button type="button" onClick={() => clearKeyword()} className={linkStyle}>Clear search</button>}
+    </div>
+    <noscript><p className="mt-2 text-sm text-slate-600">Search and changing the filter require JavaScript. <Link href={"/opportunities?tenant=" + encodeURIComponent(tenantSlug)} className="underline">Show all loaded types</Link>.</p></noscript>
+    {shown.length === 0 ? <div className="mt-5 rounded-xl border border-slate-200 bg-white p-5">
+      <p className="text-slate-700">No matching opportunities in the loaded list.</p>
+      {filter !== "all" && <button type="button" onClick={() => {
+        updatePresentation(keyword, "all");
+        filterRef.current?.focus();
+      }} className={linkStyle + " mt-2"}>Show all types</button>}
+    </div> : <ul className="mt-5 space-y-4">
+      {shown.map(item => <li key={item.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{opportunityLabels[item.type]}</p>
+        <h2 className="mt-1 text-xl font-semibold wrap-anywhere"><Link className={linkStyle}
+          href={"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)}>{item.title}</Link></h2>
+        <p className="text-sm text-slate-700 wrap-anywhere">{item.providerName}</p>
+        <p className="mt-4 text-sm font-medium text-slate-700">Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline, tenantTimezone)}</time></p>
+      </li>)}
+    </ul>}
+  </section>;
 }

@@ -11,6 +11,26 @@ export function opportunitiesOfType<T extends Readonly<{type:OpportunityType}>>(
   if(type==="all"||!OPPORTUNITY_TYPES.some(value=>value===type))return items;
   return items.filter(item=>item.type===type);
 }
+export const OPPORTUNITY_KEYWORD_LIMIT = 80;
+
+export function normalizeOpportunityKeyword(value: string): string {
+  return value.slice(0, OPPORTUNITY_KEYWORD_LIMIT).trim().normalize("NFC");
+}
+
+/** Search title and provider only, without reranking or requesting additional records. */
+export function opportunitiesMatchingKeyword<T extends Readonly<{title: string; providerName: string}>>(
+  items: readonly T[], keyword: string,
+): readonly T[] {
+  const normalized = normalizeOpportunityKeyword(keyword).toLowerCase();
+  if (!normalized) return items;
+  const terms = normalized.split(/\s+/u);
+  return items.filter(item => {
+    const title = item.title.normalize("NFC").toLowerCase();
+    const provider = item.providerName.normalize("NFC").toLowerCase();
+    return terms.every(term => title.includes(term) || provider.includes(term));
+  });
+}
+
 export function deadlineLabel(deadline:Date,timeZone:string){
   return new Intl.DateTimeFormat("en-GB",{
     timeZone,day:"numeric",month:"short",year:"numeric",
