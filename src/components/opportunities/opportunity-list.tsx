@@ -18,6 +18,9 @@ const linkStyle = "inline-flex min-h-11 items-center rounded-sm font-semibold un
 const fieldStyle = "min-h-11 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
 const keywordChangeEvent = "campushub:opportunity-keyword";
 const emptyKeyword = () => "";
+const noSubscription = () => () => {};
+const hydrated = () => true;
+const notHydrated = () => false;
 
 function subscribeToKeyword(notify: () => void) {
   window.addEventListener("popstate", notify);
@@ -46,6 +49,7 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete }:
   const filter = values.length === 1 ? OPPORTUNITY_TYPES.find(type => type === values[0]) ?? "all" : "all";
   const readKeyword = useCallback(() => getKeyword(tenantSlug), [tenantSlug]);
   const keyword = useSyncExternalStore(subscribeToKeyword, readKeyword, emptyKeyword);
+  const searchReady = useSyncExternalStore(noSubscription, hydrated, notHydrated);
   const filterRef = useRef<HTMLSelectElement>(null);
   const keywordRef = useRef<HTMLInputElement>(null);
 
@@ -77,8 +81,8 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete }:
     updatePresentation(next);
   }
 
-  function clearKeyword(type?: string) {
-    updatePresentation("", type);
+  function clearKeyword() {
+    updatePresentation("");
     if (keywordRef.current) {
       keywordRef.current.value = "";
       keywordRef.current.focus();
@@ -96,10 +100,10 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete }:
     <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="min-w-0">
         <label htmlFor="opportunity-keyword" className="block text-sm font-semibold text-slate-800">Search loaded opportunities</label>
-        <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <div className="mt-2 flex min-w-0 flex-wrap gap-2">
           <input ref={keywordRef} id="opportunity-keyword" type="search" maxLength={OPPORTUNITY_KEYWORD_LIMIT}
-            aria-describedby="opportunity-keyword-help" className={fieldStyle} />
-          <button type="submit" className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">Search</button>
+            aria-describedby="opportunity-keyword-help" disabled={!searchReady} className={fieldStyle + " grow basis-36"} />
+          <button type="submit" disabled={!searchReady} className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:opacity-60">Search</button>
         </div>
         <p id="opportunity-keyword-help" className="mt-2 text-sm text-slate-600">Search by title or provider.</p>
       </form>
