@@ -77,8 +77,8 @@ export function LocalSponsorAdmin({model}:{model:Model}){
         </form>
       </div>}
       {p&&p.state!=="draft"&&<div className="mt-6 grid gap-4">
-        <h2 className="text-2xl font-bold" role="status">{p.state==="approved"?"Published in local test":"Suspended in local test"}</h2>
-        <p>Revision {p.version} · {p.state==="approved"?"Eligible fictional students can see this placement.":"No student placement is served."}</p>
+        <h2 className="text-2xl font-bold">{p.state==="approved"?"Published in local test":"Suspended in local test"}</h2>
+        <p role="status">Revision {p.version} · {p.state==="approved"?"Eligible fictional students can see this placement.":"No student placement is served."}</p>
         <SponsoredPlacementCard card={p.card}/>
         {p.state==="approved"&&<button type="button" className={secondary} disabled={!ready||pending||uncertain||!has("sponsor.placement_suspend")}
           onClick={()=>void send("suspend",{placementId:p.id,expectedVersion:p.version})}>Suspend placement</button>}
