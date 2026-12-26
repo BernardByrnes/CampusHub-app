@@ -26,6 +26,9 @@ import { parseOrdinaryEventDraft } from "@/domain/events/ordinary-event-draft";
 import { parseOrdinaryEventPublishCommand } from "@/domain/events/ordinary-event-publish";
 import { localEventPublishFixture } from "@/server/events/local-event-publish-fixture";
 import { localEventAttributionFixture,type LocalEventAttributionPlan } from "@/server/events/local-event-attribution-fixture";
+import { localEventCancelFixture } from "@/server/events/local-event-cancel-fixture";
+import { parseOrdinaryEventCancelCommand } from "@/domain/events/ordinary-event-cancel";
+import { localCancellationRecipients,storeLocalCancellationIntent } from "@/server/notifications/local-cancellation-intent";
 import {
   PostgresPrivilegedMutationAuthority,
   type PrivilegedMutationTransactionDatabase,
@@ -568,6 +571,46 @@ export class PostgresAuthorizedEventManagementExecutor {
         : repository.republishEventInTransaction(transaction, tenantId, eventId, input, prepared, databaseTime),
       "republished",
     );
+  }
+
+  /** Exact ordinary fictional cancellation with mandatory durable channel obligations.
+   * The original generic lifecycle executor and its authority remain unchanged. */
+  public async cancelOrdinaryLocalEvent(request:EventManagementAuthorizationRequest,tenantId:string,value:unknown):Promise<EventMutationResult>{
+    const command=parseOrdinaryEventCancelCommand(value);
+    const plan=command&&localEventCancelFixture()?.plans.find(p=>p.tenantId===tenantId&&p.eventId===command.eventId&&
+      p.publisherId===request?.actor?.identitySubjectId&&p.publisherMembershipId===request?.actor?.membershipId);
+    if(!command||!plan)return {ok:false,error:"NOT_READY"};
+    const {eventId,expectedVersion,reason}=command,input={expectedVersion,reason};
+    const repository=this.dependencies.eventRepository??new DrizzleEventRepository();
+    let prepared:PreparedEventMutation|undefined;
+    return this.execute(request,tenantId,eventId,this.dependencies.applicationName??`campushub-event-${eventId}`,async transaction=>{
+      const result=await repository.prepareEventMutationInTransaction(transaction,tenantId,eventId,expectedVersion,"cancel",input);
+      if(typeof result==="string")return result;
+      const old=result.event;
+      if(old.id!==plan.eventId||old.tenantId!==plan.tenantId||old.version!==expectedVersion||old.lifecycle!=="published"||
+        old.campusId!==plan.campusId||old.organiserId!==null||result.organiser!==null||!old.rsvpEnabled||
+        old.visibility!=="MEMBERS"||old.audienceMode!=="entire_tenant"||old.cancellationRetentionUntil!==null||
+        result.currentAudience.tenantId!==tenantId||result.currentAudience.eventId!==eventId||result.currentAudience.mode!=="entire_tenant"||
+        result.currentAudience.groups.length!==0||result.audience.groups.length!==0||result.audience.mode!=="entire_tenant"||
+        result.history.length!==1||result.history[0]?.fromLifecycle!=="draft"||result.history[0]?.toLifecycle!=="published"||
+        result.hasCommittedPostponement)return "NOT_READY";
+      prepared=result;return true;
+    },async(transaction,_actor,databaseTime)=>{
+      if(!prepared||prepared.event.startsAt.getTime()<=databaseTime.getTime())return {ok:false,error:"NOT_READY"};
+      const recipients=await localCancellationRecipients(transaction,plan);
+      if(!recipients)return {ok:false,error:"NOT_READY"};
+      const old=prepared.event,cancelled=await repository.cancelEventInTransaction(transaction,tenantId,eventId,input,prepared,databaseTime);
+      if(!cancelled.ok)return cancelled;
+      const next=cancelled.record.event,history=cancelled.record.history,latest=history.at(-1);
+      if(!cancelled.changed||next.lifecycle!=="cancelled"||next.version!==expectedVersion+1||
+        next.id!==old.id||next.tenantId!==old.tenantId||!this.sameAttributionFields(old,next)||
+        next.organiserId!==null||!next.rsvpEnabled||next.visibility!==old.visibility||next.audienceMode!==old.audienceMode||
+        next.cancellationRetentionUntil?.getTime()!==(old.endsAt??old.startsAt).getTime()||
+        history.length!==2||latest?.fromLifecycle!=="published"||latest.toLifecycle!=="cancelled"||
+        latest.eventVersion!==next.version||latest.reason!==reason)return {ok:false,error:"PERSISTENCE_FAILED"};
+      await storeLocalCancellationIntent(transaction,plan,next.version,databaseTime,recipients);
+      return cancelled;
+    },"cancelled");
   }
 
   public async cancelEvent(

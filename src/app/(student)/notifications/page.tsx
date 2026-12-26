@@ -4,7 +4,8 @@ import { notFound,redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { localNotificationsFixture } from "@/server/notifications/local-notifications-fixture";
+import { localNotificationCentrePlans } from "@/server/notifications/local-notifications-fixture";
+import {localEventCancelFixture} from "@/server/events/local-event-cancel-fixture";
 import { applyLocalNotificationCommand,readLocalNotificationCentre } from "@/server/notifications/local-notifications";
 import { parseLocalNotificationCommand } from "@/domain/notifications/local-notification-command";
 
@@ -16,7 +17,7 @@ function centreUrl(slug:string,status?:string){
 
 export default async function StudentNotificationsRoute({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
   await connection();
-  if(!localNotificationsFixture())notFound();
+  if(!localNotificationCentrePlans())notFound();
   const query=await searchParams;
   const value=query?.tenant;
   const expectedTenantSlug=typeof value==="string"||value===undefined?value:"";
@@ -26,7 +27,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
   const centre=access.status==="READY"?await readLocalNotificationCentre(access.tenantSlug):null;
   if(!centre)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Notifications unavailable</h1>
     <p className="mt-4">We could not check your notifications right now.</p><Link className="mt-4 inline-flex min-h-11 items-center underline" href="/">Campus Home</Link></main>;
-  const slug=centre.tenantSlug;
+  const slug=centre.tenantSlug,localCancellation=Boolean(localEventCancelFixture());
   async function update(form:FormData){
     "use server";
     const command=parseLocalNotificationCommand(form);
@@ -49,7 +50,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
       <Link prefetch={false} href={"/?tenant="+encodeURIComponent(slug)} className="mb-4 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">← Campus Home</Link>
       <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Notifications</h1>
       <p className="mt-3 text-slate-700">Updates for your membership at this university.</p>
-      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional previously received updates only. Delivery is not active.</p>
+      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{localCancellation?"Local test · Fictional cancellation notifications and disposable local mailboxes. No external email.":"Local test · Fictional previously received updates only. Delivery is not active."}</p>
       {query?.status==="source_unavailable"&&<p role="status" className="mt-4 rounded-lg bg-slate-100 p-3">This event is no longer available.</p>}
       {query?.status==="unavailable"&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-amber-950">We could not update your notifications. Try again.</p>}
       <section aria-labelledby="updates-heading" className="mt-7">
@@ -84,8 +85,8 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
             <button type="submit" className="min-h-11 rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4">{centre.changeEnabled?"Turn off":"Turn on"} event change notices</button></form>
         </div>
         <div className="mt-5 border-t border-slate-200 pt-4">
-          <h3 className="font-semibold">Event cancellation notices</h3><p className="mt-1 text-sm text-slate-700">Always on when delivery is enabled · In-app and email</p>
-          <p className="mt-1 text-sm text-slate-600">Required notices cannot be turned off. Email delivery is not active in this fixture.</p>
+          <h3 className="font-semibold">Event cancellation notices</h3><p className="mt-1 text-sm text-slate-700">{localCancellation?"Always on · In-app and local test mailbox":"Always on when delivery is enabled · In-app and email"}</p>
+          <p className="mt-1 text-sm text-slate-600">{localCancellation?"Required cancellation notices cannot be turned off. No external email is sent.":"Required notices cannot be turned off. Email delivery is not active in this fixture."}</p>
         </div>
       </section>
     </div>

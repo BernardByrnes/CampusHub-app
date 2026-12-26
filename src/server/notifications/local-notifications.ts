@@ -5,7 +5,7 @@ import type { LocalNotificationCommand } from "@/domain/notifications/local-noti
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { createEventServices } from "@/server/events/create-event-services";
 import { db } from "@/server/db/client";
-import { localNotificationsFixture } from "./local-notifications-fixture";
+import { localNotificationCentrePlans } from "./local-notifications-fixture";
 
 type Kind="event_changed"|"event_cancelled";
 type Row={id:string|null;event_id:string|null;kind:Kind|null;source_version:number|null;created_at:Date|string|null;read_at:Date|string|null;change_enabled:boolean|null};
@@ -13,13 +13,13 @@ type Receipt=Readonly<{id:string;eventId:string;kind:Kind;version:number;created
 export type LocalNotificationItem=Readonly<{id:string;kind:Kind;createdAt:Date;read:boolean;sourceTitle:string|null}>;
 
 async function currentScope(tenantSlug:string){
-  const plan=localNotificationsFixture()?.plans.find(p=>p.tenantSlug===tenantSlug);
-  if(!plan)return null;
+  const plans=localNotificationCentrePlans();
+  if(!plans?.some(p=>p.tenantSlug===tenantSlug))return null;
   const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug:tenantSlug});
   if(access.status!=="READY")return null;
   const current=access.request.context;
-  return current.tenantId===plan.tenantId&&current.membershipId===plan.membershipId&&current.identitySubjectId===plan.studentId
-    ?{access,plan}:null;
+  const plan=plans.find(p=>p.tenantSlug===tenantSlug&&current.tenantId===p.tenantId&&current.membershipId===p.membershipId&&current.identitySubjectId===p.studentId);
+  return plan?{access,plan}:null;
 }
 type Scope=NonNullable<Awaited<ReturnType<typeof currentScope>>>;
 
