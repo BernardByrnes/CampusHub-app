@@ -18,6 +18,9 @@ import { EventAttributionForm,type EventAttributionState } from "@/components/pu
 import { localEventCancelFixture } from "@/server/events/local-event-cancel-fixture";
 import { EventCancelForm,type EventCancelState } from "@/components/publisher/event-cancel-form";
 import {parseOrdinaryEventCancelForm} from "@/domain/events/ordinary-event-cancel";
+import {localEventChangeFixture} from "@/server/events/local-event-change-fixture";
+import {EventPostponeForm,type EventPostponeState} from "@/components/publisher/event-postpone-form";
+import {parseOrdinaryEventPostponeForm} from "@/domain/events/ordinary-event-postpone";
 
 export const metadata:Metadata={title:"Manage events | CampusHub",robots:{index:false,follow:false}};
 const route="/publisher/events",linkClass="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2";
@@ -31,15 +34,37 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
   if(!isIsolatedEventEngineeringWorkspace())return <Unavailable/>;
   const tenantSlug=(await cookies()).get("campushub-selected-tenant")?.value;
   if(!tenantSlug||!isValidTenantSlug(tenantSlug))return <Unavailable/>;
-  const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create,publishId=params.publish,attribution=params.attribution,cancel=params.cancel;
-  const localPublish=localEventPublicationExercise(),localAttribution=localEventAttributionFixture(),localCancel=localEventCancelFixture();
-  if(Object.keys(params).some(k=>!["draft","after","create",...(localPublish?["publish"]:[]),...(localAttribution?["attribution"]:[]),...(localCancel?["cancel"]:[])].includes(k))||
+  const params=await searchParams??{},draftId=params.draft,afterId=params.after,create=params.create,publishId=params.publish,attribution=params.attribution,cancel=params.cancel,postpone=params.postpone;
+  const localPublish=localEventPublicationExercise(),localAttribution=localEventAttributionFixture(),localCancel=localEventCancelFixture(),localChange=localEventChangeFixture();
+  if(Object.keys(params).some(k=>!["draft","after","create",...(localPublish?["publish"]:[]),...(localAttribution?["attribution"]:[]),...(localCancel?["cancel"]:[]),...(localChange?["postpone"]:[])].includes(k))||
     (draftId!==undefined&&(typeof draftId!=="string"||!isUuid(draftId)))||
     (afterId!==undefined&&(typeof afterId!=="string"||!isUuid(afterId)))||
     (publishId!==undefined&&(typeof publishId!=="string"||!isUuid(publishId)))||
     (create!==undefined&&create!=="1")||(attribution!==undefined&&(!localAttribution||(attribution!=="1"&&attribution!=="review")))||
-    (cancel!==undefined&&(!localCancel||cancel!=="1"))||
-    [draftId,afterId,create,publishId,attribution,cancel].filter(v=>v!==undefined).length>1)return <Unavailable/>;
+    (cancel!==undefined&&(!localCancel||cancel!=="1"))||(postpone!==undefined&&(!localChange||postpone!=="1"))||
+    [draftId,afterId,create,publishId,attribution,cancel,postpone].filter(v=>v!==undefined).length>1)return <Unavailable/>;
+  if(postpone==="1"){
+    const {readPublisherEventPostponement}=await import("@/server/events/publisher-event-drafts");
+    const preview=await readPublisherEventPostponement(await headers(),tenantSlug);
+    if(!preview)return <Unavailable/>;
+    const slug=tenantSlug,id=preview.id,version=preview.version;
+    async function postponeEvent(_previous:EventPostponeState,form:FormData):Promise<EventPostponeState>{
+      "use server";
+      if(!isIsolatedEventEngineeringWorkspace()||!localEventChangeFixture()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect(route);
+      const command=parseOrdinaryEventPostponeForm(id,version,form);if(!command)return "invalid";
+      const {postponePublisherEvent}=await import("@/server/events/publisher-event-drafts");
+      const outcome=await postponePublisherEvent(await headers(),slug,command);
+      if(outcome.outcome==="POSTPONED")redirect(route+"?postpone=1");
+      if(outcome.code==="PERMISSION_DENIED")redirect(route);
+      if(outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE"||outcome.code==="NOT_FOUND")return "conflict";
+      return outcome.code==="INVALID_INPUT"||outcome.code==="NOT_READY"?"invalid":"failed";
+    }
+    return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+      <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName}/>
+      <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
+      <EventPostponeForm key={id+":"+version} preview={preview} action={postponeEvent}/>
+    </main>;
+  }
   if(cancel==="1"){
     const {readPublisherEventCancellation}=await import("@/server/events/publisher-event-drafts");
     const preview=await readPublisherEventCancellation(await headers(),tenantSlug);
@@ -131,6 +156,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
   if(result.status==="LIST"&&create===undefined&&draftId===undefined){
     const attributionDraft=localAttribution?await (await import("@/server/events/publisher-event-drafts")).readPublisherEventAttribution(await headers(),tenantSlug):null;
     const cancellation=localCancel?await (await import("@/server/events/publisher-event-drafts")).readPublisherEventCancellation(await headers(),tenantSlug):null;
+    const postponement=localChange?await (await import("@/server/events/publisher-event-drafts")).readPublisherEventPostponement(await headers(),tenantSlug):null;
     return <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
       <header className="mb-6 border-b border-slate-200 pb-6">
         <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
@@ -142,7 +168,10 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
             <p className="text-sm text-slate-600">No active campus. New drafts are unavailable.</p>}
         </div>
       </header>
-      {cancellation&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+      {postponement&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+              <p className="text-sm font-medium wrap-anywhere">{postponement.postponed?"Postponed":"Published"} · {postponement.title}</p>
+              <Link href={route+"?postpone=1"} prefetch={false} className={linkClass}>{postponement.postponed?"View postponement status":"Review to postpone"}</Link></div>}
+        {cancellation&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-sm font-medium wrap-anywhere">{cancellation.cancelled?"Cancelled":"Published"} · {cancellation.title}</p>
             <Link href={route+"?cancel=1"} prefetch={false} className={linkClass}>{cancellation.cancelled?"View cancellation status":"Review to cancel"}</Link></div>}
         {attributionDraft&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">

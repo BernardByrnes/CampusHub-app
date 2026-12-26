@@ -6,6 +6,7 @@ import { StudentSessionActions } from "@/components/auth/student-session-actions
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { localNotificationCentrePlans } from "@/server/notifications/local-notifications-fixture";
 import {localEventCancelFixture} from "@/server/events/local-event-cancel-fixture";
+import {localEventChangeFixture} from "@/server/events/local-event-change-fixture";
 import { applyLocalNotificationCommand,readLocalNotificationCentre } from "@/server/notifications/local-notifications";
 import { parseLocalNotificationCommand } from "@/domain/notifications/local-notification-command";
 
@@ -27,7 +28,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
   const centre=access.status==="READY"?await readLocalNotificationCentre(access.tenantSlug):null;
   if(!centre)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Notifications unavailable</h1>
     <p className="mt-4">We could not check your notifications right now.</p><Link className="mt-4 inline-flex min-h-11 items-center underline" href="/">Campus Home</Link></main>;
-  const slug=centre.tenantSlug,localCancellation=Boolean(localEventCancelFixture());
+  const slug=centre.tenantSlug,localCancellation=Boolean(localEventCancelFixture()),localChange=Boolean(localEventChangeFixture());
   async function update(form:FormData){
     "use server";
     const command=parseLocalNotificationCommand(form);
@@ -50,7 +51,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
       <Link prefetch={false} href={"/?tenant="+encodeURIComponent(slug)} className="mb-4 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">← Campus Home</Link>
       <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Notifications</h1>
       <p className="mt-3 text-slate-700">Updates for your membership at this university.</p>
-      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{localCancellation?"Local test · Fictional cancellation notifications and disposable local mailboxes. No external email.":"Local test · Fictional previously received updates only. Delivery is not active."}</p>
+      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{localCancellation?"Local test · Fictional cancellation notifications and disposable local mailboxes. No external email.":localChange?"Local test · Fictional in-app event-change notices only. No external email.":"Local test · Fictional previously received updates only. Delivery is not active."}</p>
       {query?.status==="source_unavailable"&&<p role="status" className="mt-4 rounded-lg bg-slate-100 p-3">This event is no longer available.</p>}
       {query?.status==="unavailable"&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-amber-950">We could not update your notifications. Try again.</p>}
       <section aria-labelledby="updates-heading" className="mt-7">

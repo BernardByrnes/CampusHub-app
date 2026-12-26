@@ -29,6 +29,9 @@ import { localEventAttributionFixture,type LocalEventAttributionPlan } from "@/s
 import { localEventCancelFixture } from "@/server/events/local-event-cancel-fixture";
 import { parseOrdinaryEventCancelCommand } from "@/domain/events/ordinary-event-cancel";
 import { localCancellationRecipients,storeLocalCancellationIntent } from "@/server/notifications/local-cancellation-intent";
+import { localEventChangeFixture } from "@/server/events/local-event-change-fixture";
+import { parseOrdinaryEventPostponeCommand } from "@/domain/events/ordinary-event-postpone";
+import { localChangeRecipients,storeLocalChangeIntent } from "@/server/notifications/local-event-change-intent";
 import {
   PostgresPrivilegedMutationAuthority,
   type PrivilegedMutationTransactionDatabase,
@@ -520,6 +523,44 @@ export class PostgresAuthorizedEventManagementExecutor {
         : repository.publishEventInTransaction(transaction, tenantId, eventId, input, prepared, databaseTime),
       "published",
     );
+  }
+
+  /** Exact ordinary first fictional postponement plus durable preference-aware in-app intent. */
+  public async postponeOrdinaryLocalEvent(request:EventManagementAuthorizationRequest,tenantId:string,value:unknown):Promise<EventMutationResult>{
+    const command=parseOrdinaryEventPostponeCommand(value);
+    const plan=command&&localEventChangeFixture()?.plans.find(p=>p.tenantId===tenantId&&p.eventId===command.eventId&&
+      p.publisherId===request?.actor?.identitySubjectId&&p.publisherMembershipId===request?.actor?.membershipId);
+    if(!command||!plan)return {ok:false,error:"NOT_READY"};
+    const {eventId,expectedVersion,startsAt,endsAt,reason}=command,input={expectedVersion,startsAt,endsAt,reason};
+    const repository=this.dependencies.eventRepository??new DrizzleEventRepository();
+    let prepared:PreparedEventMutation|undefined;
+    return this.execute(request,tenantId,eventId,this.dependencies.applicationName??`campushub-event-${eventId}`,async transaction=>{
+      const result=await repository.prepareEventMutationInTransaction(transaction,tenantId,eventId,expectedVersion,"postpone",input);
+      if(typeof result==="string")return result;
+      const old=result.event;
+      if(old.id!==plan.eventId||old.tenantId!==plan.tenantId||old.version!==expectedVersion||old.lifecycle!=="published"||
+        old.campusId!==plan.campusId||old.organiserId!==null||result.organiser!==null||!old.rsvpEnabled||
+        old.visibility!=="MEMBERS"||old.audienceMode!=="entire_tenant"||old.cancellationRetentionUntil!==null||
+        result.currentAudience.tenantId!==tenantId||result.currentAudience.eventId!==eventId||result.currentAudience.mode!=="entire_tenant"||
+        result.currentAudience.groups.length!==0||result.audience.groups.length!==0||result.audience.mode!=="entire_tenant"||
+        result.history.length!==1||result.history[0]?.fromLifecycle!=="draft"||result.history[0]?.toLifecycle!=="published"||
+        result.hasCommittedPostponement||startsAt.getTime()<=old.startsAt.getTime())return "NOT_READY";
+      prepared=result;return true;
+    },async(transaction,_actor,databaseTime)=>{
+      if(!prepared||prepared.event.startsAt.getTime()<=databaseTime.getTime()||startsAt.getTime()<=databaseTime.getTime())return {ok:false,error:"NOT_READY"};
+      const recipients=await localChangeRecipients(transaction,plan);if(!recipients)return {ok:false,error:"NOT_READY"};
+      const old=prepared.event,result=await repository.postponeEventInTransaction(transaction,tenantId,eventId,input,prepared,databaseTime);
+      if(!result.ok)return result;
+      const next=result.record.event,history=result.record.history,latest=history.at(-1);
+      if(!result.changed||next.lifecycle!=="postponed"||next.version!==expectedVersion+1||
+        next.id!==old.id||next.tenantId!==old.tenantId||next.title!==old.title||next.description!==old.description||next.venue!==old.venue||next.campusId!==old.campusId||
+        next.startsAt.getTime()!==startsAt.getTime()||(next.endsAt?.getTime()??null)!==(endsAt?.getTime()??null)||
+        next.organiserId!==null||!next.rsvpEnabled||next.visibility!==old.visibility||next.audienceMode!==old.audienceMode||next.cancellationRetentionUntil!==null||
+        history.length!==2||latest?.fromLifecycle!=="published"||latest.toLifecycle!=="postponed"||
+        latest.eventVersion!==next.version||latest.reason!==reason||latest.postponedFromStartsAt?.getTime()!==old.startsAt.getTime())return {ok:false,error:"PERSISTENCE_FAILED"};
+      await storeLocalChangeIntent(transaction,plan,next.version,databaseTime,recipients);
+      return result;
+    },"postponed");
   }
 
   public async postponeEvent(

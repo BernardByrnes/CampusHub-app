@@ -11,6 +11,8 @@ import { localEventPublicationExercise } from "./local-event-publish-fixture";
 import { localEventAttributionFixture } from "./local-event-attribution-fixture";
 import { localEventCancelFixture } from "./local-event-cancel-fixture";
 import { parseOrdinaryEventCancelCommand } from "@/domain/events/ordinary-event-cancel";
+import { localEventChangeFixture } from "./local-event-change-fixture";
+import { parseOrdinaryEventPostponeCommand } from "@/domain/events/ordinary-event-postpone";
 import type { AttributionChoice } from "@/domain/events/ordinary-event-attribution";
 import { DrizzleEventRepository } from "@/server/repositories/event-repository";
 import { DrizzleOrganiserRepository } from "@/server/repositories/organiser-repository";
@@ -284,5 +286,65 @@ export async function cancelPublisherEvent(headers:Headers,slug:string,value:unk
   const result=await executor.cancelOrdinaryLocalEvent(request,context.tenantId,command);
   return result.ok?{outcome:"CANCELLED",id:result.record.event.id,version:result.record.event.version} as const:
     {outcome:"DENIED",code:result.error} as const;
+ }catch{return {outcome:"DENIED",code:"PERSISTENCE_FAILED"} as const;}
+}
+
+/** Current ordinary one-postponement fictional preview and actual in-app outcome. */
+export async function readPublisherEventPostponement(headers:Headers,slug:string){
+ try{
+  const resolved=await scope(headers,slug);if(!resolved)return null;
+  const {context,request}=resolved,tenantId=context.tenantId;
+  const plan=localEventChangeFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===tenantId&&
+   p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId);
+  if(!plan)return null;
+  return await db.transaction(async tx=>{
+   const result=await new PostgresPrivilegedMutationAuthority().run(tx,{request,capability:CAPABILITIES.EVENT_MANAGE,moduleScope:"event",resource:"event",
+    mfaSessionReference:request.mfaSessionReference,prepareResource:async()=>true,guardedMutation:async()=>{
+     const record=await new DrizzleEventRepository().findEventByIdForTenant(tenantId,plan.eventId,tx);
+     if(!record||record.event.id!==plan.eventId||record.event.tenantId!==tenantId||record.event.campusId!==plan.campusId||
+      (record.event.lifecycle!=="published"&&record.event.lifecycle!=="postponed")||record.event.startsAt.getTime()<=Date.now()||
+      record.event.visibility!=="MEMBERS"||record.event.audienceMode!=="entire_tenant"||record.event.organiserId!==null||
+      !record.event.rsvpEnabled||record.audience.mode!=="entire_tenant"||record.audience.groups.length!==0)return null;
+     const item=record.event,postponed=item.lifecycle==="postponed",latest=record.history.at(-1);
+     if(postponed?(record.history.length!==2||latest?.toLifecycle!=="postponed"||latest.postponedFromStartsAt===null||latest.reason===null):
+       (record.history.length!==1||latest?.toLifecycle!=="published"))return null;
+     const campus=await tx.select({label:campuses.label}).from(campuses).where(and(eq(campuses.tenantId,tenantId),eq(campuses.id,plan.campusId),eq(campuses.status,"active"))).limit(2);
+     const university=await tx.select({name:tenants.displayName}).from(tenants).where(and(eq(tenants.id,tenantId),eq(tenants.slug,slug),eq(tenants.status,"active"))).limit(2);
+     if(campus.length!==1||university.length!==1||!campus[0]?.label.trim()||!university[0]?.name.trim())return null;
+     let delivery:"not_started"|"pending"|"complete"|"withheld"|"none"|"held"="not_started";
+     if(postponed){
+      const occurrence=(await tx.execute(sql`SELECT event_id FROM local_event_change_occurrences WHERE tenant_id=${tenantId}
+        AND event_id=${item.id} AND source_version=${item.version} AND policy='event_changed.v1'`)).rows;
+      const rows=(await tx.execute<{state:string}>(sql`SELECT state FROM local_event_change_effects WHERE tenant_id=${tenantId}
+        AND event_id=${item.id} AND source_version=${item.version} AND policy='event_changed.v1'`)).rows;
+      delivery=occurrence.length!==1||rows.some(r=>r.state==="held"||r.state==="unknown")?"held":
+       rows.length===0?"none":rows.every(r=>r.state==="delivered"||r.state==="withheld")?
+        (rows.some(r=>r.state==="withheld")?"withheld":"complete"):"pending";
+     }
+     return {id:item.id,version:item.version,title:item.title,venue:item.venue,startsAt:item.startsAt,endsAt:item.endsAt,postponed,
+      priorStartsAt:postponed?latest?.postponedFromStartsAt??null:null,reason:postponed?latest?.reason??null:null,
+      delivery,tenantDisplayName:university[0].name,campusLabel:campus[0].label};
+    }});
+   return result.ok?result.value:null;
+  });
+ }catch{return null;}
+}
+export async function postponePublisherEvent(headers:Headers,slug:string,value:unknown){
+ const denied={outcome:"DENIED",code:"PERMISSION_DENIED"} as const;
+ try{
+  const command=parseOrdinaryEventPostponeCommand(value);if(!command)return {outcome:"DENIED",code:"INVALID_INPUT"} as const;
+  const resolved=await scope(headers,slug);if(!resolved)return denied;
+  const {context,request}=resolved;
+  const plan=localEventChangeFixture()?.plans.find(p=>p.tenantSlug===slug&&p.tenantId===context.tenantId&&
+   p.publisherId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId&&p.eventId===command.eventId);
+  if(!plan)return denied;
+  const authorizer=new PostgresCapabilityAuthorizer({tenants:new DrizzleTenantRepository(),memberships:new DrizzleMembershipRepository(),
+   guildTerms:new DrizzleGuildTermRepository(),roleGrants:new DrizzleRoleGrantRepository()});
+  if(!(await authorizer.authorize(request)).allowed)return denied;
+  const executor=new PostgresAuthorizedEventManagementExecutor({database:db,authorizer,
+   auditEvents:new DrizzleAuditEventRepository({database:db,keyProvider:new EnvironmentAuditIntegrityKeyProvider()})});
+  const result=await executor.postponeOrdinaryLocalEvent(request,context.tenantId,command);
+  return result.ok?{outcome:"POSTPONED",id:result.record.event.id,version:result.record.event.version} as const:
+   {outcome:"DENIED",code:result.error} as const;
  }catch{return {outcome:"DENIED",code:"PERSISTENCE_FAILED"} as const;}
 }

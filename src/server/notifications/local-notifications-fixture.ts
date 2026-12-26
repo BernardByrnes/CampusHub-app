@@ -1,6 +1,7 @@
 import "server-only";
 import { isUuid } from "@/domain/identifiers/uuid";
 import {localEventCancelFixture} from "@/server/events/local-event-cancel-fixture";
+import {localEventChangeFixture} from "@/server/events/local-event-change-fixture";
 
 type Plan=Readonly<{tenantSlug:string;tenantId:string;studentId:string;membershipId:string}>;
 function validPlan(value:unknown):value is Plan{
@@ -33,7 +34,7 @@ export function localNotificationsFixture(env:Readonly<Record<string,string|unde
 /** The Phase B candidate only reuses the existing read-state centre; Phase A remains separate. */
 export function localNotificationCentrePlans():readonly Plan[]|null{
  const existing=localNotificationsFixture();if(existing)return existing.plans;
- const cancellation=localEventCancelFixture();if(!cancellation)return null;
- return cancellation.plans.flatMap(plan=>plan.students.map(student=>({tenantSlug:plan.tenantSlug,tenantId:plan.tenantId,
+ const delivery=localEventCancelFixture()??localEventChangeFixture();if(!delivery)return null;
+ return delivery.plans.flatMap(plan=>plan.students.map(student=>({tenantSlug:plan.tenantSlug,tenantId:plan.tenantId,
   studentId:student.studentId,membershipId:student.membershipId})));
 }
