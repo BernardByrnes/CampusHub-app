@@ -28,7 +28,7 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
       <header className="mb-8 border-b border-slate-200 pb-6">
         <PublicationWorkspaceContext tenantDisplayName={tenantDisplayName} />
         <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-slate-600">Publisher workspace</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Publications</h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">Publications</h1>
         <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">Manage ordinary campus notices and news drafts in one place. Drafts are not visible to students.</p>
         {localLifecycle && <Link href="/publisher/publications?new=1" prefetch={false}
           className="mt-4 inline-flex min-h-12 items-center rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">Create publication</Link>}
