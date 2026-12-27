@@ -13,6 +13,7 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import type { CampusHomeHighlight } from "@/components/campus-home/campus-home-highlights";
 
 import { CampusHomePage } from "@/components/campus-home/campus-home-page";
+import { localPollFixture } from "@/server/polls/local-poll-fixture";
 import { localSponsorFixture } from "@/server/sponsorship/local-sponsor-fixture";
 import { localSaveFixture } from "@/server/opportunities/local-save-fixture";
 import { localNotificationCentrePlans } from "@/server/notifications/local-notifications-fixture";
@@ -233,6 +234,7 @@ export default async function StudentHomePage({
 
   const sponsorship=!browse&&localSponsorFixture()?await import("@/server/sponsorship/local-sponsorship"):null;
   const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
+  const poll=localPollFixture(),ownPoll=poll?.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
   const localSponsorCard=sponsorship&&access.request.context.assuranceLevel==="L1"&&cursor===undefined?await sponsorship.readLocalStudentSponsor(access.tenantSlug):null;
   const unread=localNotificationCentrePlans()?await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug):null;
   const profilePlan=localProfileFixture()?.plans.find(plan=>plan.tenantSlug===access.tenantSlug&&plan.tenantId===access.request.context.tenantId&&
@@ -244,6 +246,7 @@ export default async function StudentHomePage({
       tenantDisplayName={result.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
       showLocalPlay={isIsolatedPlayEngineeringWorkspace()}
+      {...(ownPoll ? {showLocalPoll:true}: {})}
       {...(localSaveFixture() ? {showLocalSave:true}: {})}
       {...(unread!==null?{localNotificationUnread:unread}:{})}
       {...(profilePlan||ownAffiliation?{showLocalProfile:true}:{})}

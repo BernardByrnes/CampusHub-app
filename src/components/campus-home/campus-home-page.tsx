@@ -24,6 +24,7 @@ export function CampusHomePage({
   publicationQuery = "",
   highlights = [],
   showLocalPlay = false,
+  showLocalPoll = false,
   showLocalSave = false,
   showLocalSponsorAdmin = false,
   localSponsorCard,
@@ -40,6 +41,7 @@ export function CampusHomePage({
   publicationQuery?: string;
   highlights?: readonly CampusHomeHighlight[];
   showLocalPlay?: boolean;
+  showLocalPoll?: boolean;
   showLocalSave?: boolean;
   showLocalSponsorAdmin?: boolean;
   localSponsorCard?: SponsorshipCard;
@@ -110,6 +112,7 @@ export function CampusHomePage({
           ) : null}
         </div>
 
+        {!browseUpdates && showLocalPoll && <Link prefetch={false} href={"/polls?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Campus polls</Link>}
         {!browseUpdates && showLocalSponsorAdmin && <Link prefetch={false} href={"/publisher/sponsorship?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage sponsorship</Link>}
         {!browseUpdates && localSponsorCard && <section aria-label="Fictional sponsored placement" className="mt-8"><p className="mb-2 text-sm font-semibold text-slate-700">Local test · Fictional sponsorship · No tracking</p><SponsoredPlacementCard card={localSponsorCard}/></section>}
         <div className="mt-10">

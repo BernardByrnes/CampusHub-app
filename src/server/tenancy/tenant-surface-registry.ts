@@ -5505,6 +5505,30 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exact scoped current simulated local administrator only, no actual institution records.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localPollFixture","localPollActor"] as const).map(operation=>({
+    id:`poll.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/polls/local-poll-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact fictional local fixture, actual signed current selected Tenant and fixed subject/membership plan; no live role or privilege.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["readLocalPolls","applyLocalPoll"] as const).map(operation=>({
+    id:`poll.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/polls/local-poll.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Local current signed Tenant and fixed actor, current fixture authority/MFA for publisher or manager, transactional opaque participation and only closed masked aggregates.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"poll.local-action",category:"application_service",
+    implementationPath:"src/server/polls/local-poll-actions.ts",operation:"applyLocalPollAction",surface:"applyLocalPollAction",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact local input shape and current actual server-owned actor; no identity or response mapping in output.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"poll.local-route",category:"route",
+    implementationPath:"src/app/(student)/polls/page.tsx",operation:"default",surface:"GET /polls",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact current signed fictional Tenant, no private response projection or cross-campus poll visibility.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   {
     id: "global.auth.sign-out",
     category: "application_service",
