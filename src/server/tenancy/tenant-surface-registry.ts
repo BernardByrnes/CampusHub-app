@@ -2428,8 +2428,8 @@ export const tenantSurfaceRegistry = [
     surface: "createCampusHomeService",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "The server-only factory composes existing Tenant-bound repositories, exposure seam, and persisted audience resolvers; it performs no query until a trusted Home operation invokes the composed services.",
-    requiredNegativeTestIds: ["home.collection"],
+      "The server-only factory composes existing Tenant-bound repositories, exposure seam, and persisted audience resolvers. Only exact local revision-fixture archived candidates consult an existing scoped metadata-only retract marker, fail closed on inconsistency, preserve ordinary history; list/detail use the same seam.",
+    requiredNegativeTestIds: ["home.collection", "publication.retract"],
     operation: "createCampusHomeService",
   },
   {
