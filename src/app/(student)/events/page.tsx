@@ -58,7 +58,7 @@ export default async function StudentEventsRoute({
     );
   }
 
-  const view = params?.view === "past" ? "past" : "upcoming";
+  const view = params?.view === "past" || params?.view === "week" ? params.view : "upcoming";
   const searchQuery = normalizeEventListSearch(params?.q);
   const now = new Date();
   let result: EventCollectionResult | null = null;

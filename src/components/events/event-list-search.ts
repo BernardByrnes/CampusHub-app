@@ -1,5 +1,5 @@
 export const EVENT_SEARCH_LIMIT = 80;
-export type EventListView = "upcoming" | "past";
+export type EventListView = "upcoming" | "week" | "past";
 
 /** A bounded plain display hint; never an authorization or database search input. */
 export function normalizeEventListSearch(value: unknown): string {
@@ -20,6 +20,6 @@ export function matchListedEvents<T extends { title: string; venue: string; orga
 export function eventListHref(tenantSlug: string, view: EventListView, query = ""): string {
   const keyword = normalizeEventListSearch(query);
   return "/events?tenant=" + encodeURIComponent(tenantSlug) +
-    (view === "past" ? "&view=past" : "") +
+    (view === "upcoming" ? "" : "&view=" + view) +
     (keyword ? "&q=" + encodeURIComponent(keyword) : "");
 }

@@ -750,3 +750,95 @@ describe("Student Event route trusted-context guards", () => {
     },
   );
 });
+
+describe("Student Events next seven campus dates", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    resetState();
+  });
+
+  it("restricts the same authorized Upcoming projection to seven campus dates across year-end", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T10:01:00.000Z"));
+    try {
+      state.access = readyAccess(); // Pacific/Kiritimati, UTC+14: today is Jan 1.
+      const projected = (suffix: string, title: string, instant: string) => ({
+        ...eventProjection, id: "00000000-0000-4000-8000-0000000000" + suffix,
+        title, startsAt: new Date(instant), endsAt: null,
+      });
+      state.listResult = {
+        outcome: "OK",
+        items: [
+          projected("21", "Previous campus date", "2026-12-31T09:59:59.999Z"),
+          projected("22", "Welcome new year", "2026-12-31T10:05:00.000Z"),
+          projected("23", "Last planning night", "2027-01-07T09:59:59.999Z"),
+          projected("24", "Day eight lecture", "2027-01-07T10:00:00.000Z"),
+        ],
+      };
+      const { default: route } = await import("./page");
+      const html = markup(await route({ searchParams: Promise.resolve({ tenant: "campus-a", view: "week" }) }));
+      expect(state.listCalls).toEqual([expect.objectContaining({ tenantId: tenantAId, viewer: { kind: "membership", context: tenantContext }, pastOnly: false, limit: 50 })]);
+      const selected = html.match(/<a\b[^>]*>Next 7 days<\/a>/)?.[0];
+      expect(selected).toContain('href="/events?tenant=campus-a&amp;view=week"');
+      expect(selected).toContain('aria-current="page"');
+      expect(html).toContain("Welcome new year");
+      expect(html).toContain("Last planning night");
+      expect(html).not.toContain("Previous campus date");
+      expect(html).not.toContain("Day eight lecture");
+      expect(html).toContain('href="/events/00000000-0000-4000-8000-000000000022?tenant=campus-a&amp;view=week"');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("composes the week and listed search, and does not label a genuinely empty week as a search miss", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+    try {
+      state.access = readyAccess();
+      const { default: route } = await import("./page");
+      const load = async () => markup(await route({
+        searchParams: Promise.resolve({ tenant: "campus-a", view: "week", q: "market" }),
+      }));
+      state.listResult = { outcome: "OK", items: [
+        eventProjection,
+        { ...eventProjection, id: "00000000-0000-4000-8000-000000000012", title: "Market later", startsAt: new Date("2026-12-14T08:00:00.000Z"), endsAt: null },
+      ] };
+      const noMatch = await load();
+      expect(noMatch).toContain("No listed events match your search.");
+      expect(noMatch).toContain('name="view" value="week"');
+      expect(noMatch).toContain('href="/events?tenant=campus-a&amp;view=week"');
+      expect(noMatch).not.toContain("Market later");
+      state.listResult = { outcome: "OK", items: [{ ...eventProjection, title: "Market later", startsAt: new Date("2026-12-14T08:00:00.000Z"), endsAt: null }] };
+      expect(await load()).toContain("No listed events start in the next 7 days.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["", "main hall"])("preserves the week return with search %j or without it", async (q) => {
+    state.access = readyAccess();
+    state.detailResult = { outcome: "FOUND", event: eventProjection };
+    const { default: route } = await import("./[eventId]/page");
+    const html = await settledMarkup(await route({
+      params: Promise.resolve({ eventId }),
+      searchParams: Promise.resolve({ tenant: "campus-a", view: "week", ...(q ? { q } : {}) }),
+    }));
+    const suffix = q ? "&amp;q=main%20hall" : "";
+    expect(html).toMatch(new RegExp('href="/events\\?tenant=campus-a&amp;view=week' + suffix + '"[^>]*>Back to Next 7 days<'));
+    expect(state.detailCalls).toHaveLength(1);
+    expect(state.listCalls).toHaveLength(0);
+  });
+
+  it("does not treat a repeated view query as the week filter", async () => {
+    state.access = readyAccess();
+    state.listResult = { outcome: "OK", items: [eventProjection] };
+    const { default: route } = await import("./page");
+    const html = markup(await route({ searchParams: Promise.resolve({ view: ["week", "past"] }) }));
+    const selected = html.match(/<a\b[^>]*>Upcoming<\/a>/)?.[0];
+    expect(selected).toContain('href="/events?tenant=campus-a"');
+    expect(selected).toContain('aria-current="page"');
+    expect(html).toContain("Welcome gathering");
+    expect(state.listCalls).toEqual([expect.objectContaining({ pastOnly: false, limit: 50 })]);
+  });
+});

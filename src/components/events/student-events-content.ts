@@ -16,10 +16,13 @@ export type StudentEventsContent = Readonly<{
     today: string;
     introduction: string;
     pastIntroduction: string;
+    weekIntroduction: string;
     upcomingTab: string;
     pastTab: string;
+    weekTab: string;
     timeFilterLabel: string;
     pastEmpty: string;
+    weekEmpty: string;
     searchLabel: string;
     searchHelp: string;
     searchButton: string;
@@ -39,6 +42,7 @@ export type StudentEventsContent = Readonly<{
     about: string;
     backToEvents: string;
     backToPast: string;
+    backToWeek: string;
     backToNotifications: string;
   }>;
   eventsUnavailable: Readonly<{
@@ -100,10 +104,13 @@ export const studentEventsContent = {
     today: "Today",
     introduction: "Upcoming and in-progress events published for your campus.",
     pastIntroduction: "Recent completed events published for your campus, newest dates first.",
+    weekIntroduction: "Listed events that start today or in the next six days, in campus time.",
     upcomingTab: "Upcoming",
     pastTab: "Past events",
+    weekTab: "Next 7 days",
     timeFilterLabel: "Event time",
     pastEmpty: "No recent past events are available.",
+    weekEmpty: "No listed events start in the next 7 days.",
     searchLabel: "Search listed events",
     searchHelp: "Find by title, venue or organiser within this list.",
     searchButton: "Search",
@@ -123,6 +130,7 @@ export const studentEventsContent = {
     about: "About this event",
     backToEvents: "Back to Events",
     backToPast: "Back to Past events",
+    backToWeek: "Back to Next 7 days",
     backToNotifications: "Back to Notifications",
   },
   eventsUnavailable: {
