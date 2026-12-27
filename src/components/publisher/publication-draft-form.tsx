@@ -15,7 +15,7 @@ type PublicationDraftFormProps = Readonly<{
   initialState?: DraftEditorState;
 }>;
 
-const fieldClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
+const fieldClass = "min-w-0 w-full max-w-full rounded-xl border border-slate-300 bg-white px-2 py-3 sm:px-3 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
 
 /** Presentation only. The calling server action must authorize every mutation. */
 export function PublicationDraftForm({ authorOfficeLabel, draft, reusedContent, action, initialState = "idle" }: PublicationDraftFormProps) {
@@ -43,7 +43,7 @@ export function PublicationDraftForm({ authorOfficeLabel, draft, reusedContent, 
   }
 
   return (
-    <section aria-labelledby="publication-draft-heading" className="mx-auto w-full max-w-4xl px-4 py-8 text-slate-950 sm:px-6">
+    <section aria-labelledby="publication-draft-heading" className="mx-auto w-full min-w-0 max-w-4xl wrap-anywhere py-8 text-slate-950 sm:px-6">
       <header className="mb-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-slate-600">CampusHub · Publisher</p>
         <h1 id="publication-draft-heading" className="mt-2 text-3xl font-semibold tracking-tight">
@@ -57,33 +57,33 @@ export function PublicationDraftForm({ authorOfficeLabel, draft, reusedContent, 
         </p>}
       </header>
       <form action={formAction} aria-busy={pending} aria-describedby={errorMessage ? "publication-draft-error" : undefined}
-        className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
-        <div className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 rounded-2xl border border-slate-200 bg-white p-3 sm:p-7">
           {expectedVersion !== undefined && <input type="hidden" name="expectedVersion" value={expectedVersion} />}
-          <div className="grid gap-2 text-sm font-semibold">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 text-sm font-semibold">
             <label htmlFor={fieldId + "-type"}>Publication type</label>
             <select id={fieldId + "-type"} name="type" value={type} onChange={event => setType(event.target.value as PublicationType)} disabled={pending} required className={fieldClass}>
               <option value="notice">Notice</option>
               <option value="news">News</option>
             </select>
           </div>
-          <div className="grid gap-2 text-sm font-semibold">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 text-sm font-semibold">
             <label htmlFor={fieldId + "-title"}>Title</label>
             <input id={fieldId + "-title"} name="title" value={title} onChange={event => setTitle(event.target.value)} readOnly={pending} required className={fieldClass} />
           </div>
-          <div className="grid gap-2 text-sm font-semibold">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 text-sm font-semibold">
             <label htmlFor={fieldId + "-body"}>Body</label>
             <textarea id={fieldId + "-body"} name="body" rows={10} value={body} onChange={event => setBody(event.target.value)} readOnly={pending} required
               className={fieldClass + " min-h-48 resize-y leading-7"} />
           </div>
           {errorMessage && <p ref={errorRef} id="publication-draft-error" role="alert" tabIndex={-1} className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{errorMessage}</p>}
           <div className="flex justify-end border-t border-slate-200 pt-4">
-            <button type="submit" disabled={pending || conflict} className="disabled:cursor-not-allowed disabled:opacity-50 min-h-12 w-full rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 sm:w-auto">
+            <button type="submit" disabled={pending || conflict} className="disabled:cursor-not-allowed disabled:opacity-50 min-h-12 min-w-0 w-full rounded-xl bg-slate-950 px-3 py-3 sm:px-5 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 sm:w-auto">
               {pending ? "Saving draft…" : "Save draft"}
             </button>
           </div>
         </div>
-        <aside aria-label="Draft settings" className="h-fit rounded-2xl border border-slate-200 bg-white p-5">
+        <aside aria-label="Draft settings" className="h-fit min-w-0 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5">
           <h2 className="text-base font-semibold">Draft settings</h2>
           <dl className="mt-4 grid gap-4 text-sm">
             <div><dt className="text-slate-600">Status</dt><dd className="mt-1 font-medium">Draft</dd></div>
