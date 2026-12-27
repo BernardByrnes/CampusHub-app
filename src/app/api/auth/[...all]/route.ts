@@ -1,6 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 
 import { getAuth } from "@/server/auth/auth";
+import {readLocalRegistrationBody,rebuildLocalRegistrationBody} from "@/server/auth/local-registration-body";
 import {registrationEmail,registrationPassword} from "@/domain/auth/local-registration";
 import {localRegistrationConfigured,localRegistrationFixture,serializeLocalRegistration} from "@/server/auth/local-registration-fixture";
 import { localMfaFixture, serializeLocalMfa } from "@/server/auth/local-mfa-fixture";
@@ -94,9 +95,16 @@ async function dispatchAuthPost(request: Request, localMfa: boolean, registratio
     return jsonResponse({ message: "Not found" }, 404);
   }
 
-  if(registration&&!isTotp){
-    let body:unknown;try{body=await request.clone().json()}catch{return jsonResponse({message:"Authentication request failed"},401)}
-    if(!record(body)||Object.keys(body).length!==3||body.rememberMe!==false||!registrationEmail(body.email)||!registrationPassword(body.password))return jsonResponse({message:"Authentication request failed"},401);
+  if(registration){
+    let body:unknown;try{body=await readLocalRegistrationBody(request)}catch{return jsonResponse({message:"Authentication request failed"},401)}
+    if(!record(body))return jsonResponse({message:"Authentication request failed"},401);
+    if(isTotp){
+      if(Object.keys(body).length!==1||typeof body.code!=="string"||!/^\d{6}$/.test(body.code))return jsonResponse({message:"Authentication request failed"},401);
+      request=rebuildLocalRegistrationBody(request,{code:body.code});
+    }else{
+      if(Object.keys(body).length!==3||body.rememberMe!==false||!registrationEmail(body.email)||!registrationPassword(body.password))return jsonResponse({message:"Authentication request failed"},401);
+      request=rebuildLocalRegistrationBody(request,{email:body.email,password:body.password,rememberMe:false});
+    }
   }
   let auth: ReturnType<typeof getAuth>;
   try {
@@ -112,7 +120,7 @@ async function dispatchAuthPost(request: Request, localMfa: boolean, registratio
     const signed = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
     if (signed) return jsonResponse({ message: "Authentication request failed" }, 403);
   }
-  if (isTotp) {
+  if (isTotp && !registration) {
     // The browser may submit a code, but cannot request trusted-device bypass
     // or any other provider option. The provider verifies its own challenge.
     let body: unknown;

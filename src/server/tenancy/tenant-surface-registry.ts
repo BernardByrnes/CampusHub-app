@@ -5559,6 +5559,12 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exact exclusive fictional registration target plan and single owned test process; no real role, contact or external sender.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   })),
+  ...(["readLocalRegistrationBody","rebuildLocalRegistrationBody"] as const).map(operation=>({
+    id:`auth.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/auth/local-registration-body.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact local-only bounded sign-in and TOTP input read and reconstruction; no account, provider authorization, cookie or persistence change.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
   ...(["readLocalRegistrationChoices","applyLocalRegistration","readLocalRegistrationPending"] as const).map(operation=>({
     id:`auth.local-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/auth/local-registration.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
