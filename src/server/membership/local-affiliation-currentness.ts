@@ -11,7 +11,7 @@ import {localAffiliationConfigured,localAffiliationFixture,localAffiliationActor
 type Actor=NonNullable<Awaited<ReturnType<typeof localAffiliationActor>>>;
 type Plan=Actor["plans"][number];
 type Reader=Pick<CampusHubDatabase,"select"|"execute">;
-type LocalFacts={admission_year:number;reference_year:number;source:string;label:string;db_now:Date;expiry_admission_year:number|null;expiry_reference_year:number|null;previous_version:string|null;expiry_version:string|null;renewal_version:string|null};
+type LocalFacts={admission_year:number;reference_year:number;source:string;label:string;db_now_ms:number;expiry_admission_year:number|null;expiry_reference_year:number|null;previous_version:string|null;expiry_version:string|null;renewal_version:string|null};
 type LocalState={id:string;version:string;assurance:string;lifecycle:string;admissionYear:number;referenceYear:number;label:string;state:"current"|"due"|"expired";renewal:boolean;now:Date};
 function versionSql(){return sql<string>`to_char(${memberships.updatedAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;}
 const where=(p:Plan)=>and(eq(memberships.id,p.membershipId),eq(memberships.tenantId,p.tenantId),eq(memberships.identitySubjectId,p.subjectId));
@@ -20,7 +20,7 @@ async function memberFor(r:Reader,p:Plan,lock=false){
  return (await(lock?q.for("update"):q))[0]??null;
 }
 async function factsFor(r:Reader,p:Plan):Promise<LocalFacts|null>{
- const result=await r.execute<LocalFacts>(sql`SELECT a.admission_year,c.reference_year,a.source,t.display_name label,clock_timestamp() db_now,
+ const result=await r.execute<LocalFacts>(sql`SELECT a.admission_year,c.reference_year,a.source,t.display_name label,floor(extract(epoch FROM clock_timestamp())*1000)::float8 db_now_ms,
    e.admission_year expiry_admission_year,e.reference_year expiry_reference_year,
    to_char(e.previous_updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') previous_version,
    to_char(e.new_updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') expiry_version,
@@ -31,13 +31,13 @@ async function factsFor(r:Reader,p:Plan):Promise<LocalFacts|null>{
  LEFT JOIN local_affiliation_expiries e ON e.tenant_id=a.tenant_id AND e.membership_id=a.membership_id
  LEFT JOIN local_affiliation_renewals n ON n.tenant_id=a.tenant_id AND n.membership_id=a.membership_id
  WHERE a.tenant_id=${p.tenantId} AND a.membership_id=${p.membershipId} LIMIT 2`);
- const f=result.rows[0];return result.rows.length===1&&f.source==="fictional_admission"&&typeof f.label==="string"&&!!f.label.trim()&&f.db_now instanceof Date&&Number.isFinite(f.db_now.getTime())?f:null;
+ const f=result.rows[0];return result.rows.length===1&&f.source==="fictional_admission"&&typeof f.label==="string"&&!!f.label.trim()&&Number.isSafeInteger(f.db_now_ms)&&Number.isFinite(new Date(f.db_now_ms).getTime())?f:null;
 }
 function project(m:NonNullable<Awaited<ReturnType<typeof memberFor>>>,f:LocalFacts):LocalState|null{
  const expired=f.expiry_version!==null;
  const state=classifyLocalAffiliation(f.admission_year,f.reference_year,m.lifecycle,expired);
  if(!state||expired&&(f.expiry_admission_year!==f.admission_year||typeof f.expiry_reference_year!=="number"||f.expiry_reference_year-f.admission_year<6||!f.previous_version||!f.expiry_version||f.expiry_version<=f.previous_version||f.expiry_version!==m.version)||!expired&&(f.previous_version!==null||f.expiry_admission_year!==null||f.expiry_reference_year!==null)||f.renewal_version!==null&&f.renewal_version!==f.expiry_version)return null;
- return {...m,admissionYear:f.admission_year,referenceYear:f.reference_year,label:f.label,state,renewal:f.renewal_version!==null,now:f.db_now};
+ return {...m,admissionYear:f.admission_year,referenceYear:f.reference_year,label:f.label,state,renewal:f.renewal_version!==null,now:new Date(f.db_now_ms)};
 }
 async function sessionFor(r:Reader,a:Actor,lock=false){
  const q=r.select({id:authSessions.id}).from(authSessions).where(and(eq(authSessions.id,a.sessionId),eq(authSessions.userId,a.subjectId),gt(authSessions.expiresAt,sql`clock_timestamp()`))).limit(1);

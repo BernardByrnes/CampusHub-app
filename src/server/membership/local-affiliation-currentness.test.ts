@@ -9,7 +9,7 @@ const id=(n:number)=>"a0000000-0000-4000-8000-"+String(n).padStart(12,"0"),versi
 const context={tenantId:id(1),membershipId:id(2),identitySubjectId:id(3),tenantStatus:"active" as const,membershipStatus:"verified" as const,assuranceLevel:"L2" as const};
 const plan={tenantId:id(1),tenantSlug:"affiliation-alpha-0123456789abcdef",membershipId:id(2),subjectId:id(3)};
 const current={id:plan.membershipId,version,assurance:"L2",lifecycle:"verified"};
-const f={admission_year:2020,reference_year:2025,source:"fictional_admission",label:"Fictional Alpha",db_now:new Date("2026-12-27T10:00:00Z"),expiry_admission_year:null,expiry_reference_year:null,previous_version:null,expiry_version:null,renewal_version:null};
+const f={admission_year:2020,reference_year:2025,source:"fictional_admission",label:"Fictional Alpha",db_now_ms:Date.parse("2026-12-27T10:00:00Z"),expiry_admission_year:null,expiry_reference_year:null,previous_version:null,expiry_version:null,renewal_version:null};
 function setup(){configured.mockReturnValue(true);fixture.mockReturnValue({plans:[plan]});select.mockReturnValue({from:()=>({where:()=>({limit})})});limit.mockResolvedValue([current]);execute.mockResolvedValue({rows:[f]});}
 afterEach(()=>{vi.resetAllMocks()});
 it("no extra context lookup in ordinary mode or unrelated/invalid fixture",async()=>{
@@ -25,6 +25,6 @@ it("exact valid own reference year cuts off private verified context immediately
  execute.mockResolvedValue({rows:[{...history,expiry_admission_year:2019}]});expect(await localAffiliationContextCode({...context,membershipStatus:"stale"})).toBe("TENANT_SCOPE_NOT_FOUND");
 });
 it("missing/malformed facts or inconsistent canonical identity/version/assurance never permit a private context",async()=>{
- setup();for(const value of [[],[{...f,reference_year:2019}],[f,f],[{...f,source:"unknown"}]]){execute.mockResolvedValue({rows:value});expect(await localAffiliationContextCode(context)).toBe("TENANT_SCOPE_NOT_FOUND")}
+ setup();for(const value of [[],[{...f,reference_year:2019}],[f,f],[{...f,source:"unknown"}],[{...f,db_now_ms:"1798365600000"}],[{...f,db_now_ms:new Date()}],[{...f,db_now_ms:NaN}]]){execute.mockResolvedValue({rows:value});expect(await localAffiliationContextCode(context)).toBe("TENANT_SCOPE_NOT_FOUND")}
  execute.mockResolvedValue({rows:[f]});limit.mockResolvedValue([{...current,assurance:"L1"}]);expect(await localAffiliationContextCode(context)).toBe("TENANT_SCOPE_NOT_FOUND");
 });
