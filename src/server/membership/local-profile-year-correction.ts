@@ -7,7 +7,7 @@ import {db} from "@/server/db/client";
 import {authSessions,memberships,tenants,tenantAcademicYearConfig} from "@/server/db/schema";
 import {localProfileFixture} from "./local-profile-fixture";
 function versionSql(){return sql<string>`to_char(${memberships.updatedAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;}
-type State="invalid"|"unavailable"|"stale"|"unchanged"|"saved"|"failed";
+type State="invalid"|"unavailable"|"stale"|"unchanged"|"failed"|{status:"saved";version:string;value:number|null};
 async function ownProfile(tenantSlug:string,requestHeaders:Headers){
  const fixture=localProfileFixture(),plan=fixture?.plans.find(p=>p.tenantSlug===tenantSlug);
  if(!fixture?.correctionEnabled||!plan)return null;
@@ -59,7 +59,7 @@ export async function correctLocalOwnProfileYear(requestHeaders:Headers,raw:unkn
    const wrote=await tx.execute(sql`INSERT INTO local_profile_year_revisions(tenant_id,membership_id,previous_updated_at,new_updated_at,previous_year,previous_provenance,new_year,new_provenance)
     VALUES(${context.tenantId},${context.membershipId},${row.version}::timestamptz,${updated[0].version}::timestamptz,${row.value},${row.provenance},${next.value},${next.provenance})`);
    if(wrote.rowCount!==1)throw Error("Local profile history missing");
-   return "saved" as const;
+   return {status:"saved",version:updated[0].version,value:updated[0].value} as const;
   },{isolationLevel:"serializable"});
  }catch{return "failed";}
 }
