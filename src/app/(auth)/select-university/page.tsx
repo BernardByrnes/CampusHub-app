@@ -11,6 +11,7 @@ import {localGuildAnalyticsActor,localGuildAnalyticsFixture} from "@/server/anal
 import {localProfileFixture} from "@/server/membership/local-profile-fixture";
 import {localDerivedReviewActor} from "@/server/membership/local-derived-review-fixture";
 import {localPendingMembershipActor,localPendingMembershipFixture} from "@/server/membership/local-pending-membership-fixture";
+import {localTenantSetupFixture} from "@/server/tenancy/local-tenant-setup-fixture";
 import {localAffiliationActor,localAffiliationFixture} from "@/server/membership/local-affiliation-fixture";
 
 export default async function SelectUniversityPage() {
@@ -35,6 +36,8 @@ export default async function SelectUniversityPage() {
     const renewalReviewer=renewalView?.status==="ready"?renewalView:null;
   const catalogueView=localPendingMembershipFixture()?.catalogueEnabled?await (await import("@/server/membership/local-catalogue-settings")).readLocalCatalogueSettings(await headers()):null;
   const catalogue=catalogueView?.status==="ready"?catalogueView:null;
+  const setupView=localTenantSetupFixture()?await (await import("@/server/tenancy/local-tenant-setup")).readLocalTenantSetup(await headers()):null;
+  const setup=setupView?.status==="ready"?setupView:null;
   const analyticsActor=localGuildAnalyticsFixture()?await localGuildAnalyticsActor(await headers()):null;
 
   return (
@@ -42,7 +45,8 @@ export default async function SelectUniversityPage() {
       choices={result.status === "READY" ? result.choices : []}
       incomplete={result.status === "READY" && result.incomplete}
       unavailable={result.status === "UNAVAILABLE"}
-      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue || bulk || affiliationActor || integratedDerived || renewalReviewer ? { extra: <div className="grid gap-3">
+      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue || bulk || affiliationActor || integratedDerived || renewalReviewer || setup ? { extra: <div className="grid gap-3">
+          {setup && <Link href={"/tenant-setup?tenant="+encodeURIComponent(setup.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Fictional university setup</Link>}
           {affiliationActor && <Link href="/membership-renewal" prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Check membership currentness</Link>}
           {integratedDerived && <Link href={"/profile-review?tenant="+encodeURIComponent(integratedDerived.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">{integratedDerived.kind==="student"?"Request academic correction":"Review fictional academic correction"}</Link>}
           {renewalReviewer && <Link href={"/membership-currentness-review?tenant="+encodeURIComponent(renewalReviewer.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Review fictional renewal</Link>}

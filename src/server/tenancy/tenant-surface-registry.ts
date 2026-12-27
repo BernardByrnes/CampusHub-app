@@ -5529,6 +5529,30 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exact current signed fictional Tenant, no private response projection or cross-campus poll visibility.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localTenantSetupFixture","localTenantSetupActor"] as const).map(operation=>({
+    id:`tenant.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/tenancy/local-tenant-setup-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact pre-provision fictional target plan and actual current signed MFA operator, no real platform role or grant.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["readLocalTenantSetup","applyLocalTenantSetup"] as const).map(operation=>({
+    id:`tenant.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/tenancy/local-tenant-setup.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Only fixed owned local fictional Tenant target and actual current MFA fixture operator, suspended provisioning and minimal metadata/catalogue only, no activation.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"tenant.local-setup-action",category:"application_service",
+    implementationPath:"src/server/tenancy/local-tenant-setup-actions.ts",operation:"applyLocalTenantSetupAction",surface:"applyLocalTenantSetupAction",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact bounded target scope and version; current server-owned fictional operator, no lifecycle/role input.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"tenant.local-setup-route",category:"route",
+    implementationPath:"src/app/(student)/tenant-setup/page.tsx",operation:"default",surface:"GET /tenant-setup",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Only current signed MFA exact fictional setup target and scoped readiness; no public or private real university activation.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   {
     id: "global.auth.sign-out",
     category: "application_service",
