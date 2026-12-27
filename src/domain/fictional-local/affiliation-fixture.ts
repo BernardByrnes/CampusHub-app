@@ -5,7 +5,8 @@ export type ExampleProgramme={tenant:ExampleTenant;division:string;id:string;lab
 export type ExampleRequest={tenant:ExampleTenant;id:string;label:string;academic:AcademicChoice;version:number;fixtureEvidenceVersion:number|null;history:ReadonlyArray<{version:number;academic:AcademicChoice}>;evidence:"ready"|"missing"|"conflict";status:"pending"|"illustrated-accepted"|"illustrated-declined"};
 export type ExampleFilter={programme:string;year:string};
 export type ExampleAffiliation={tenant:ExampleTenant;id:string;label:string;admittedOn:string;expiresOn:string;clock:string;renewal:Readonly<{requestedOn:string;status:"pending-example"}>|null};
-export type Fixture={revision:number;access:"public-example-only";programmes:ExampleProgramme[];requests:ExampleRequest[];affiliations:ExampleAffiliation[]};
+export type ExampleInvitationPlan={tenant:ExampleTenant;id:string;recipientIds:readonly string[];status:"draft-not-issued"|"cancelled-not-issued";createdRevision:number;cancelledRevision:number|null};
+export type Fixture={revision:number;access:"public-example-only";programmes:ExampleProgramme[];requests:ExampleRequest[];affiliations:ExampleAffiliation[];invitationPlans:ExampleInvitationPlan[]};
 export type FixtureResult={ok:true;state:Fixture}|{ok:false;state:Fixture;error:string};
 
 export const EXAMPLE_UNIVERSITIES=[{id:"alpha",label:"Fictional Lakeview"},{id:"beta",label:"Fictional Hillcrest"}] as const;
@@ -19,7 +20,7 @@ const newRequest=(tenant:ExampleTenant,id:string,label:string,choice:AcademicCho
 const affiliation=(tenant:ExampleTenant,admittedOn:"2020-07-01"|"2023-07-01"):ExampleAffiliation=>({tenant,id:tenant+"-six-year",label:tenant==="alpha"?"Six-year expiry example":"Still-current example",admittedOn,expiresOn:String(Number(admittedOn.slice(0,4))+6)+admittedOn.slice(4),clock:EXAMPLE_CLOCKS[0],renewal:null});
 export function affiliationExampleStatus(example:ExampleAffiliation){return example.clock>=example.expiresOn?"guest-only-example" as const:"current-affiliation-example" as const;}
 export function initialFixture():Fixture{return {
- revision:0,access:"public-example-only",affiliations:[affiliation("alpha","2020-07-01"),affiliation("beta","2023-07-01")],
+ revision:0,access:"public-example-only",invitationPlans:[],affiliations:[affiliation("alpha","2020-07-01"),affiliation("beta","2023-07-01")],
  programmes:[newProgramme("alpha","science","computing","Example Computing",["Day","Evening"]),newProgramme("alpha","business","commerce","Example Commerce",["Day"]),newProgramme("beta","arts","design","Example Design",["Day"])],
  requests:[
  newRequest("alpha","alpha-a","Sample A",academic("science","computing","2026","Day"),"ready"),
@@ -52,7 +53,7 @@ function parseFilter(s:Fixture,t:ExampleTenant,v:unknown):ExampleFilter|null{
  return {programme:v.programme,year:v.year};
 }
 /** Only fixed illustrative tenant rows are returned to the local browser; not an auth check. */
-export function fixtureView(s:Fixture,t:ExampleTenant):Fixture{return {...s,programmes:s.programmes.filter(p=>p.tenant===t),requests:s.requests.filter(r=>r.tenant===t),affiliations:s.affiliations.filter(r=>r.tenant===t)};}
+export function fixtureView(s:Fixture,t:ExampleTenant):Fixture{return {...s,programmes:s.programmes.filter(p=>p.tenant===t),requests:s.requests.filter(r=>r.tenant===t),affiliations:s.affiliations.filter(r=>r.tenant===t),invitationPlans:s.invitationPlans.filter(p=>p.tenant===t)};}
 export function pendingRows(s:Fixture,t:ExampleTenant,filter:ExampleFilter){
  return s.requests.filter(r=>r.tenant===t&&r.status==="pending"&&(!filter.programme||r.academic.programme===filter.programme)&&(!filter.year||r.academic.year===filter.year));
 }
@@ -64,6 +65,10 @@ export function canLoadFixtureEvidence(s:Fixture,row:ExampleRequest):boolean{con
 
 export const exampleApplicants=(t:ExampleTenant)=>Object.entries(sampleFacts).filter(([,a])=>a.tenant===t).map(([id,a])=>({id,label:a.label}));
 const names:Readonly<Record<string,string>>={computing:"Example Applied Computing",commerce:"Example Enterprise",design:"Example Visual Design","media-alpha":"Example Digital Arts","media-beta":"Example Digital Arts"};
+const invitationRecipients=[{tenant:"alpha",id:"alpha-invite-a",label:"Intake sample 1"},{tenant:"alpha",id:"alpha-invite-b",label:"Intake sample 2"},{tenant:"alpha",id:"alpha-invite-c",label:"Intake sample 3"},{tenant:"beta",id:"beta-invite-a",label:"Intake sample 4"},{tenant:"beta",id:"beta-invite-b",label:"Intake sample 5"}] as const;
+export function exampleInvitationRecipients(t:ExampleTenant){return invitationRecipients.filter(r=>r.tenant===t).map(r=>({id:r.id,label:r.label}));}
+export function invitationRecipientInDraft(s:Fixture,t:ExampleTenant,id:string){return s.invitationPlans.some(p=>p.tenant===t&&p.status==="draft-not-issued"&&p.recipientIds.includes(id));}
+export const EXAMPLE_PLAN_LIMIT=5;
 function validIds(ids:unknown):ids is string[]{return Array.isArray(ids)&&ids.length>0&&ids.length<=5&&ids.every(id=>typeof id==="string")&&new Set(ids).size===ids.length;}
 /** One atomic pure change, caller must serialize versioned fixture journal updates. No real roles or permissions. */
 export function executeFixture(s:Fixture,expectedRevision:unknown,c:unknown):FixtureResult{
@@ -118,6 +123,20 @@ export function executeFixture(s:Fixture,expectedRevision:unknown,c:unknown):Fix
   const row=s.affiliations.find(a=>a.tenant===t&&a.id===c.affiliationId);
   if(!row||affiliationExampleStatus(row)!=="guest-only-example"||row.renewal!==null)return denied(s,"Only the expired sample without a pending renewal can request renewal.");
   return next(s,{affiliations:s.affiliations.map(a=>a===row?{...a,renewal:{requestedOn:row.clock,status:"pending-example"}}:a)});
+ }
+ case "plan-invitations":{
+  if(!exact(c,["type","tenant","recipientIds","confirm"])||!validIds(c.recipientIds)||c.confirm!==true)return denied(s,"Review the exact fixed sample recipients before planning.");
+  const ids=c.recipientIds,recipients=exampleInvitationRecipients(t);
+  if(s.invitationPlans.filter(p=>p.tenant===t).length>=EXAMPLE_PLAN_LIMIT)return denied(s,"Example planning history is full; reset the fixture to start over.");
+  if(!ids.every(id=>recipients.some(r=>r.id===id)&&!invitationRecipientInDraft(s,t,id)))return denied(s,"Select only available fixed samples in the same university.");
+  const plan:ExampleInvitationPlan={tenant:t,id:t+"-plan-"+(s.revision+1),recipientIds:recipients.filter(r=>ids.includes(r.id)).map(r=>r.id),status:"draft-not-issued",createdRevision:s.revision+1,cancelledRevision:null};
+  return next(s,{invitationPlans:[...s.invitationPlans,plan]});
+ }
+ case "cancel-invitation-plan":{
+  if(!exact(c,["type","tenant","planId","confirm"])||c.confirm!==true)return denied(s,"Confirm the fixed draft cancellation.");
+  const plan=s.invitationPlans.find(p=>p.tenant===t&&p.id===c.planId&&p.status==="draft-not-issued");
+  if(!plan)return denied(s,"Choose a current draft in this university.");
+  return next(s,{invitationPlans:s.invitationPlans.map(p=>p===plan?{...p,status:"cancelled-not-issued",cancelledRevision:s.revision+1}:p)});
  }
  case "decision":{
   if(!exact(c,["type","tenant","ids","filter","confirm","outcome"])||!validIds(c.ids)||c.confirm!==true||(c.outcome!=="illustrated-accepted"&&c.outcome!=="illustrated-declined"))return denied(s,"Review the exact selected sample rows before confirming.");

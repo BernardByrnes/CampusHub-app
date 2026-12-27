@@ -117,4 +117,31 @@ describe("fixture-only affiliation workflow (not application authority)",()=>{
   expect(executeFixture(beta.state,beta.state.revision,{type:"renewal-request",tenant:"beta",affiliationId:"beta-six-year",confirm:true}).state).toBe(beta.state);
  });
 
+
+ it("plans a finite batch of fixed recipients without tokens, contact, request changes or membership",()=>{
+  const s=initialFixture(),cmd={type:"plan-invitations",tenant:"alpha",recipientIds:["alpha-invite-a","alpha-invite-b"],confirm:true};
+  const r=executeFixture(s,s.revision,cmd);expect(r.ok).toBe(true);
+  expect(r.state.invitationPlans).toEqual([{tenant:"alpha",id:"alpha-plan-1",recipientIds:["alpha-invite-a","alpha-invite-b"],status:"draft-not-issued",createdRevision:1,cancelledRevision:null}]);
+  expect(r.state.requests).toBe(s.requests);expect(r.state.programmes).toBe(s.programmes);expect(r.state.affiliations).toBe(s.affiliations);expect(r.state.access).toBe("public-example-only");
+  expect(fixtureView(r.state,"beta").invitationPlans).toEqual([]);
+  expect(executeFixture(r.state,r.state.revision,{...cmd,recipientIds:["alpha-invite-b","alpha-invite-c"]}).state).toBe(r.state);
+  expect(executeFixture(r.state,0,cmd).state).toBe(r.state);
+ });
+ it("rejects invalid planning and cancellation; retains cancelled history and permits explicit replan",()=>{
+  const s=initialFixture(),cmd={type:"plan-invitations",tenant:"alpha",recipientIds:["alpha-invite-a","alpha-invite-b"],confirm:true};
+  for(const c of [{...cmd,recipientIds:[]},{...cmd,recipientIds:["alpha-invite-a","alpha-invite-a"]},{...cmd,recipientIds:["alpha-invite-a","beta-invite-a"]},{...cmd,recipientIds:["actual-person"]},{...cmd,confirm:false},{...cmd,contact:"invented"},{...cmd,token:"not-allowed"}])expect(executeFixture(s,s.revision,c).state).toBe(s);
+  const saved=executeFixture(s,s.revision,cmd).state;
+  const cancel={type:"cancel-invitation-plan",tenant:"alpha",planId:"alpha-plan-1",confirm:true};
+  for(const c of [{...cancel,tenant:"beta"},{...cancel,confirm:false},{...cancel,planId:"unknown"},{...cancel,send:true}])expect(executeFixture(saved,saved.revision,c).state).toBe(saved);
+  const cancelled=executeFixture(saved,saved.revision,cancel);expect(cancelled.ok).toBe(true);
+  expect(cancelled.state.invitationPlans).toEqual([{...saved.invitationPlans[0],status:"cancelled-not-issued",cancelledRevision:2}]);
+  expect(saved.invitationPlans[0].status).toBe("draft-not-issued");
+  expect(executeFixture(cancelled.state,cancelled.state.revision,cancel).state).toBe(cancelled.state);
+  const again=executeFixture(cancelled.state,cancelled.state.revision,cmd);expect(again.ok).toBe(true);
+  expect(again.state.invitationPlans.map(p=>[p.id,p.status])).toEqual([["alpha-plan-1","cancelled-not-issued"],["alpha-plan-3","draft-not-issued"]]);
+  expect(again.state.access).toBe("public-example-only");expect(again.state.requests).toBe(s.requests);
+  let history=again.state;for(let i=0;i<3;i++){const active=history.invitationPlans.find(p=>p.status==="draft-not-issued")!;history=executeFixture(history,history.revision,{...cancel,planId:active.id}).state;history=executeFixture(history,history.revision,cmd).state;}
+  expect(history.invitationPlans).toHaveLength(5);const live=history.invitationPlans.find(p=>p.status==="draft-not-issued")!;history=executeFixture(history,history.revision,{...cancel,planId:live.id}).state;expect(executeFixture(history,history.revision,cmd).state).toBe(history);
+ });
+
 });
