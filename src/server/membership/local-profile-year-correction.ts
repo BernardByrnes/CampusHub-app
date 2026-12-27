@@ -6,7 +6,7 @@ import {resolveStudentHomeContext} from "@/server/context/student-home-context";
 import {db} from "@/server/db/client";
 import {authSessions,memberships,tenants,tenantAcademicYearConfig} from "@/server/db/schema";
 import {localProfileFixture} from "./local-profile-fixture";
-const version=sql<string>`to_char(${memberships.updatedAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+function versionSql(){return sql<string>`to_char(${memberships.updatedAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;}
 type State="invalid"|"unavailable"|"stale"|"unchanged"|"saved"|"failed";
 async function ownProfile(tenantSlug:string,requestHeaders:Headers){
  const fixture=localProfileFixture(),plan=fixture?.plans.find(p=>p.tenantSlug===tenantSlug);
@@ -27,7 +27,7 @@ function ownRow(access:NonNullable<Awaited<ReturnType<typeof ownProfile>>>){
 export async function readLocalProfileYearEditor(requestHeaders:Headers,tenantSlug:string){
  try{
   const access=await ownProfile(tenantSlug,requestHeaders);if(!access)return null;
-  const [row]=await db.select({value:memberships.academicYear,provenance:memberships.academicYearProvenance,version}).from(memberships).where(ownRow(access)).limit(1);
+  const [row]=await db.select({value:memberships.academicYear,provenance:memberships.academicYearProvenance,version:versionSql()}).from(memberships).where(ownRow(access)).limit(1);
   const [config]=await db.select({minimumYear:tenantAcademicYearConfig.minimumYear,maximumYear:tenantAcademicYearConfig.maximumYear}).from(tenantAcademicYearConfig).where(eq(tenantAcademicYearConfig.tenantId,access.context.tenantId)).limit(1);
   if(!row)return null;
   const years=profileYearOptions(config??null);
@@ -46,7 +46,7 @@ export async function correctLocalOwnProfileYear(requestHeaders:Headers,raw:unkn
    if((await activeSession()).length!==1)return "unavailable" as const;
    const [tenant]=await tx.select({id:tenants.id}).from(tenants).where(and(eq(tenants.id,context.tenantId),eq(tenants.status,"active"))).limit(1);
    if(!tenant)return "unavailable" as const;
-   const [row]=await tx.select({value:memberships.academicYear,provenance:memberships.academicYearProvenance,version}).from(memberships).where(ownRow(access)).for("update").limit(1);
+   const [row]=await tx.select({value:memberships.academicYear,provenance:memberships.academicYearProvenance,version:versionSql()}).from(memberships).where(ownRow(access)).for("update").limit(1);
    if(!row||(await activeSession()).length!==1)return "unavailable" as const;
    if(row.version!==input.version)return "stale" as const;
    const [config]=await tx.select({minimumYear:tenantAcademicYearConfig.minimumYear,maximumYear:tenantAcademicYearConfig.maximumYear}).from(tenantAcademicYearConfig).where(eq(tenantAcademicYearConfig.tenantId,context.tenantId)).limit(1);
@@ -54,7 +54,7 @@ export async function correctLocalOwnProfileYear(requestHeaders:Headers,raw:unkn
    if(next.kind==="denied")return "invalid" as const;
    if(next.kind==="unchanged")return "unchanged" as const;
    const updated=await tx.update(memberships).set({academicYear:next.value,academicYearProvenance:next.provenance,updatedAt:sql`greatest(clock_timestamp(),${memberships.updatedAt}+interval '1 microsecond')`})
-    .where(and(ownRow(access),sql`${memberships.updatedAt}=${row.version}::timestamptz`)).returning({version,value:memberships.academicYear,provenance:memberships.academicYearProvenance});
+    .where(and(ownRow(access),sql`${memberships.updatedAt}=${row.version}::timestamptz`)).returning({version:versionSql(),value:memberships.academicYear,provenance:memberships.academicYearProvenance});
    if(updated.length!==1||updated[0].value!==next.value||updated[0].provenance!==next.provenance||updated[0].version<=row.version)throw Error("Local profile correction did not persist exactly");
    const wrote=await tx.execute(sql`INSERT INTO local_profile_year_revisions(tenant_id,membership_id,previous_updated_at,new_updated_at,previous_year,previous_provenance,new_year,new_provenance)
     VALUES(${context.tenantId},${context.membershipId},${row.version}::timestamptz,${updated[0].version}::timestamptz,${row.value},${row.provenance},${next.value},${next.provenance})`);
