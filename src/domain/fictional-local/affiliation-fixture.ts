@@ -1,0 +1,95 @@
+/** Deliberately finite, invented-only business fixture. Not production membership, grants or evidence. */
+export type ExampleTenant="alpha"|"beta";
+export type AcademicChoice={division:string;programme:string;year:string;schedule:string};
+export type ExampleProgramme={tenant:ExampleTenant;division:string;id:string;label:string;schedules:readonly string[];retired:boolean};
+export type ExampleRequest={tenant:ExampleTenant;id:string;label:string;academic:AcademicChoice;evidence:"ready"|"missing"|"conflict";status:"pending"|"illustrated-accepted"|"illustrated-declined"};
+export type ExampleFilter={programme:string;year:string};
+export type Fixture={revision:number;access:"public-example-only";programmes:ExampleProgramme[];requests:ExampleRequest[]};
+export type FixtureResult={ok:true;state:Fixture}|{ok:false;state:Fixture;error:string};
+
+export const EXAMPLE_UNIVERSITIES=[{id:"alpha",label:"Fictional Lakeview"},{id:"beta",label:"Fictional Hillcrest"}] as const;
+const divisions=[{tenant:"alpha",id:"science",label:"Example Science"},{tenant:"alpha",id:"business",label:"Example Business"},{tenant:"beta",id:"arts",label:"Example Arts"}] as const;
+export const EXAMPLE_YEARS=["2023","2024","2025","2026"] as const;
+const newProgramme=(tenant:ExampleTenant,division:string,id:string,label:string,schedules:string[]):ExampleProgramme=>({tenant,division,id,label,schedules,retired:false});
+const academic=(division:string,programme:string,year:string,schedule:string):AcademicChoice=>({division,programme,year,schedule});
+const newRequest=(tenant:ExampleTenant,id:string,label:string,choice:AcademicChoice,evidence:ExampleRequest["evidence"]):ExampleRequest=>({tenant,id,label,academic:choice,evidence,status:"pending"});
+export function initialFixture():Fixture{return {
+ revision:0,access:"public-example-only",
+ programmes:[newProgramme("alpha","science","computing","Example Computing",["Day","Evening"]),newProgramme("alpha","business","commerce","Example Commerce",["Day"]),newProgramme("beta","arts","design","Example Design",["Day"])],
+ requests:[
+ newRequest("alpha","alpha-a","Sample A",academic("science","computing","2026","Day"),"ready"),
+ newRequest("alpha","alpha-b","Sample B",academic("business","commerce","2025","Day"),"ready"),
+ newRequest("alpha","alpha-c","Sample C",academic("science","computing","2026","Evening"),"missing"),
+ newRequest("alpha","alpha-d","Sample D",academic("science","computing","2026","Day"),"conflict"),
+ newRequest("beta","beta-a","Sample E",academic("arts","design","2026","Day"),"ready")
+ ]};}
+const known=(t:unknown):t is ExampleTenant=>t==="alpha"||t==="beta";
+const validDivision=(tenant:ExampleTenant,division:unknown):division is string=>divisions.some(d=>d.tenant===tenant&&d.id===division);
+const programme=(s:Fixture,t:ExampleTenant,id:unknown)=>s.programmes.find(p=>p.tenant===t&&p.id===id);
+export function fixtureOptions(s:Fixture,tenant:ExampleTenant,division="",id=""){
+ const available=s.programmes.filter(p=>p.tenant===tenant&&!p.retired&&validDivision(tenant,division)&&p.division===division);
+ return {divisions:divisions.filter(d=>d.tenant===tenant).map(d=>({id:d.id,label:d.label})),programmes:available.map(p=>({...p,schedules:[...p.schedules]})),schedules:[...(available.find(p=>p.id===id)?.schedules??[])]};
+}
+const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==="object"&&!Array.isArray(x);
+const exact=(x:unknown,keys:string[]):x is Record<string,unknown>=>object(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const year=(x:unknown):x is string=>x===""||EXAMPLE_YEARS.some(y=>y===x);
+function parseAcademic(s:Fixture,t:ExampleTenant,value:unknown):AcademicChoice|null{
+ if(!exact(value,["division","programme","year","schedule"]))return null;
+ const {division,programme:id,year:y,schedule}=value;
+ if(typeof division!=="string"||typeof id!=="string"||typeof schedule!=="string"||!year(y)||(division!==""&&!validDivision(t,division)))return null;
+ if(id===""||id==="not-listed")return schedule===""?academic(division,id,y,schedule):null;
+ const p=programme(s,t,id);
+ return p&&!p.retired&&p.division===division&&(schedule===""||p.schedules.includes(schedule))?academic(division,id,y,schedule):null;
+}
+function parseFilter(s:Fixture,t:ExampleTenant,v:unknown):ExampleFilter|null{
+ if(!exact(v,["programme","year"])||typeof v.programme!=="string"||!year(v.year))return null;
+ if(v.programme!==""&&v.programme!=="not-listed"&&!programme(s,t,v.programme))return null;
+ return {programme:v.programme,year:v.year};
+}
+/** Only fixed illustrative tenant rows are returned to the local browser; not an auth check. */
+export function fixtureView(s:Fixture,t:ExampleTenant):Fixture{return {...s,programmes:s.programmes.filter(p=>p.tenant===t),requests:s.requests.filter(r=>r.tenant===t)};}
+export function pendingRows(s:Fixture,t:ExampleTenant,filter:ExampleFilter){
+ return s.requests.filter(r=>r.tenant===t&&r.status==="pending"&&(!filter.programme||r.academic.programme===filter.programme)&&(!filter.year||r.academic.year===filter.year));
+}
+const denied=(state:Fixture,error:string):FixtureResult=>({ok:false,state,error});
+const next=(state:Fixture,patch:Partial<Fixture>):FixtureResult=>({ok:true,state:{...state,...patch,revision:state.revision+1,access:"public-example-only"}});
+const sampleFacts={"new-a":{tenant:"alpha",label:"Sample new applicant 1"},"new-a2":{tenant:"alpha",label:"Sample new applicant 2"},"new-b":{tenant:"beta",label:"Sample new applicant 3"}} as const;
+export const exampleApplicants=(t:ExampleTenant)=>Object.entries(sampleFacts).filter(([,a])=>a.tenant===t).map(([id,a])=>({id,label:a.label}));
+const names:Readonly<Record<string,string>>={computing:"Example Applied Computing",commerce:"Example Enterprise",design:"Example Visual Design","media-alpha":"Example Digital Arts","media-beta":"Example Digital Arts"};
+function validIds(ids:unknown):ids is string[]{return Array.isArray(ids)&&ids.length>0&&ids.length<=5&&ids.every(id=>typeof id==="string")&&new Set(ids).size===ids.length;}
+/** One atomic pure change, caller must serialize versioned fixture journal updates. No real roles or permissions. */
+export function executeFixture(s:Fixture,expectedRevision:unknown,c:unknown):FixtureResult{
+ if(!Number.isSafeInteger(expectedRevision)||expectedRevision!==s.revision)return denied(s,"Example changed in another view. Refresh and review again.");
+ if(!object(c)||typeof c.type!=="string")return denied(s,"Unknown fictional action.");
+ if(c.type==="reset"&&exact(c,["type"]))return next(s,initialFixture());
+ if(!known(c.tenant))return denied(s,"Choose a fictional university.");
+ const t=c.tenant;
+ switch(c.type){
+ case "add":{
+  if(!exact(c,["type","tenant","division","preset"])||c.preset!=="media"||!validDivision(t,c.division))return denied(s,"Choose an academic unit in this university.");
+  const id="media-"+t;if(programme(s,t,id))return denied(s,"That fixed example already exists, even if retired.");
+  return next(s,{programmes:[...s.programmes,newProgramme(t,c.division,id,"Example Digital Media",["Day","Evening"])]});
+ }
+ case "rename":case "retire":{
+  const rename=c.type==="rename";
+  if(!exact(c,rename?["type","tenant","programme","preset"]:["type","tenant","programme"])||(rename&&c.preset!=="rename"))return denied(s,"Choose the fixed catalogue action.");
+  const p=programme(s,t,c.programme);if(!p||p.retired)return denied(s,"Choose a current programme in this university.");
+  if(rename&&(!Object.hasOwn(names,p.id)||p.label===names[p.id]))return denied(s,"The example name is already current.");
+  return next(s,{programmes:s.programmes.map(old=>old===p?{...old,...(rename?{label:names[p.id]}:{retired:true})}:old)});
+ }
+ case "request":{
+  if(!exact(c,["type","tenant","sample","academic"])||typeof c.sample!=="string"||!Object.hasOwn(sampleFacts,c.sample))return denied(s,"Choose a fixed applicant example.");
+  const a=sampleFacts[c.sample as keyof typeof sampleFacts],choice=parseAcademic(s,t,c.academic),id="sample-"+c.sample;
+  if(a.tenant!==t||!choice)return denied(s,"Choose current academic examples in the selected university.");
+  if(s.requests.some(r=>r.id===id))return denied(s,"This sample already has a request.");
+  return next(s,{requests:[...s.requests,newRequest(t,id,a.label,choice,"missing")]});
+ }
+ case "decision":{
+  if(!exact(c,["type","tenant","ids","filter","confirm","outcome"])||!validIds(c.ids)||c.confirm!==true||(c.outcome!=="illustrated-accepted"&&c.outcome!=="illustrated-declined"))return denied(s,"Review the exact selected sample rows before confirming.");
+  const filter=parseFilter(s,t,c.filter),ids=c.ids,outcome=c.outcome;
+  if(!filter||!ids.every(id=>pendingRows(s,t,filter).some(r=>r.id===id&&r.evidence==="ready")))return denied(s,"Select only visible pending evidence-ready sample rows.");
+  return next(s,{requests:s.requests.map(r=>r.tenant===t&&ids.includes(r.id)?{...r,status:outcome}:r)});
+ }
+ default:return denied(s,"Unknown fictional action.");
+ }
+}
