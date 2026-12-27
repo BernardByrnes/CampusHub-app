@@ -5418,6 +5418,30 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
   {
+    id:"membership.local-catalogue-admin-actor",category:"application_service",
+    implementationPath:"src/server/membership/local-catalogue-settings-fixture.ts",operation:"localCatalogueSettingsActor",surface:"localCatalogueSettingsActor",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact named fictional fixture, independent current signed MFA admin fixed to own tenant, no real institutional authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  ...(["readLocalCatalogueSettings","changeLocalCatalogue"] as const).map(operation=>({
+    id:`membership.local-catalogue-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/membership/local-catalogue-settings.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact local same-tenant current fixture admin/MFA/module/authority; stable IDs, typed existing version and atomic immutable local setting history.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"membership.local-catalogue-settings-action",category:"application_service",
+    implementationPath:"src/server/membership/local-catalogue-settings-actions.ts",operation:"submitLocalCatalogueChange",surface:"submitLocalCatalogueChange",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact finite setting and affirmative confirmation, server-owned local current tenant/actor/record recheck; no runtime grants.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"membership.local-catalogue-settings-route",category:"route",
+    implementationPath:"src/app/(student)/academic-catalogue/page.tsx",operation:"default",surface:"GET /academic-catalogue",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact scoped current simulated local administrator only, no actual institution records.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
     id: "global.auth.sign-out",
     category: "application_service",
     implementationPath: "src/server/auth/actions.ts",
