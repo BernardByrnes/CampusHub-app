@@ -987,7 +987,9 @@ export class DrizzleAuditEventRepository {
       eventFacts:PublicationRevisionAuditEventFacts}>,
   ):Promise<void> {
     const facts=normalizePublicationRevisionAuditEventFacts(input.eventFacts,input.eventType,input.publicationVersion);
-    if(!localPublicationFixture()?.revisionEnabled||!facts||!isUuid(input.tenantId)||
+    const fixture=localPublicationFixture(),retract=input.eventType==="publication.retracted";
+    if(!fixture?.revisionEnabled||(retract&&(!fixture.retractionEnabled||!fixture.plans.some(plan=>
+         plan.tenantId===input.tenantId&&plan.publisherMembershipId===input.actorMembershipId)))||!facts||!isUuid(input.tenantId)||
        !isUuid(input.actorMembershipId)||!isUuid(input.publicationId)||
        !(input.occurredAt instanceof Date)||!Number.isFinite(input.occurredAt.getTime()))
       throw new Error("Invalid local publication revision audit input.");
@@ -999,7 +1001,7 @@ export class DrizzleAuditEventRepository {
     const recorded=await transaction.execute<{present:boolean}>(sql`
       SELECT EXISTS(SELECT 1 FROM local_publication_revisions WHERE tenant_id=${input.tenantId}
         AND publication_id=${input.publicationId} AND previous_version=${facts.previousVersion}
-        AND new_version=${facts.newVersion} AND mutation='correct'
+        AND new_version=${facts.newVersion} AND mutation=${retract?'retract':'correct'}
         AND actor_membership_id=${input.actorMembershipId} AND recorded_at=${input.occurredAt}) AS present
     `);
     if(recorded.rows[0]?.present!==true)throw new Error("Publication revision history mismatch.");

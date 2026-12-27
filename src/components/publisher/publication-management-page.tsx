@@ -15,12 +15,13 @@ export function PublicationWorkspaceContext({ tenantDisplayName }: Readonly<{ te
   </div>;
 }
 
-export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, tenantDisplayName, localLifecycle = false, published }: {
+export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, tenantDisplayName, localLifecycle = false, published, retractEnabled = false }: {
   tenantDisplayName: string;
   drafts: OrdinaryDraftSummary[];
   nextAfterId: string | null;
   isOlderPage: boolean;
   localLifecycle?: boolean;
+  retractEnabled?: boolean;
   published?: readonly { id:string; title:string; version:number; authorOfficeLabel:string }[];
 }) {
   return (
@@ -76,7 +77,10 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
         <PublisherListedItems label="Find listed publications" fields="listed title or office" items={published.map(item => ({
              id:item.id, visibleFields:[item.title,item.authorOfficeLabel], row:<li key={item.id} className="flex min-w-0 flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
             <div className="min-w-0 w-full sm:flex-1"><p className="text-xs font-semibold text-slate-600">Published · Version {item.version}</p><h3 className="mt-2 wrap-anywhere text-lg font-semibold">{item.title}</h3><p className="mt-1 wrap-anywhere text-sm text-slate-600">{item.authorOfficeLabel}</p></div>
+            <div className="flex min-w-0 max-w-full flex-wrap gap-2">
             <Link href={`/publisher/publications?correct=${encodeURIComponent(item.id)}`} prefetch={false} aria-label={`Correct ${item.title}`} className="inline-flex min-h-12 max-w-full items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2">Correct publication</Link>
+              {retractEnabled&&<Link href={`/publisher/publications?retract=${encodeURIComponent(item.id)}`} prefetch={false} aria-label={`Review retraction of ${item.title}`} className="inline-flex min-h-12 max-w-full items-center justify-center rounded-xl border border-red-800 px-4 text-sm font-semibold text-red-800 wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2">Review retraction</Link>}
+            </div>
           </li>}))} />}
       </section>}
     </main>

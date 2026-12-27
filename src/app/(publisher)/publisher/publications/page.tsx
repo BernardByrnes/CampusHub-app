@@ -7,6 +7,7 @@ import { PublicationDraftForm, type DraftEditorState } from "@/components/publis
 import { PublicationManagementPage, PublicationManagementUnavailable, PublicationWorkspaceContext } from "@/components/publisher/publication-management-page";
 import { getServerEnv } from "@/server/config/env";
 import { PublicationLocalPreview, type PreviewState } from "@/components/publisher/publication-local-preview";
+import { PublicationRetractionForm, type RetractionState } from "@/components/publisher/publication-local-retraction-form";
 import { PublicationCorrectionForm, type RevisionState } from "@/components/publisher/publication-local-correction-form";
 import { localPublicationFixture } from "@/server/publications/local-publication-fixture";
 import { isUuid } from "@/domain/identifiers/uuid";
@@ -44,20 +45,44 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   const newDraft = params?.new;
   const previewId = params?.preview;
   const correctId = params?.correct;
-  if ([draftId, afterId, newDraft, previewId, correctId].filter(value => value !== undefined).length > 1 ||
+  const retractId = params?.retract;
+  if ([draftId, afterId, newDraft, previewId, correctId, retractId].filter(value => value !== undefined).length > 1 ||
       (draftId !== undefined && (typeof draftId !== "string" || !isUuid(draftId))) ||
       (afterId !== undefined && (typeof afterId !== "string" || !isUuid(afterId))) ||
       (previewId !== undefined && (typeof previewId !== "string" || !isUuid(previewId))) ||
       (correctId !== undefined && (typeof correctId !== "string" || !isUuid(correctId))) ||
+      (retractId !== undefined && (typeof retractId !== "string" || !isUuid(retractId))) ||
       (newDraft !== undefined && newDraft !== "1")) return <PublicationManagementUnavailable />;
 
   const { readOrdinaryPublicationDrafts } = await import("@/server/publications/read-ordinary-publication-drafts");
   const fixturePublisher = localPublicationFixture()
     ? await (await import("@/server/publications/local-publication-publishing")).getLocalPublicationPublisher(await headers(), selectedTenant)
     : null;
-  if ((newDraft !== undefined || previewId !== undefined || correctId !== undefined) && !fixturePublisher) return <PublicationManagementUnavailable />;
+  if ((newDraft !== undefined || previewId !== undefined || correctId !== undefined || retractId !== undefined) && !fixturePublisher) return <PublicationManagementUnavailable />;
   const correctionEnabled=!!fixturePublisher&&localPublicationFixture()?.revisionEnabled===true;
   if(correctId!==undefined&&!correctionEnabled)return <PublicationManagementUnavailable />;
+
+  const retractMode=correctionEnabled&&localPublicationFixture()?.retractionEnabled===true;
+  if(retractId!==undefined&&!retractMode)return <PublicationManagementUnavailable />;
+  if(typeof retractId==="string"&&retractMode){
+    const service=await import("@/server/publications/local-publication-retraction");
+    const notice=await service.readLocalRetractionPreview(await headers(),selectedTenant,retractId);
+    if(!notice)return <PublicationManagementUnavailable />;
+    const workspace=await readOrdinaryPublicationDrafts(await headers(),selectedTenant);
+    if(workspace.status!=="LIST")return <PublicationManagementUnavailable />;
+    const slug=selectedTenant,id=notice.id,version=notice.version;
+    async function retract(_previous:RetractionState,form:FormData):Promise<RetractionState>{
+      "use server";
+      if(!isIsolatedEngineeringWorkspace()||(await cookies()).get("campushub-selected-tenant")?.value!==slug)redirect("/publisher/publications");
+      const outcome=await (await import("@/server/publications/local-publication-retraction")).retractLocalPublishedPublication(await headers(),slug,id,version,form);
+      if(outcome==="saved")redirect("/publisher/publications");
+      return outcome;
+    }
+    return <main className="mx-auto max-w-4xl px-4 pt-6 pb-10"><PublicationWorkspaceContext tenantDisplayName={workspace.tenantDisplayName}/>
+      <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
+      <PublicationRetractionForm key={id+":"+version} notice={notice} action={retract}/>
+    </main>;
+  }
 
   if(typeof correctId==="string"&&correctionEnabled) {
     const {readLocalPublishedPublications}=await import("@/server/publications/local-publication-correction");
@@ -132,7 +157,8 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   const result = await readOrdinaryPublicationDrafts(await headers(), selectedTenant, draftId, afterId);
   if (result.status === "LIST") {
     const published=correctionEnabled?await (await import("@/server/publications/local-publication-correction")).readLocalPublishedPublications(await headers(),selectedTenant):null;
-    return <PublicationManagementPage key={`${selectedTenant}:${afterId ?? "latest"}`} tenantDisplayName={result.tenantDisplayName} drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} {...(fixturePublisher ? { localLifecycle: true } : {})} {...(published?{published:published.items}:{})} />;
+    const retractEnabled=!!published&&retractMode&&await (await import("@/server/publications/local-publication-retraction")).canRetractLocalPublications(await headers(),selectedTenant);
+    return <PublicationManagementPage retractEnabled={retractEnabled} key={`${selectedTenant}:${afterId ?? "latest"}`} tenantDisplayName={result.tenantDisplayName} drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} {...(fixturePublisher ? { localLifecycle: true } : {})} {...(published?{published:published.items}:{})} />;
   }
   if (result.status !== "FOUND" || draftId === undefined) return <PublicationManagementUnavailable />;
   const publicationId = draftId;

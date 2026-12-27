@@ -1,4 +1,5 @@
 import "server-only";
+import { isLocalPublicationRetractionActor } from "@/server/publications/local-publication-fixture";
 
 import { and, asc, eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
@@ -50,7 +51,7 @@ export type PrivilegedMutationAuthorityOptions<T> = Readonly<{
   moduleScope: CapabilityModuleScope;
   resource: string;
   /**
-   * Mandatory for Publication create/edit/publish, Opportunity manage/publish,
+   * Mandatory for Publication create/edit/publish and admitted local retract, Opportunity manage/publish,
    * exact unexposed Sports result drafts, and Event management. When
    * supplied, it must match the actor and pass the transaction-local MFA
    * proof. Existing Organiser callers retain their previous contract.
@@ -159,8 +160,14 @@ export class PostgresPrivilegedMutationAuthority {
         return { ok: false, code: "PERMISSION_DENIED" };
       }
 
+      const retractionMutation = options.capability === CAPABILITIES.PUBLICATION_RETRACT;
+      // Dormant vocabulary has no generic path. Only the exact admitted
+      // fictional actor can enter the mandatory canonical publication branch.
+      if (retractionMutation && !isLocalPublicationRetractionActor(options.request.actor)) {
+        return { ok: false, code: "PERMISSION_DENIED" };
+      }
       const publicationMutation =
-        options.capability === CAPABILITIES.PUBLICATION_CREATE ||
+        retractionMutation || options.capability === CAPABILITIES.PUBLICATION_CREATE ||
         options.capability === CAPABILITIES.PUBLICATION_EDIT ||
           options.capability === CAPABILITIES.PUBLICATION_PUBLISH;
       const opportunityMutation =
@@ -407,7 +414,8 @@ export class PostgresPrivilegedMutationAuthority {
         grant.expiresAt > databaseTime &&
         grant.expiresAt <= term.endsAt,
     );
-    if (validGrants.length !== 1) {
+    if (validGrants.length !== 1 ||
+        (capability === CAPABILITIES.PUBLICATION_RETRACT && validGrants[0]?.role !== "publisher")) {
       return null;
     }
 

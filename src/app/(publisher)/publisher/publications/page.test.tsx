@@ -92,7 +92,10 @@ describe("isolated ordinary Publisher route", () => {
     expect(html).toContain("Published fixture news");
     expect(html).toContain("Correct publication");
     expect(html).not.toContain("Find listed drafts");
-    expect(html).not.toContain("Retract publication");
+    expect(html).not.toContain("Review retraction");
+    const admitted=renderToStaticMarkup(<PublicationManagementPage tenantDisplayName={tenantDisplayName} drafts={[]} nextAfterId={null} isOlderPage={false} published={published} retractEnabled />);
+    expect(admitted).toContain("Review retraction");
+    expect(admitted).toContain("retract="+draft.id);
   });
   it("renders the current verified university and direct session escape on the authorized list and editor", async () => {
     const list = renderToStaticMarkup(await PublisherPublicationsRoute({}));

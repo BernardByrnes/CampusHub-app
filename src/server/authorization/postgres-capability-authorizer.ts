@@ -1,4 +1,5 @@
 import "server-only";
+import { isLocalPublicationRetractionActor } from "@/server/publications/local-publication-fixture";
 
 import { and, asc, eq, gt, isNull, lte } from "drizzle-orm";
 
@@ -151,6 +152,9 @@ export class PostgresCapabilityAuthorizer implements CapabilityAuthorizer {
       }
 
       const capability = request.capability;
+      const retractRequest = capability === CAPABILITIES.PUBLICATION_RETRACT &&
+        request.scope.module === "publication" && request.scope.resource === "publication" &&
+        isLocalPublicationRetractionActor(request.actor);
       const publicationRequest =
         isSupportedPublicationCapability(capability) &&
         request.scope.module === "publication" &&
@@ -165,7 +169,7 @@ export class PostgresCapabilityAuthorizer implements CapabilityAuthorizer {
         request.scope.module === "event" &&
         request.scope.resource === "event";
       if (
-        (!publicationRequest && !sportsRequest && !eventRequest) ||
+        (!publicationRequest && !retractRequest && !sportsRequest && !eventRequest) ||
         request.actor.tenantId !== request.scope.tenantId
       ) {
         return { allowed: false };
@@ -247,6 +251,7 @@ export class PostgresCapabilityAuthorizer implements CapabilityAuthorizer {
         grant.membershipId !== membership.id ||
         grant.capability !== capability ||
         grant.moduleScope !== moduleScope ||
+        (retractRequest && grant.role !== "publisher") ||
         grant.revokedAt !== null ||
         grant.expiresAt <= now ||
         grant.expiresAt > term.endsAt

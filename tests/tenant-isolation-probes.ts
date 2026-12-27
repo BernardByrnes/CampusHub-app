@@ -100,6 +100,7 @@ import { DrizzlePublicationRepository } from "@/server/repositories/publication-
 import { DrizzleGuildTermRepository } from "@/server/repositories/guild-term-repository";
 import { DrizzleRoleGrantRepository } from "@/server/repositories/role-grant-repository";
 import { PostgresCapabilityAuthorizer } from "@/server/authorization/postgres-capability-authorizer";
+import { PostgresPrivilegedMutationAuthority } from "@/server/authorization/postgres-privileged-mutation-authority";
 import { PostgresAuthorizedSportsManagementExecutor } from "@/server/authorization/postgres-authorized-sports";
 
 const tenantAId = "00000000-0000-4000-8000-000000000001";
@@ -1673,6 +1674,22 @@ async function roleGrantCapabilityProbe(): Promise<void> {
       termEndsAt: new Date("2026-12-31T23:59:59.000Z"),
     }),
   ).resolves.toBeNull();
+}
+
+async function publicationRetractionProbe(): Promise<void> {
+  // Default non-fixture/test scope can never obtain a canonical retract permit.
+  const forbidden=vi.fn(async()=>{throw Error("retraction scope must deny before lookup")});
+  const authorizer=new PostgresCapabilityAuthorizer({tenants:{findTenantById:forbidden},memberships:{findMembershipByIdForTenant:forbidden},
+    guildTerms:{findActiveGuildTermForTenant:forbidden},roleGrants:{findCapabilityGrantForTenant:forbidden}});
+  const request={actor:{tenantId:tenantAId,membershipId:membershipAId,identitySubjectId:"same-identity"},
+    context:{tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L2"},capability:"publication.retract",
+    scope:{tenantId:tenantAId,module:"publication",resource:"publication"}} as const;
+  expect(await authorizer.authorize(request)).toEqual({allowed:false});
+  const prepareResource=vi.fn(async()=>true as const),guardedMutation=vi.fn(async()=>true);
+  expect(await new PostgresPrivilegedMutationAuthority().run({select:forbidden,execute:forbidden} as never,{
+    request,capability:"publication.retract",moduleScope:"publication",resource:"publication",
+    prepareResource,guardedMutation})).toEqual({ok:false,code:"PERMISSION_DENIED"});
+  expect(forbidden).not.toHaveBeenCalled();expect(prepareResource).not.toHaveBeenCalled();expect(guardedMutation).not.toHaveBeenCalled();
 }
 
 async function capabilityAuthorizationProbe(): Promise<void> {
@@ -3541,6 +3558,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "home.detail": homeDetailProbe,
   "publication.create": publicationCreateProbe,
   "publication.edit": publicationEditProbe,
+  "publication.retract": publicationRetractionProbe,
   "publication.publish": publicationPublishProbe,
   "sports.management": sportsManagementProbe,
   "fixtures.authorization": sportsAuthorizationProbe,

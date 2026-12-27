@@ -18,6 +18,7 @@ import { parseEventLifecycle, type EventLifecycle } from "@/domain/events/events
 export const AUDIT_EVENT_TYPES = [
   "publication.published",
   "publication.corrected",
+  "publication.retracted",
   "sport.created",
   "sport.changed",
   "sport.deactivated",
@@ -142,11 +143,11 @@ export type PublicationPublishedAuditEventFacts = Readonly<{
   audienceSnapshot: PublicationPublishedAuditAudienceSnapshot;
 }>;
 
-export type PublicationRevisionAuditEventType = "publication.corrected";
+export type PublicationRevisionAuditEventType = "publication.corrected" | "publication.retracted";
 export type PublicationRevisionAuditEventFacts = Readonly<{
   previousVersion: number;
   newVersion: number;
-  lifecycle: "published";
+  lifecycle: "published" | "archived";
 }>;
 
 export type SportsAuditEventFacts = Readonly<{
@@ -290,8 +291,9 @@ export function normalizePublicationRevisionAuditEventFacts(
       !isPositiveInteger(value.previousVersion) || !isPositiveInteger(value.newVersion) ||
       value.newVersion !== value.previousVersion + 1 || value.newVersion !== resourceVersion ||
       value.newVersion > 2147483647) return null;
-  const lifecycle="published";
-  if (eventType !== "publication.corrected" || value.lifecycle !== lifecycle) return null;
+  const lifecycle = eventType === "publication.corrected" ? "published" :
+    eventType === "publication.retracted" ? "archived" : null;
+  if (!lifecycle || value.lifecycle !== lifecycle) return null;
   return { previousVersion:value.previousVersion,newVersion:value.newVersion,lifecycle };
 }
 
@@ -927,7 +929,7 @@ export function normalizeAuditIntegrityEnvelope(
     value.eventType === "publication.published" &&
     value.resourceType === "publication"
       ? normalizePublicationPublishedAuditEventFacts(value.eventFacts)
-      : value.eventType === "publication.corrected" && value.resourceType === "publication"
+      : (value.eventType === "publication.corrected" || value.eventType === "publication.retracted") && value.resourceType === "publication"
         ? normalizePublicationRevisionAuditEventFacts(value.eventFacts,value.eventType,value.resourceVersion)
       : isSportsAuditEventType(value.eventType) &&
           (value.resourceType === "sport" ||

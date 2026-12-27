@@ -36,6 +36,8 @@ export function localPublicationFixture(env: Readonly<Record<string, string | un
         !/^[a-f0-9]{64}$/.test(database.password) || database.search || database.hash) return null;
     const reportEnabled = env.CAMPUSHUB_LOCAL_PUBLICATION_REPORT === "1";
     const revisionEnabled = env.CAMPUSHUB_LOCAL_PUBLICATION_CORRECTION === "1";
+    const retractionEnabled = revisionEnabled && !reportEnabled && env.CAMPUSHUB_LOCAL_PUBLICATION_RETRACTION === "1" &&
+      (env.DATABASE_MIGRATION_URL === undefined || env.DATABASE_MIGRATION_URL === env.DATABASE_URL);
     const value: unknown = JSON.parse(env.CAMPUSHUB_LOCAL_PUBLICATION_PLAN ?? "null");
     if (!Array.isArray(value) || value.length !== 2 || !value.every(row=>isPlan(row,reportEnabled)) ||
         new Set(value.map(p => p.tenantId)).size !== 2 ||
@@ -49,6 +51,15 @@ export function localPublicationFixture(env: Readonly<Record<string, string | un
       return { ...plan, officeLabel: "Fictional " + (tag === "alpha" ? "Alpha" : "Beta") + " university communications" };
     });
     if (!plans[0] || !plans[1]) return null;
-    return { plans: [plans[0],plans[1]] as const, reportEnabled, revisionEnabled, auditKey: env.CAMPUSHUB_LOCAL_PUBLICATION_AUDIT_KEY! };
+    return { plans: [plans[0],plans[1]] as const, reportEnabled, revisionEnabled, retractionEnabled, auditKey: env.CAMPUSHUB_LOCAL_PUBLICATION_AUDIT_KEY! };
   } catch { return null; }
+}
+/** Exact development-only source admission; never grants an actual capability.
+ * Both canonical authority boundaries still independently require current grant,
+ * role, scoped resource and transaction-local session/module checks. */
+export function isLocalPublicationRetractionActor(actor: Readonly<{tenantId:string;membershipId?:string;identitySubjectId:string}>,
+  env: Readonly<Record<string,string|undefined>> = process.env): boolean {
+  const fixture=localPublicationFixture(env);
+  return !!fixture?.retractionEnabled && fixture.plans.some(p=>p.tenantId===actor.tenantId&&
+    p.publisherMembershipId===actor.membershipId&&p.publisherId===actor.identitySubjectId);
 }

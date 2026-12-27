@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localPublicationFixture } from "./local-publication-fixture";
+import { isLocalPublicationRetractionActor, localPublicationFixture } from "./local-publication-fixture";
 
 const run = "0123456789abcdef";
 const uri = "postgresql://campushub_publication_" + run + ":" + "a".repeat(64) + "@127.0.0.1:49123/campushub_publication_" + run + "_auth_test";
@@ -53,4 +53,15 @@ it("activates correction only under explicit exact local fixture marker",()=>{
   expect(localPublicationFixture(env)?.revisionEnabled).toBe(false);
   expect(localPublicationFixture({...env,CAMPUSHUB_LOCAL_PUBLICATION_CORRECTION:"1"})?.revisionEnabled).toBe(true);
   expect(localPublicationFixture({...env,NODE_ENV:"production",CAMPUSHUB_LOCAL_PUBLICATION_CORRECTION:"1"})).toBeNull();
+});
+
+it("retraction flag is separate and exact actor, environment and fixture only",()=>{
+ const retractEnv={...env,CAMPUSHUB_LOCAL_PUBLICATION_CORRECTION:"1",CAMPUSHUB_LOCAL_PUBLICATION_RETRACTION:"1"};
+ const actor={tenantId:plan("alpha",1).tenantId,membershipId:plan("alpha",1).publisherMembershipId,identitySubjectId:plan("alpha",1).publisherId};
+ expect(isLocalPublicationRetractionActor(actor,retractEnv)).toBe(true);
+ expect(isLocalPublicationRetractionActor(actor,env)).toBe(false);
+ expect(isLocalPublicationRetractionActor({...actor,tenantId:plan("beta",4).tenantId},retractEnv)).toBe(false);
+ expect(isLocalPublicationRetractionActor({...actor,identitySubjectId:plan("beta",4).publisherId},retractEnv)).toBe(false);
+ for(const patch of [{NODE_ENV:"production"},{CAMPUSHUB_LOCAL_PUBLICATION_CORRECTION:"0"},{DATABASE_MIGRATION_URL:"different"},{CAMPUSHUB_LOCAL_PUBLICATION_REPORT:"1"}])
+   expect(isLocalPublicationRetractionActor(actor,{...retractEnv,...patch})).toBe(false);
 });
