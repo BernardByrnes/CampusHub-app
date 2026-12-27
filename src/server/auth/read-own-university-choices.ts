@@ -7,6 +7,7 @@ import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { getAuth } from "@/server/auth/auth";
 import { db } from "@/server/db/client";
 import { memberships, tenants } from "@/server/db/schema";
+import {localRosterClaimConfigured} from "@/server/membership/local-roster-claim-mode";
 
 const MAX_CHOICES = 20;
 type UniversityChoice = Readonly<{ slug: string; displayName: string }>;
@@ -59,9 +60,16 @@ export async function readOwnUniversityChoices(): Promise<OwnUniversityChoicesRe
       }
       slugs.add(row.slug);
     }
+    let admitted=rows;
+    if(localRosterClaimConfigured()){
+      const {createRequestContextResolver}=await import("@/server/context/create-request-context-resolver");
+      const resolver=createRequestContextResolver();
+      const checks=await Promise.all(rows.map(row=>resolver.resolve({identitySubjectId:subject},{slug:row.slug})));
+      admitted=rows.filter((_row,index)=>checks[index].resolved);
+    }
     return {
       status: "READY",
-      choices: rows.slice(0, MAX_CHOICES).map(({ slug, displayName }) => ({ slug, displayName })),
+      choices: admitted.slice(0, MAX_CHOICES).map(({ slug, displayName }) => ({ slug, displayName })),
       incomplete: rows.length > MAX_CHOICES,
     };
   } catch {

@@ -5391,6 +5391,33 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
   {
+    id:"membership.local-roster-claim-mode",category:"application_service",implementationPath:"src/server/membership/local-roster-claim-mode.ts",
+    operation:"localRosterClaimConfigured",surface:"localRosterClaimConfigured",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Detect only exact disposable fixture database, deny malformed claim mode instead of treating as ordinary runtime.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  ...(["readLocalClaimStatus","localRosterClaimContextCode"] as const).map(operation=>({
+    id:`membership.local-roster-claim-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/membership/local-roster-claim-status.ts",
+    operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact local own tenant/member masked claim and freeze status, no raw slot or claimant details. Normal context mode unchanged.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"membership.local-roster-dispute",category:"application_service",
+    implementationPath:"src/server/membership/local-roster-review.ts",
+    operation:"requestLocalRosterDispute",surface:"requestLocalRosterDispute",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact actual own synthetic held L0 applicant explicit current dispute only; atomic fixture-only linked freeze, no real authority or roster.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"membership.local-roster-dispute-action",category:"application_service",
+    implementationPath:"src/server/membership/local-roster-review-actions.ts",
+    operation:"submitLocalRosterDispute",surface:"submitLocalRosterDispute",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact finite explicit own current dispute input; canonical server-owned local actor and held/version recheck.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
     id: "global.auth.sign-out",
     category: "application_service",
     implementationPath: "src/server/auth/actions.ts",

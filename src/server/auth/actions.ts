@@ -45,6 +45,7 @@ export async function selectUniversityAction(
   if (result.status === "UNAVAILABLE") {
     return authContent.universitySelection.retryMessage;
   }
+  if(result.status==="DENIED"&&result.reason==="VERIFICATION_CLAIM_FROZEN")return "Verification is temporarily paused for this university. Check your membership request status.";
   if (result.status !== "READY") {
     return authContent.universitySelection.errorMessage;
   }

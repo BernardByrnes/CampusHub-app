@@ -9,13 +9,13 @@ export function localPendingMembershipFixture(env:Readonly<Record<string,string|
  if(env.NODE_ENV!=="development"||env.CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP!=="1"||env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="true"||env.CAMPUSHUB_AUTH_TEST_INTEGRATION!=="1"||
    Object.entries(env).some(([k,v])=>k.startsWith("CAMPUSHUB_LOCAL_")&&k!=="CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP"&&v==="1")||!env.DATABASE_URL||env.DATABASE_URL!==env.CAMPUSHUB_AUTH_TEST_DATABASE_URL||env.DATABASE_URL!==env.DATABASE_MIGRATION_URL||!env.CAMPUSHUB_AUTH_URL||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(env.CAMPUSHUB_AUTH_URL))return null;
  try{
-  const db=new URL(env.DATABASE_URL),origin=new URL(env.CAMPUSHUB_AUTH_URL),normal=/^\/campushub_pending_membership_([a-f0-9]{16})_auth_test$/.exec(db.pathname),roster=/^\/campushub_local_roster_review_([a-f0-9]{16})_auth_test$/.exec(db.pathname),run=normal?.[1]??roster?.[1];
-  if(!run||db.protocol!=="postgresql:"||db.hostname!=="127.0.0.1"||Number(db.port)<1024||["5432","55435",origin.port].includes(db.port)||db.username!==(roster?"campushub_local_roster_review_":"campushub_pending_membership_")+run||!(/^[a-f0-9]{64}$/.test(db.password))||db.search||db.hash)return null;
+  const db=new URL(env.DATABASE_URL),origin=new URL(env.CAMPUSHUB_AUTH_URL),normal=/^\/campushub_pending_membership_([a-f0-9]{16})_auth_test$/.exec(db.pathname),review=/^\/campushub_local_roster_review_([a-f0-9]{16})_auth_test$/.exec(db.pathname),claim=/^\/campushub_local_roster_claim_([a-f0-9]{16})_auth_test$/.exec(db.pathname),roster=review??claim,run=normal?.[1]??roster?.[1];
+  if(!run||db.protocol!=="postgresql:"||db.hostname!=="127.0.0.1"||Number(db.port)<1024||["5432","55435",origin.port].includes(db.port)||db.username!==(claim?"campushub_local_roster_claim_":review?"campushub_local_roster_review_":"campushub_pending_membership_")+run||!(/^[a-f0-9]{64}$/.test(db.password))||db.search||db.hash)return null;
   const value:unknown=JSON.parse(env.CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP_PLAN??"null");
   if(!exact(value,roster?["subjects","tenants","rosterReviews"]:["subjects","tenants"])||!Array.isArray(value.subjects)||value.subjects.length!==(roster?4:3)||!value.subjects.every(isUuid)||new Set(value.subjects).size!==(roster?4:3)||!Array.isArray(value.tenants)||value.tenants.length!==2)return null;
   const tenants:TenantPlan[]=[];
   for(const t of value.tenants){
-   if(!exact(t,["id","slug","admissionYears","schedules"])||!isUuid(t.id)||typeof t.slug!=="string"||!(roster?["roster-alpha-"+run,"roster-beta-"+run]:["pending-alpha-"+run,"pending-beta-"+run]).includes(t.slug)||!Array.isArray(t.admissionYears)||t.admissionYears.length<1||t.admissionYears.length>10||!t.admissionYears.every(y=>Number.isInteger(y)&&y>=2000&&y<=2099)||new Set(t.admissionYears).size!==t.admissionYears.length||!Array.isArray(t.schedules)||t.schedules.length>12)return null;
+   if(!exact(t,["id","slug","admissionYears","schedules"])||!isUuid(t.id)||typeof t.slug!=="string"||!(claim?["claim-alpha-"+run,"claim-beta-"+run]:review?["roster-alpha-"+run,"roster-beta-"+run]:["pending-alpha-"+run,"pending-beta-"+run]).includes(t.slug)||!Array.isArray(t.admissionYears)||t.admissionYears.length<1||t.admissionYears.length>10||!t.admissionYears.every(y=>Number.isInteger(y)&&y>=2000&&y<=2099)||new Set(t.admissionYears).size!==t.admissionYears.length||!Array.isArray(t.schedules)||t.schedules.length>12)return null;
    for(const s of t.schedules)if(!exact(s,["programmeId","values"])||!isUuid(s.programmeId)||!Array.isArray(s.values)||!s.values.length||s.values.length>2||!s.values.every(v=>v==="day"||v==="evening")||new Set(s.values).size!==s.values.length)return null;
    if(new Set(t.schedules.map(s=>s.programmeId)).size!==t.schedules.length)return null;
    tenants.push(t as unknown as TenantPlan);
@@ -32,7 +32,7 @@ export function localPendingMembershipFixture(env:Readonly<Record<string,string|
    const ids=rosterReviews.flatMap(p=>[p.applicantSubjectId,p.reviewerSubjectId,p.reviewerMembershipId]);
    if(new Set(rosterReviews.map(p=>p.tenantId)).size!==2||new Set(ids).size!==ids.length)return null;
   }
-  const plan:PendingPlan={subjects:value.subjects,tenants,...(rosterReviews?{rosterReviews}:{})};return {origin:origin.origin,plan};
+  const plan:PendingPlan={subjects:value.subjects,tenants,...(rosterReviews?{rosterReviews}:{})};return {origin:origin.origin,plan,claimEnabled:!!claim};
  }catch{return null;}
 }
 /** Current server-owned synthetic engineering account only; tenant choice is not membership. */

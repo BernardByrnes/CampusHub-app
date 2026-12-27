@@ -12,6 +12,6 @@ export async function localRosterReviewActor(headers:Headers,tenantSlug?:string)
   const kind=pair.applicantSubjectId===current.user.id?"student" as const:"reviewer" as const;
   const proof=kind==="reviewer"?await readCurrentMfaSession(headers):null;
   if(kind==="reviewer"&&(!proof||proof.identitySubjectId!==current.user.id||proof.sessionId!==current.session.id))return null;
-  return {kind,subjectId:current.user.id,sessionId:current.session.id,plan:pair,proof};
+  return {kind,subjectId:current.user.id,sessionId:current.session.id,plan:pair,proof,claimEnabled:f.claimEnabled};
  }catch{return null}
 }

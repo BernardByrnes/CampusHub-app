@@ -12,6 +12,12 @@ afterEach(()=>{vi.unstubAllEnvs();getSession.mockReset();mfa.mockReset()});
 describe("distinct exact fictional roster fixture and independent reviewer identity",()=>{
  it("requires all disjoint pairs in exact owned mode and rejects extra self-review/shared or live configuration",()=>{
   expect(localPendingMembershipFixture(env())?.plan).toEqual(plan);
+  expect(localPendingMembershipFixture(env())?.claimEnabled).toBe(false);
+  const claimPlan={...plan,tenants:plan.tenants.map(t=>({...t,slug:t.slug.replace("roster-","claim-")})),rosterReviews:plan.rosterReviews.map(p=>({...p,tenantSlug:p.tenantSlug.replace("roster-","claim-")}))};
+  const claimUrl=url.replaceAll("roster_review","roster_claim"),claimEnv={...env(),DATABASE_URL:claimUrl,DATABASE_MIGRATION_URL:claimUrl,CAMPUSHUB_AUTH_TEST_DATABASE_URL:claimUrl,CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP_PLAN:JSON.stringify(claimPlan)};
+  expect(localPendingMembershipFixture(claimEnv)?.claimEnabled).toBe(true);
+  expect(localPendingMembershipFixture({...claimEnv,CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP_PLAN:JSON.stringify(plan)})).toBeNull();
+  expect(localPendingMembershipFixture({...claimEnv,NODE_ENV:"production"})).toBeNull();
   const bad=[{...plan,rosterReviews:undefined},{...plan,rosterReviews:[{...plan.rosterReviews[0],reviewerSubjectId:id(1)},plan.rosterReviews[1],plan.rosterReviews[2]]},{...plan,rosterReviews:[{...plan.rosterReviews[0],tenantId:id(7)},plan.rosterReviews[1],plan.rosterReviews[2]]},{...plan,rosterReviews:[plan.rosterReviews[0],{...plan.rosterReviews[1],reviewerMembershipId:id(20)},plan.rosterReviews[2]]}];
   for(const config of bad)expect(localPendingMembershipFixture({...env(),CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP_PLAN:JSON.stringify(config)})).toBeNull();
   for(const v of [{...env(),NODE_ENV:"production"},{...env(),CAMPUSHUB_LOCAL_PROFILE:"1"},{...env(),DATABASE_URL:"postgresql://localhost:5432/db"},{...env(),CAMPUSHUB_AUTH_ENGINEERING_MODE:"false"}])expect(localPendingMembershipFixture(v)).toBeNull();

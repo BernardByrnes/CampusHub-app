@@ -24,7 +24,7 @@ export type ResolveStudentHomeContextInput =
 export type StudentHomeContextResult =
   | Readonly<{ status: "AUTH_REQUIRED" }>
   | Readonly<{ status: "SELECTION_REQUIRED" }>
-  | Readonly<{ status: "DENIED" }>
+  | Readonly<{ status: "DENIED"; reason?: "VERIFICATION_CLAIM_FROZEN" }>
   | Readonly<{ status: "UNAVAILABLE" }>
   | Readonly<{
       status: "READY";
@@ -102,7 +102,7 @@ export async function resolveStudentHomeContext(
       slug: tenantSlug,
     });
     if (!resolution.resolved) {
-      return { status: "DENIED" };
+      return resolution.code==="VERIFICATION_CLAIM_FROZEN"?{status:"DENIED",reason:"VERIFICATION_CLAIM_FROZEN"}:{ status: "DENIED" };
     }
 
     const { context } = resolution;

@@ -5,12 +5,14 @@ import {authSessions,memberships,tenants,tenantModuleStates} from "@/server/db/s
 import {lockCurrentMfaSessionInTransaction} from "@/server/auth/auth";
 import {parseLocalRosterDecision,localRosterTransition} from "@/domain/membership/local-roster-review";
 import {localRosterReviewActor} from "./local-roster-review-fixture";
+import {readLocalClaimStatus,type LocalClaimStatus} from "./local-roster-claim-status";
+import {parseLocalRosterDispute} from "@/domain/membership/local-roster-claim-input";
 type Actor=NonNullable<Awaited<ReturnType<typeof localRosterReviewActor>>>;
 type Reader=Pick<CampusHubDatabase,"select"|"execute">;
 type Decision="accepted"|"declined";
 type Case={requestVersion:1;campus:string;division:string|null;programme:string|null;notListed:boolean;admissionYear:number|null;schedule:"day"|"evening"|null;decision:Decision|null;decisionVersion:string|null};
-type View={status:"unavailable"}|{status:"ready";kind:"student"|"reviewer";tenant:string;label:string;member:null|{id:string;version:string;assurance:"L0"|"L2";lifecycle:"pending_review"|"verified";request:Case;canAccept:boolean}};
-type Result="accepted"|"declined"|"existing"|"invalid"|"unavailable"|"stale"|"evidence_required"|"failed";
+type View={status:"unavailable"}|{status:"ready";kind:"student"|"reviewer";tenant:string;label:string;member:null|{id:string;version:string;assurance:"L0"|"L2";lifecycle:"pending_review"|"verified";request:Case;canAccept:boolean;claim:LocalClaimStatus|null}};
+type Result="accepted"|"declined"|"claim_held"|"existing"|"invalid"|"unavailable"|"stale"|"evidence_required"|"failed";
 function versionSql(){return sql<string>`to_char(${memberships.updatedAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;}
 const memberWhere=(p:Actor["plan"])=>and(eq(memberships.tenantId,p.tenantId),eq(memberships.identitySubjectId,p.applicantSubjectId));
 async function memberFor(r:Reader,p:Actor["plan"],lock=false){
@@ -55,14 +57,19 @@ export async function readLocalRosterReview(headers:Headers,tenant?:string):Prom
   const member=await memberFor(db,a.plan);if(!member)return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,member:null};
   const request=await requestFor(db,a.plan,member.id);if(!request)return {status:"unavailable"};
   if(!(member.assurance==="L0"&&member.lifecycle==="pending_review"&&request.decision!=="accepted"||member.assurance==="L2"&&member.lifecycle==="verified"&&request.decision==="accepted"&&request.decisionVersion===member.version))return {status:"unavailable"};
-  const canAccept=a.kind==="reviewer"&&!request.decision&&!!await evidenceFor(db,a.plan,member.id,member.version);
-  return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,member:{id:member.id,version:member.version,assurance:member.assurance as "L0"|"L2",lifecycle:member.lifecycle as "pending_review"|"verified",request,canAccept}};
+  const claim=a.claimEnabled?await readLocalClaimStatus(db,a.plan.tenantId,member.id):null;
+  if(a.claimEnabled&&(!claim||claim.state==="reserved"&&request.decision!=="accepted"||request.decision==="accepted"&&claim.state!=="reserved"))return {status:"unavailable"};
+  const canAccept=a.kind==="reviewer"&&!request.decision&&(!claim||claim.state===null&&!claim.frozen)&&!!await evidenceFor(db,a.plan,member.id,member.version);
+  return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,member:{id:member.id,version:member.version,assurance:member.assurance as "L0"|"L2",lifecycle:member.lifecycle as "pending_review"|"verified",request,canAccept,claim}};
  }catch{return {status:"unavailable"}}
 }
 export async function decideLocalRosterReview(headers:Headers,raw:unknown):Promise<Result>{
  const input=parseLocalRosterDecision(raw);if(!input)return "invalid";
+ for(let attempt=0;attempt<2;attempt++){
+ let exactClaimMode=false;
  try{
   const a=await localRosterReviewActor(headers,input.tenant);if(a?.kind!=="reviewer"||!a.proof)return "unavailable";
+  exactClaimMode=a.claimEnabled;
   const proof=a.proof;
   return await db.transaction(async tx=>{
    if(!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
@@ -71,10 +78,17 @@ export async function decideLocalRosterReview(headers:Headers,raw:unknown):Promi
    const request=await requestFor(tx,a.plan,member.id);if(!request)return "unavailable";
    if(request.decision)return "existing";
    if(member.version!==input.version)return "stale";
+   if(a.claimEnabled){const st=await readLocalClaimStatus(tx,a.plan.tenantId,member.id);if(!st)return "unavailable";if(st.frozen||st.state==="held")return "claim_held";if(st.state!==null)return "unavailable";}
    const evidence=await evidenceFor(tx,a.plan,member.id,member.version);
    const next=localRosterTransition(member,input.decision,!!evidence);if(!next)return "evidence_required";
    let version=member.version;
    if(next.decision==="accepted"){
+    if(a.claimEnabled){
+     if(!evidence)return "evidence_required";
+     const reservation=await tx.execute<{state:"reserved"|"held"}>(sql`INSERT INTO local_roster_claim_attempts(tenant_id,membership_id,reviewer_membership_id,reviewer_session_id,evidence_id,previous_updated_at) VALUES(${a.plan.tenantId},${member.id},${a.plan.reviewerMembershipId},${a.sessionId},${evidence},${member.version}::timestamptz) RETURNING state`);
+     if(reservation.rows.length!==1||!(reservation.rows[0].state==="held"||reservation.rows[0].state==="reserved"))throw Error("Fictional claim reservation was inconsistent");
+     if(reservation.rows[0].state==="held")return "claim_held";
+    }
     const rows=await tx.update(memberships).set({assuranceLevel:"L2",lifecycle:"verified",updatedAt:sql`greatest(clock_timestamp(),${memberships.updatedAt}+interval '1 microsecond')`}).where(and(memberWhere(a.plan),eq(memberships.id,member.id),eq(memberships.assuranceLevel,"L0"),eq(memberships.lifecycle,"pending_review"),sql`${memberships.updatedAt}=${member.version}::timestamptz`)).returning({version:versionSql(),assurance:memberships.assuranceLevel,lifecycle:memberships.lifecycle});
     if(rows.length!==1||rows[0].version<=member.version||rows[0].assurance!==next.assurance||rows[0].lifecycle!==next.lifecycle)throw Error("Exact fictional roster decision did not persist");
     version=rows[0].version;
@@ -83,5 +97,36 @@ export async function decideLocalRosterReview(headers:Headers,raw:unknown):Promi
    if(written.rowCount!==1)throw Error("Exact fictional roster decision history did not persist");
    return next.decision;
   },{isolationLevel:"serializable"});
- }catch{return "failed"}
+ }catch(error){
+  const e=error as {code?:string;cause?:{code?:string}};
+  if(!(exactClaimMode&&attempt===0&&(e.code==="40001"||e.cause?.code==="40001")))return "failed";
+  // Only a known serialization-aborted transaction is rechecked once from a fresh actual actor/session and exact original request.
+ }
+ }
+ return "failed";
+}
+/** Own explicit dispute only after a neutral hold; no student can unfreeze, reassign or grant membership. */
+export async function requestLocalRosterDispute(headers:Headers,raw:unknown):Promise<"submitted"|"existing"|"invalid"|"unavailable"|"stale"|"failed">{
+ const input=parseLocalRosterDispute(raw);if(!input)return "invalid";
+ try{
+  const a=await localRosterReviewActor(headers,input.tenant);if(a?.kind!=="student"||!a.claimEnabled)return "unavailable";
+  return await db.transaction(async tx=>{
+   const session=()=>tx.select({id:authSessions.id}).from(authSessions).where(and(eq(authSessions.id,a.sessionId),eq(authSessions.userId,a.subjectId),gt(authSessions.expiresAt,sql`clock_timestamp()`))).for("share").limit(1);
+   if(!await tenantFor(tx,a.plan)||(await session()).length!==1)return "unavailable";
+   const member=await memberFor(tx,a.plan,true);if(!member||member.id!==input.membershipId||member.assurance!=="L0"||member.lifecycle!=="pending_review"||(await session()).length!==1)return "unavailable";
+   if(member.version!==input.version)return "stale";
+   const status=await readLocalClaimStatus(tx,a.plan.tenantId,member.id);if(!status||status.state!=="held")return "unavailable";
+   if(status.disputeRequested)return "existing";
+   if(status.frozen)return "unavailable";
+   const written=await tx.execute(sql`INSERT INTO local_roster_claim_disputes(tenant_id,membership_id,student_session_id,previous_updated_at) VALUES(${a.plan.tenantId},${member.id},${a.sessionId},${member.version}::timestamptz) ON CONFLICT(tenant_id,membership_id) DO NOTHING`);
+   return written.rowCount===1?"submitted":"existing";
+  },{isolationLevel:"serializable"});
+ }catch(error){
+  const e=error as {code?:string;cause?:{code?:string}};
+  if(e.code==="40001"||e.cause?.code==="40001"){
+   const view=await readLocalRosterReview(headers,input.tenant);
+   if(view.status==="ready"&&view.kind==="student"&&view.member?.id===input.membershipId&&view.member.claim?.disputeRequested)return "existing";
+  }
+  return "failed";
+ }
 }
