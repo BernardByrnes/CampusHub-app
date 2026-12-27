@@ -8,6 +8,7 @@ import { isPublicationAudienceDefinition, parsePublicationAudienceProvenancePoli
 import type { CampusHubDatabase } from "@/server/db/client";
 import { opportunities, opportunityAudienceCriteria, opportunityVettingRecords, memberships, campuses, academicDivisions, programmes, residences, tenantAcademicYearConfig } from "@/server/db/schema";
 import { parseOpportunityVettingFacts, type OpportunityVettingFacts } from "@/domain/opportunities/opportunity-vetting";
+import {isLocalOpportunityDraftScope} from "@/server/opportunities/local-opportunity-fixture";
 
 type Transaction = Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
 type CriteriaInsert = typeof opportunityAudienceCriteria.$inferInsert;
@@ -115,9 +116,15 @@ export async function prepareOpportunityDraftEditInTransaction(
   if (locked.length !== 1 || locked[0]?.id !== opportunityId) return null;
   const { audienceGroups, ...fields } = draft;
   if (!(await validateTargets(transaction, tenantId, audienceGroups))) return null;
-  await transaction.select({ id: opportunityAudienceCriteria.id }).from(opportunityAudienceCriteria)
+  const localOrdinary=isLocalOpportunityDraftScope(tenantId,opportunityId);
+  const existingCriteria=transaction.select({ id: opportunityAudienceCriteria.id }).from(opportunityAudienceCriteria)
     .where(and(eq(opportunityAudienceCriteria.tenantId, tenantId), eq(opportunityAudienceCriteria.opportunityId, opportunityId)))
-    .orderBy(asc(opportunityAudienceCriteria.id)).for("update");
+    .orderBy(asc(opportunityAudienceCriteria.id));
+  // Dedicated ordinary-only fixture has no audience writer entitlement.
+  // The parent resource is locked, and the disposable role cannot mutate this table.
+  if(localOrdinary){
+    if(draft.visibility!=="MEMBERS"||draft.audienceMode!=="entire_tenant"||audienceGroups.length!==0||(await existingCriteria).length!==0)return null;
+  }else await existingCriteria.for("update");
   const criteria = criteriaRows(tenantId, opportunityId, audienceGroups);
   return async () => {
     const rows = await transaction.update(opportunities).set({
@@ -128,7 +135,7 @@ export async function prepareOpportunityDraftEditInTransaction(
       row.version !== expectedVersion + 1 || row.lifecycle !== "draft" || row.publishAt !== null) {
     throw new Error("Unexpected Opportunity draft update result");
   }
-  await transaction.delete(opportunityAudienceCriteria).where(and(
+  if(!localOrdinary)await transaction.delete(opportunityAudienceCriteria).where(and(
     eq(opportunityAudienceCriteria.tenantId, tenantId),
     eq(opportunityAudienceCriteria.opportunityId, opportunityId),
   ));

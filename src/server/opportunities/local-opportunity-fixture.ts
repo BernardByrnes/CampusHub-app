@@ -26,3 +26,7 @@ export function localOpportunityFixture(env:Readonly<Record<string,string|undefi
   return {origin:origin.origin,database:db.pathname.slice(1),role:db.username,plans,auditKey:env.CAMPUSHUB_LOCAL_OPPORTUNITY_AUDIT_KEY!};
  }catch{return null}
 }
+
+export function isLocalOpportunityDraftScope(tenantId:string,opportunityId:string,env:Readonly<Record<string,string|undefined>>=process.env){
+ return localOpportunityFixture(env)?.plans.some(p=>p.tenantId===tenantId&&p.opportunityIds.includes(opportunityId))===true;
+}

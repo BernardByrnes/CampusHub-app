@@ -1,6 +1,6 @@
 import {describe,it,expect,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-import {localOpportunityConfigured,localOpportunityFixture} from "./local-opportunity-fixture";
+import {isLocalOpportunityDraftScope,localOpportunityConfigured,localOpportunityFixture} from "./local-opportunity-fixture";
 import {localFictionalDestination,parseLocalOpportunityInput} from "@/domain/opportunities/local-opportunity-workflow";
 const run="0123456789abcdef",id=(n:number)=>"a0000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const pair=(n:number,tag:string)=>({tenantSlug:"opportunity-"+tag+"-"+run,tenantId:id(n+1),publisherSubjectId:id(n+2),publisherMembershipId:id(n+3),adminSubjectId:id(n+4),adminMembershipId:id(n+5),opportunityIds:[6,7,8,9,10].map(x=>id(n+x))}),plans=[pair(0,"alpha"),pair(20,"beta")],role="campushub_local_opportunity_"+run,url="postgresql://"+role+":"+"a".repeat(64)+"@127.0.0.1:61234/"+role+"_auth_test";
@@ -23,4 +23,11 @@ describe("DEV-07 exact fictional opportunity review mode",()=>{
   for(const raw of [{...input,confirm:false},{...input,version:0},{...input,tenant:"elsewhere"},{...input,facts:{paymentRequirement:"none"}},{...input,actorMembershipId:id(4)},{...input,operation:"soft_override",reason:"ignore_hard_block"},{...input,operation:"restore"}])expect(parseLocalOpportunityInput(raw)).toBeNull();
   expect(parseLocalOpportunityInput({...input,operation:"soft_override",reason:"independent_confirmation"})?.reason).toBe("independent_confirmation");
  });
+});
+
+it("only the exact local own-campus ordinary source may use the no-audience-write path",()=>{
+ expect(isLocalOpportunityDraftScope(plans[0].tenantId,plans[0].opportunityIds[0],env())).toBe(true);
+ expect(isLocalOpportunityDraftScope(plans[0].tenantId,plans[1].opportunityIds[0],env())).toBe(false);
+ expect(isLocalOpportunityDraftScope(plans[0].tenantId,plans[0].opportunityIds[0],{...env(),NODE_ENV:"production"})).toBe(false);
+ expect(isLocalOpportunityDraftScope(plans[0].tenantId,id(90),env())).toBe(false);
 });
