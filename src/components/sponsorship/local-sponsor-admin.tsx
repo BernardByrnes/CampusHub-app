@@ -57,6 +57,18 @@ export function LocalSponsorAdmin({model}:{model:Model}){
         <p className="mt-3 text-xs leading-5 text-slate-600">As checked at <time dateTime={model.checkedAt}>{windowInfo.checkedLabel}</time>. This is configured timing only; actual student visibility is checked separately. Refresh to see the latest status.</p>
       </> : <p className="mt-2 text-slate-700">Window information unavailable. No student visibility can be confirmed here.</p>}
     </section>
+    {model.metrics&&<section aria-label="Campaign report" className="mt-4 min-w-0 rounded-lg border border-slate-200 bg-white p-3 text-sm wrap-anywhere sm:p-4">
+      <h2 className="text-lg font-semibold">Campaign report</h2>
+      <p className="mt-2 text-slate-700">Fictional whole-flight example only. No real adverts, tracking, individual activity or sponsor login.</p>
+      {model.metrics.status==="ready"?<>
+        <dl className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="min-w-0 rounded-lg bg-slate-50 p-3"><dt className="font-semibold text-slate-700">Views</dt><dd className="mt-1 text-2xl font-bold">{new Intl.NumberFormat("en-GB").format(model.metrics.views)}</dd></div>
+          <div className="min-w-0 rounded-lg bg-slate-50 p-3"><dt className="font-semibold text-slate-700">Clicks</dt><dd className="mt-1 text-2xl font-bold">{new Intl.NumberFormat("en-GB").format(model.metrics.clicks)}</dd></div>
+          <div className="min-w-0 rounded-lg bg-slate-50 p-3"><dt className="font-semibold text-slate-700">Click-through rate</dt><dd className="mt-1 text-2xl font-bold">{new Intl.NumberFormat("en-GB",{style:"percent",maximumFractionDigits:1}).format(model.metrics.clickThroughRate)}</dd></div>
+        </dl>
+        <p className="mt-3 text-xs leading-5 text-slate-600">Views are eligible recorded impressions. Clicks count an eligible impression once if clicked. Rate = clicks divided by views. Staff, preview and automated facts are excluded.</p>
+      </>:<p className="mt-3 rounded-lg bg-slate-100 p-3 font-semibold">{model.metrics.status==="suppressed"?"Report withheld: not enough fictional audience evidence to share totals.":model.metrics.status==="pending"?"Report may be available after the campaign ends if coverage is complete.":"A verified complete fictional report is unavailable."}</p>}
+    </section>}
     {!model.enabled&&<p role="status" className="mt-4 rounded-lg bg-slate-100 p-3">Sponsorship is disabled. Existing approved placements may still be suspended.</p>}
     {error&&<p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-950">{error}</p>}
     {uncertain&&<button type="button" className={secondary+" mt-3"} onClick={()=>window.location.reload()}>Refresh</button>}

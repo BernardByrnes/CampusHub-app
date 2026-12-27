@@ -40,3 +40,11 @@ export function localSponsorFixture(env:Readonly<Record<string,string|undefined>
       intentKey:env.CAMPUSHUB_LOCAL_SPONSOR_INTENT_KEY!,auditKey:env.CAMPUSHUB_LOCAL_SPONSOR_AUDIT_KEY!};
   }catch{return null}
 }
+
+/** Extra explicit synthetic report lane, never a default threshold or actual tracking flag. */
+export function localSponsorReportFixture(env:Readonly<Record<string,string|undefined>>=process.env){
+ const fixture=localSponsorFixture(env);
+ if(!fixture||env.CAMPUSHUB_LOCAL_SPONSOR_METRICS!=="1"||env.CAMPUSHUB_LOCAL_SPONSOR_METRICS_QA_FLOOR!=="10"||
+  Object.entries(env).some(([k,v])=>k.startsWith("CAMPUSHUB_LOCAL_")&&k!=="CAMPUSHUB_LOCAL_SPONSOR"&&k!=="CAMPUSHUB_LOCAL_SPONSOR_METRICS"&&v==="1"))return null;
+ return {fixture,exampleFloor:10 as const};
+}

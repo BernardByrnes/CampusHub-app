@@ -10,7 +10,8 @@ import { sponsorPlacements,sponsors } from "@/server/db/schema";
 import { getAuth,readCurrentMfaSession,lockCurrentMfaSessionInTransaction } from "@/server/auth/auth";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { parseSponsorshipMaterial,projectSponsorshipPlacement,type SponsorshipMaterial,type SponsorshipCard,type SponsorshipPlacement } from "@/domain/sponsorship/sponsorship";
-import { localSponsorFixture } from "@/server/sponsorship/local-sponsor-fixture";
+import { localSponsorFixture,localSponsorReportFixture } from "@/server/sponsorship/local-sponsor-fixture";
+import {projectMaskedSponsorReport,sponsorReportWindow,type LocalSponsorMetricReport} from "@/domain/sponsorship/local-sponsor-report";
 import { createSponsor,createSponsorPlacementDraft,changeSponsorPlacementDraft,approveSponsorPlacementDraft,suspendSponsorPlacement,
   type SyntheticSponsorshipPorts,type SyntheticSponsorshipApprovalPorts,type SyntheticSaveAttempt,type SyntheticAuthorityRequest } from "@/server/repositories/sponsorship-draft-repository";
 import { DrizzleAuditEventRepository } from "@/server/repositories/audit-event-repository";
@@ -194,11 +195,27 @@ async function rows(s:Scope,b:CampusHubDatabase){
   if(ownSponsors.length>1||placements.length>1)return null;
   return {sponsor:ownSponsors[0]??null,placement:placements[0]??null};
 }
+/** No actual event producer or raw pseudonym read: exact masked whole-flight projection only. */
+async function readLocalCampaignReport(s:Scope,b:CampusHubDatabase,data:NonNullable<Awaited<ReturnType<typeof rows>>>,initial:NonNullable<Awaited<ReturnType<typeof authorizeRead>>>):Promise<LocalSponsorMetricReport|null>{
+ const allowed=localSponsorReportFixture();if(!allowed||allowed.fixture.database!==s.fixture.database||allowed.fixture.writer!==s.fixture.writer)return null;
+ if(!s.staff||!data.placement||!data.sponsor)return {status:"unavailable"};
+ const p=data.placement,m=material(p);
+ if(!m||!finite(s.plan,m)||!sponsorMatches(m,data.sponsor)||p.tenantId!==s.plan.tenantId)return {status:"unavailable"};
+ const window=sponsorReportWindow({approved:p.lifecycle==="approved",enabled:initial.enabled,canManage:initial.available.includes("sponsor.manage"),startsAt:m.startsAt,endsAt:m.endsAt,checkedAt:initial.checkedAt});
+ if(window!=="ended")return {status:window};
+ try{
+  const q=await b.execute(sql`SELECT tenant_id,placement_id,status,view_count,click_count FROM sponsor_fixture.campaign_aggregate_report
+   WHERE tenant_id=${s.plan.tenantId} AND placement_id=${p.id} AND placement_version=${p.version}
+    AND flight_start=${m.startsAt}::timestamptz AND flight_end=${m.endsAt}::timestamptz AND qa_floor=${allowed.exampleFloor} LIMIT 2`);
+  return projectMaskedSponsorReport(q.rows,{tenantId:s.plan.tenantId,placementId:p.id});
+ }catch{return {status:"unavailable"}}
+}
 export async function readLocalSponsorAdmin(tenantSlug?:string){
   try{
     const s=await current(tenantSlug);if(!s?.staff)return null;
     const b=await business(s);if(!b)return null;
     const initial=await authorizeRead(s,b),data=initial?await rows(s,b):null;
+    const metrics=initial&&data?await readLocalCampaignReport(s,b,data,initial):null;
     // Re-lock/recheck the actual current authority and clock after row reads
     // before projecting any private draft. Do not expose a prior grant snapshot.
     const grant=data?await authorizeRead(s,b):null;
@@ -207,6 +224,7 @@ export async function readLocalSponsorAdmin(tenantSlug?:string){
     if(data.placement&&(!m||!finite(s.plan,m)||!data.sponsor||!sponsorMatches(m,data.sponsor)))return null;
     return {tenantSlug:s.plan.tenantSlug,tenantName:s.access.request.tenantDisplayName,sponsorName:sponsorName(s.plan),titles:titles(s.plan),
       startsAt:s.plan.startsAt,endsAt:s.plan.endsAt,checkedAt:grant.checkedAt,tenantTimezone:s.access.request.tenantTimezone,available:grant.available,enabled:grant.enabled,
+      ...(metrics?{metrics:grant.enabled&&grant.available.includes("sponsor.manage")?metrics:{status:"unavailable" as const}}:{}),
       sponsor:data.sponsor?{id:data.sponsor.id,name:data.sponsor.name}:null,
       placement:data.placement&&m?{id:data.placement.id,version:data.placement.version,state:data.placement.lifecycle,
         card:card(m),preview:data.placement.lifecycle==="draft"?proof(s,m,data.placement.version):null}:null};
