@@ -11,6 +11,7 @@ import { PublicationRetractionForm, type RetractionState } from "@/components/pu
 import { PublicationCorrectionForm, type RevisionState } from "@/components/publisher/publication-local-correction-form";
 import { localPublicationFixture } from "@/server/publications/local-publication-fixture";
 import { isUuid } from "@/domain/identifiers/uuid";
+import { parseReuseDraftVersion } from "@/components/publisher/publication-draft-fields";
 
 export const metadata: Metadata = { title: "Publications | CampusHub", robots: { index: false, follow: false } };
 
@@ -44,21 +45,25 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   const afterId = params?.after;
   const newDraft = params?.new;
   const previewId = params?.preview;
+  const reuseId = params?.reuse;
+  const reuseVersion = parseReuseDraftVersion(params?.version);
   const correctId = params?.correct;
   const retractId = params?.retract;
-  if ([draftId, afterId, newDraft, previewId, correctId, retractId].filter(value => value !== undefined).length > 1 ||
+  if ([draftId, afterId, newDraft, previewId, correctId, retractId, reuseId].filter(value => value !== undefined).length > 1 ||
       (draftId !== undefined && (typeof draftId !== "string" || !isUuid(draftId))) ||
       (afterId !== undefined && (typeof afterId !== "string" || !isUuid(afterId))) ||
       (previewId !== undefined && (typeof previewId !== "string" || !isUuid(previewId))) ||
       (correctId !== undefined && (typeof correctId !== "string" || !isUuid(correctId))) ||
       (retractId !== undefined && (typeof retractId !== "string" || !isUuid(retractId))) ||
+      (reuseId !== undefined && (typeof reuseId !== "string" || !isUuid(reuseId) || reuseVersion === null)) ||
+      (reuseId === undefined && params?.version !== undefined) ||
       (newDraft !== undefined && newDraft !== "1")) return <PublicationManagementUnavailable />;
 
   const { readOrdinaryPublicationDrafts } = await import("@/server/publications/read-ordinary-publication-drafts");
   const fixturePublisher = localPublicationFixture()
     ? await (await import("@/server/publications/local-publication-publishing")).getLocalPublicationPublisher(await headers(), selectedTenant)
     : null;
-  if ((newDraft !== undefined || previewId !== undefined || correctId !== undefined || retractId !== undefined) && !fixturePublisher) return <PublicationManagementUnavailable />;
+  if ((newDraft !== undefined || previewId !== undefined || correctId !== undefined || retractId !== undefined || reuseId !== undefined) && !fixturePublisher) return <PublicationManagementUnavailable />;
   const correctionEnabled=!!fixturePublisher&&localPublicationFixture()?.revisionEnabled===true;
   if(correctId!==undefined&&!correctionEnabled)return <PublicationManagementUnavailable />;
 
@@ -107,9 +112,15 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
     </main>;
   }
 
-  if (newDraft === "1" && fixturePublisher) {
-    const workspace = await readOrdinaryPublicationDrafts(await headers(), selectedTenant);
-    if (workspace.status !== "LIST") return <PublicationManagementUnavailable />;
+  if ((newDraft === "1" || typeof reuseId === "string") && fixturePublisher) {
+    const reuseTarget = typeof reuseId === "string" && reuseVersion !== null ? { id: reuseId, version: reuseVersion } : null;
+    const reuse = reuseTarget
+      ? await (await import("@/server/publications/local-publication-publishing")).readLocalReusablePublicationDraft(await headers(), selectedTenant, reuseTarget.id, reuseTarget.version)
+      : null;
+    if (reuseTarget && !reuse) return <PublicationManagementUnavailable />;
+    const workspace = reuse ? null : await readOrdinaryPublicationDrafts(await headers(), selectedTenant);
+    if (!reuse && workspace?.status !== "LIST") return <PublicationManagementUnavailable />;
+    const tenantDisplayName = reuse?.tenantDisplayName ?? (workspace?.status === "LIST" ? workspace.tenantDisplayName : "");
     const slug = selectedTenant;
     async function create(_previous: DraftEditorState, form: FormData): Promise<DraftEditorState> {
       "use server";
@@ -117,6 +128,10 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
           (await cookies()).get("campushub-selected-tenant")?.value !== slug) redirect("/publisher/publications");
       const current = await (await import("@/server/publications/local-publication-publishing")).getLocalPublicationPublisher(await headers(), slug);
       if (!current) redirect("/publisher/publications");
+      if (reuseTarget) {
+        const currentReuse = await (await import("@/server/publications/local-publication-publishing")).readLocalReusablePublicationDraft(await headers(), slug, reuseTarget.id, reuseTarget.version);
+        if (!currentReuse) redirect("/publisher/publications");
+      }
       const { saveOrdinaryPublicationDraft } = await import("@/server/publications/save-ordinary-publication-draft");
       const outcome = await saveOrdinaryPublicationDraft(await headers(), slug, { kind: "create", authorOfficeLabel: current.plan.officeLabel }, form);
       if (outcome.outcome === "CREATED") redirect("/publisher/publications");
@@ -124,9 +139,9 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
       return "failed";
     }
     return <main className="mx-auto max-w-4xl px-4 pt-6">
-      <PublicationWorkspaceContext tenantDisplayName={workspace.tenantDisplayName} />
+      <PublicationWorkspaceContext tenantDisplayName={tenantDisplayName} />
       <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
-      <PublicationDraftForm authorOfficeLabel={fixturePublisher.plan.officeLabel} action={create} />
+      <PublicationDraftForm key={reuseTarget ? `reuse:${slug}:${reuseTarget.id}:${reuseTarget.version}` : `new:${slug}`} authorOfficeLabel={fixturePublisher.plan.officeLabel} {...(reuse ? {reusedContent:reuse.content} : {})} action={create} />
     </main>;
   }
 
@@ -163,6 +178,9 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   if (result.status !== "FOUND" || draftId === undefined) return <PublicationManagementUnavailable />;
   const publicationId = draftId;
   const tenantSlug = selectedTenant;
+  const reusable = fixturePublisher && result.draft.authorOfficeLabel === fixturePublisher.plan.officeLabel
+    ? await (await import("@/server/publications/local-publication-publishing")).readLocalReusablePublicationDraft(await headers(), tenantSlug, publicationId, result.draft.version)
+    : null;
 
   async function save(_previous: DraftEditorState, form: FormData): Promise<DraftEditorState> {
     "use server";
@@ -184,6 +202,10 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
     <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName} />
     <p className="mb-2 text-sm leading-6 text-slate-600">Save draft changes before switching universities or signing out.</p>
     <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
+    {reusable && <div className="mb-3 rounded-lg border border-slate-200 bg-white px-3 pb-2">
+      <Link href={`/publisher/publications?reuse=${encodeURIComponent(publicationId)}&version=${result.draft.version}`} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Reuse as new draft</Link>
+      <p className="text-sm text-slate-600">Uses the last saved version, not unsaved edits.</p>
+    </div>}
     <PublicationDraftForm key={`${tenantSlug}:${publicationId}`} authorOfficeLabel={result.draft.authorOfficeLabel} draft={result.draft} action={save} />
   </main>;
 }

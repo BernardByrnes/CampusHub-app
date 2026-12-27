@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Publication } from "@/domain/content/publication";
-import { createOrdinaryPublicationInput, editOrdinaryPublicationInput } from "./publication-draft-fields";
+import { createOrdinaryPublicationInput, editOrdinaryPublicationInput, reusableOrdinaryPublicationContent, parseReuseDraftVersion } from "./publication-draft-fields";
 import { PublicationDraftForm } from "./publication-draft-form";
 
 const draft: Publication = {
@@ -115,5 +115,38 @@ describe("PublicationDraftForm presentation", () => {
     const html = renderToStaticMarkup(<PublicationDraftForm authorOfficeLabel="Office" draft={{ ...draft, lifecycle: "published" }} action={action} />);
     expect(html).not.toContain("<form");
     expect(html).toContain("not available");
+  });
+});
+
+describe("reuse existing ordinary draft content", () => {
+  it("projects only the editable content of the exact matching current own-office draft", () => {
+    expect(reusableOrdinaryPublicationContent(draft,{tenantId:draft.tenantId,officeLabel:draft.authorOfficeLabel,version:3})).toEqual({
+      type:draft.type,title:draft.title,body:draft.body,
+    });
+  });
+  it("refuses stale, foreign-tenant, wrong-office and non-ordinary source rows", () => {
+    const own={tenantId:draft.tenantId,officeLabel:draft.authorOfficeLabel,version:3};
+    expect(reusableOrdinaryPublicationContent(draft,{...own,version:2})).toBeNull();
+    expect(reusableOrdinaryPublicationContent(draft,{...own,tenantId:"other"})).toBeNull();
+    expect(reusableOrdinaryPublicationContent(draft,{...own,officeLabel:"other"})).toBeNull();
+    for (const source of [{...draft,lifecycle:"published" as const},{...draft,audienceMode:"targeted" as const},{...draft,visibility:"PUBLIC" as const}])
+      expect(reusableOrdinaryPublicationContent(source,own)).toBeNull();
+  });
+  it("parses only a safe exact version in a reuse link", () => {
+    expect(parseReuseDraftVersion("3")).toBe(3);
+    for(const input of [undefined,["3"],"0","03","1.5","9007199254740992","1e2"])
+      expect(parseReuseDraftVersion(input)).toBeNull();
+  });
+  it("renders copied unsaved content, not the source ID, version or expiry", () => {
+    const html=renderToStaticMarkup(<PublicationDraftForm authorOfficeLabel="Current office" reusedContent={{type:draft.type,title:draft.title,body:draft.body}} action={async()=>"idle" as const}/>);
+    expect(html).toContain("New publication");
+    expect(html).toContain("separate unpublished draft");
+    expect(html).toContain(draft.title);
+    expect(html).toContain(draft.body);
+    expect(html).toContain("Current office");
+    expect(html).not.toContain(draft.id);
+    expect(html).not.toContain('name="expectedVersion"');
+    expect(html).not.toContain("Editing version");
+    expect(html).not.toContain("Library Office");
   });
 });

@@ -61,3 +61,21 @@ export function editOrdinaryPublicationInput(form: FormData, current: Publicatio
     expiresAt: current.expiresAt,
   });
 }
+
+export type ReusedDraftContent = Pick<Publication, "type" | "title" | "body">;
+
+/** A reuse link names exactly one saved version; no browser supplied authority. */
+export function parseReuseDraftVersion(value: string | string[] | undefined): number | null {
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return null;
+  const version = Number(value);
+  return Number.isSafeInteger(version) ? version : null;
+}
+
+/** Only content moves to a new unsaved form; never metadata or source identity. */
+export function reusableOrdinaryPublicationContent(
+  draft: Publication, scope: Readonly<{ tenantId: string; officeLabel: string; version: number }>,
+): ReusedDraftContent | null {
+  if (!isOrdinaryEditableDraft(draft) || draft.tenantId !== scope.tenantId ||
+      draft.authorOfficeLabel !== scope.officeLabel || draft.version !== scope.version) return null;
+  return { type: draft.type, title: draft.title, body: draft.body };
+}

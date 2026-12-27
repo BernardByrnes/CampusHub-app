@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import type { Publication, PublicationType } from "@/domain/content/publication";
-import { isOrdinaryEditableDraft } from "./publication-draft-fields";
+import { isOrdinaryEditableDraft, type ReusedDraftContent } from "./publication-draft-fields";
 
 export type DraftEditorState = "idle" | "conflict" | "failed" | "invalid";
 
@@ -10,6 +10,7 @@ type PublicationDraftFormProps = Readonly<{
   /** Supplied by an authorized server parent; never accepted as a form field. */
   authorOfficeLabel: string;
   draft?: Publication;
+  reusedContent?: ReusedDraftContent;
   action: (previous: DraftEditorState, form: FormData) => Promise<DraftEditorState>;
   initialState?: DraftEditorState;
 }>;
@@ -17,13 +18,13 @@ type PublicationDraftFormProps = Readonly<{
 const fieldClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
 
 /** Presentation only. The calling server action must authorize every mutation. */
-export function PublicationDraftForm({ authorOfficeLabel, draft, action, initialState = "idle" }: PublicationDraftFormProps) {
+export function PublicationDraftForm({ authorOfficeLabel, draft, reusedContent, action, initialState = "idle" }: PublicationDraftFormProps) {
   const [state, formAction, pending] = useActionState(action, initialState);
   // Controlled fields survive the form reset after a returned action result.
   // Keep the original version even if the server re-renders newer props.
-  const [type, setType] = useState<PublicationType>(draft?.type ?? "notice");
-  const [title, setTitle] = useState(draft?.title ?? "");
-  const [body, setBody] = useState(draft?.body ?? "");
+  const [type, setType] = useState<PublicationType>(draft?.type ?? reusedContent?.type ?? "notice");
+  const [title, setTitle] = useState(draft?.title ?? reusedContent?.title ?? "");
+  const [body, setBody] = useState(draft?.body ?? reusedContent?.body ?? "");
   const [expectedVersion] = useState(draft?.version);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const conflict = state === "conflict";
@@ -50,6 +51,9 @@ export function PublicationDraftForm({ authorOfficeLabel, draft, action, initial
         <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
           Write a campus notice or news story. Saving a draft does not publish it to students.
         </p>
+        {!draft && reusedContent && <p className="mt-3 rounded-lg bg-slate-100 p-3 text-sm leading-6 text-slate-700">
+          Reused saved text. Saving here creates a separate unpublished draft; the original is unchanged.
+        </p>}
       </header>
       <form action={formAction} aria-busy={pending} aria-describedby={errorMessage ? "publication-draft-error" : undefined}
         className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">

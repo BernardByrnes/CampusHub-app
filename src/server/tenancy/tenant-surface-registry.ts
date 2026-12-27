@@ -4782,6 +4782,16 @@ export const tenantSurfaceRegistry = [
     operation: "readLocalPublicationPreview",
   },
   {
+    id: "publication.local-reuse-read",
+    category: "application_service",
+    implementationPath: "src/server/publications/local-publication-publishing.ts",
+    surface: "readLocalReusablePublicationDraft",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Exact fictional Publisher; existing locked create authority and protected same-Tenant ordinary edit reader; exact own office and current requested version, only editable content for an unsaved form.",
+    requiredNegativeTestIds: ["publication.create", "publication.edit"],
+    operation: "readLocalReusablePublicationDraft",
+  },
+  {
     id: "publication.local-publish",
     category: "application_service",
     implementationPath: "src/server/publications/local-publication-publishing.ts",

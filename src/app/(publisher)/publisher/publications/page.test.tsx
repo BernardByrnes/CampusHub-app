@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   save: vi.fn(),
   headers: new Headers(),
+  fixture: vi.fn(), publisher: vi.fn(), reuse: vi.fn(),
 }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/headers", () => ({
@@ -24,6 +25,10 @@ vi.mock("@/server/config/env", () => ({ getServerEnv: () => state.env }));
 vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn(async () => undefined) }));
 vi.mock("@/server/publications/read-ordinary-publication-drafts", () => ({ readOrdinaryPublicationDrafts: state.read }));
 vi.mock("@/server/publications/save-ordinary-publication-draft", () => ({ saveOrdinaryPublicationDraft: state.save }));
+vi.mock("@/server/publications/local-publication-fixture",()=>({localPublicationFixture:state.fixture}));
+vi.mock("@/server/publications/local-publication-publishing",()=>({
+  getLocalPublicationPublisher:state.publisher,readLocalReusablePublicationDraft:state.reuse,
+}));
 
 const tenantDisplayName = "Synthetic Verified University & Campus";
 const draft: Publication = {
@@ -43,6 +48,9 @@ beforeEach(() => {
   state.selectedTenant = "test-campus";
   state.read.mockReset().mockResolvedValue({ status: "LIST", tenantDisplayName, drafts: [], nextAfterId: null });
   state.save.mockReset().mockResolvedValue({ outcome: "UPDATED", publication: draft });
+  state.fixture.mockReset().mockReturnValue(null);
+  state.publisher.mockReset().mockResolvedValue(null);
+  state.reuse.mockReset().mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -137,7 +145,7 @@ describe("isolated ordinary Publisher route", () => {
     state.read.mockResolvedValue({ status: "FOUND", tenantDisplayName, draft });
     const page = await PublisherPublicationsRoute({ searchParams: Promise.resolve({ draft: draft.id }) });
     const children = page.props.children as ReactElement<{ action: (previous: DraftEditorState, form: FormData) => Promise<DraftEditorState> }>[];
-    const editor = children.find(child => typeof child.props.action === "function");
+    const editor = children.find(child => typeof child?.props.action === "function");
       if (!editor) throw new Error("Draft form action missing.");
       return editor.props.action;
   }
@@ -173,5 +181,60 @@ describe("isolated ordinary Publisher route", () => {
     const action = await getSave();
     state.save.mockResolvedValue({ outcome: "DENIED", code: "VERSION_CONFLICT" });
     await expect(action("idle", new FormData())).resolves.toBe("conflict");
+  });
+});
+
+describe("local publisher reuse of a saved draft",()=>{
+  function activate(){
+    state.fixture.mockReturnValue({});
+    state.publisher.mockResolvedValue({plan:{officeLabel:draft.authorOfficeLabel}});
+    state.reuse.mockResolvedValue({tenantDisplayName,authorOfficeLabel:draft.authorOfficeLabel,content:{type:draft.type,title:draft.title,body:draft.body}});
+  }
+  const params={reuse:draft.id,version:"1"};
+  const page=()=>PublisherPublicationsRoute({searchParams:Promise.resolve(params)});
+  async function getCreate(){
+    const view=await page();
+    const children=view.props.children as ReactElement<{action:(previous:DraftEditorState,form:FormData)=>Promise<DraftEditorState>}>[];
+    const editor=children.find(child=>typeof child?.props.action==="function");
+    if(!editor)throw Error("No reuse editor");
+    return editor.props.action;
+  }
+  it("rejects missing fixture, malformed or mixed routes before reading reusable content",async()=>{
+    expect(renderToStaticMarkup(await page())).toContain("Publications unavailable");
+    activate();
+    for(const invalid of [{reuse:draft.id},{...params,version:"01"},{...params,new:"1"},{...params,draft:draft.id},{version:"1"}])
+      expect(renderToStaticMarkup(await PublisherPublicationsRoute({searchParams:Promise.resolve(invalid)}))).toContain("Publications unavailable");
+    expect(state.reuse).not.toHaveBeenCalled();
+  });
+  it("shows the link only when the exact current draft is reusable",async()=>{
+    activate();
+    state.read.mockResolvedValue({status:"FOUND",tenantDisplayName,draft});
+    const render=async()=>renderToStaticMarkup(await PublisherPublicationsRoute({searchParams:Promise.resolve({draft:draft.id})}));
+    expect(await render()).toContain("Reuse as new draft");
+    state.reuse.mockResolvedValue(null);
+    expect(await render()).not.toContain("Reuse as new draft");
+  });
+  it("opens current admitted content without saving and creates using the existing create route only on explicit action",async()=>{
+    activate();const action=await getCreate();
+    expect(state.reuse).toHaveBeenCalledExactlyOnceWith(state.headers,"test-campus",draft.id,1);
+    expect(state.save).not.toHaveBeenCalled();
+    const form=new FormData();form.set("title","New");
+    state.save.mockResolvedValue({outcome:"CREATED"});
+    await expect(action("idle",form)).rejects.toThrow("REDIRECT:/publisher/publications");
+    expect(state.reuse).toHaveBeenCalledTimes(2);
+    expect(state.save).toHaveBeenCalledExactlyOnceWith(state.headers,"test-campus",{kind:"create",authorOfficeLabel:draft.authorOfficeLabel},form);
+  });
+  it("revalidates the source and never creates if it became unavailable",async()=>{
+    activate();const action=await getCreate();
+    state.reuse.mockResolvedValue(null);
+    await expect(action("idle",new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("denies switched tenant without fresh private read or write",async()=>{
+    activate();const action=await getCreate();
+    state.selectedTenant="other-campus";
+    await expect(action("idle",new FormData())).rejects.toThrow("REDIRECT:/publisher/publications");
+    expect(state.reuse).toHaveBeenCalledTimes(1);
+    expect(state.save).not.toHaveBeenCalled();
   });
 });

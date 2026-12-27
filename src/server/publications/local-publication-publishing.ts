@@ -2,6 +2,7 @@ import "server-only";
 
 import { getPublicationAudienceReadinessForTenant } from "@/application/content/publication-audience-readiness";
 import { PublishPublicationService } from "@/application/content/publish-publication";
+import { reusableOrdinaryPublicationContent } from "@/components/publisher/publication-draft-fields";
 import { CAPABILITIES } from "@/domain/authorization/capability";
 import { EnvironmentAuditIntegrityKeyProvider } from "@/domain/audit/audit-integrity-key-provider";
 import { isUuid } from "@/domain/identifiers/uuid";
@@ -113,4 +114,29 @@ export async function publishLocalOrdinaryPublication(
   } catch {
     return { outcome: "DENIED", code: "PERSISTENCE_FAILED" } as const;
   }
+}
+
+/** Read-only local reuse of exactly one authorized, current, own-office draft.
+ * The create gate is the existing locked authority check, not a new grant.
+ * Saving still uses the existing ordinary-create gateway independently.
+ */
+export async function readLocalReusablePublicationDraft(
+  requestHeaders: Headers, tenantSlug: string, publicationId: string, expectedVersion: number,
+) {
+  if (!isUuid(publicationId) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return null;
+  try {
+    const access = await getLocalPublicationPublisher(requestHeaders, tenantSlug);
+    if (!access) return null;
+    const context = access.context;
+    const request = { ...publishCapability(access), capability: CAPABILITIES.PUBLICATION_CREATE } as const;
+    const authorizer = publicationAuthorizer();
+    const decision = await db.transaction(tx => authorizer.authorizePublicationCreateInTransaction(tx, request, access.reference));
+    if (!decision.allowed) return null;
+    const loaded = await readOrdinaryPublicationDrafts(requestHeaders, tenantSlug, publicationId);
+    if (loaded.status !== "FOUND") return null;
+    const content = reusableOrdinaryPublicationContent(loaded.draft, {
+      tenantId: context.tenantId, officeLabel: access.plan.officeLabel, version: expectedVersion,
+    });
+    return content ? { content, tenantDisplayName: loaded.tenantDisplayName, authorOfficeLabel: access.plan.officeLabel } : null;
+  } catch { return null; }
 }
