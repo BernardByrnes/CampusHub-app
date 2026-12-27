@@ -5553,6 +5553,36 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Only current signed MFA exact fictional setup target and scoped readiness; no public or private real university activation.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localRegistrationConfigured","localRegistrationFixture","serializeLocalRegistration"] as const).map(operation=>({
+    id:`auth.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/auth/local-registration-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact exclusive fictional registration target plan and single owned test process; no real role, contact or external sender.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["readLocalRegistrationChoices","applyLocalRegistration","readLocalRegistrationPending"] as const).map(operation=>({
+    id:`auth.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/auth/local-registration.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Only fixed disposable fictional recipient and university choices, atomic one-time owned mailbox account lifecycle, actual verified-email pending same-campus public notice projection; no membership grant.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"auth.local-registration-api",category:"route",
+    implementationPath:"src/app/api/local/registration/route.ts",operation:"POST",surface:"POST /api/local/registration",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact loopback local origin and bounded command shape, fixture-only atomic signup, verification and password reset.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"auth.local-registration-page",category:"route",
+    implementationPath:"src/app/(auth)/registration/page.tsx",operation:"default",surface:"GET /registration",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Only exact local fictional university options, no actual contact or authority input.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"auth.local-registration-campus",category:"route",
+    implementationPath:"src/app/(student)/registration-campus/page.tsx",operation:"default",surface:"GET /registration-campus",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Only current signed verified-email own pending fixed fictional university public notices, no private scope.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   {
     id: "global.auth.sign-out",
     category: "application_service",
@@ -5579,6 +5609,7 @@ export const GOVERNED_SINGLE_FILE_PREFIXES = [
   "src/app/(auth)/select-university/page",
   "src/app/(auth)/join-university/page",
   "src/app/(auth)/account-security/page",
+  "src/app/(auth)/registration/page",
 ] as const;
 
 export const FUTURE_TENANT_SURFACE_CATEGORIES = [

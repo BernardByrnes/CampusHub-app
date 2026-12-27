@@ -7,6 +7,7 @@ import { twoFactor } from "better-auth/plugins";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 
 import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
+import {localRegistrationConfigured,localRegistrationFixture} from "./local-registration-fixture";
 import { getServerEnv } from "@/server/config/env";
 import { db, type CampusHubDatabase } from "@/server/db/client";
 import {
@@ -19,7 +20,7 @@ import {
 
 const AUTH_SESSION_MAX_AGE_SECONDS = 3600;
 
-function createAuth(baseURL: string, secret: string) {
+function createAuth(baseURL: string, secret: string, registration=false) {
   const useSecureCookies = new URL(baseURL).protocol === "https:";
   return betterAuth({
     appName: "CampusHub",
@@ -40,7 +41,7 @@ function createAuth(baseURL: string, secret: string) {
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
-      requireEmailVerification: false,
+      requireEmailVerification: registration,
       minPasswordLength: 12,
     },
     session: {
@@ -120,6 +121,8 @@ export function getAuth(): AuthInstance | null {
     return null;
   }
 
+  const registration=localRegistrationFixture();
+  if(localRegistrationConfigured()&&!registration)return null;
   if (authInstance) {
     return authInstance;
   }
@@ -130,7 +133,7 @@ export function getAuth(): AuthInstance | null {
     return null;
   }
 
-  authInstance = createAuth(baseURL, secret);
+  authInstance = createAuth(baseURL, secret, registration!==null);
   return authInstance;
 }
 

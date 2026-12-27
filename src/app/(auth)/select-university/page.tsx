@@ -11,11 +11,16 @@ import {localGuildAnalyticsActor,localGuildAnalyticsFixture} from "@/server/anal
 import {localProfileFixture} from "@/server/membership/local-profile-fixture";
 import {localDerivedReviewActor} from "@/server/membership/local-derived-review-fixture";
 import {localPendingMembershipActor,localPendingMembershipFixture} from "@/server/membership/local-pending-membership-fixture";
+import {localRegistrationFixture} from "@/server/auth/local-registration-fixture";
 import {localTenantSetupFixture} from "@/server/tenancy/local-tenant-setup-fixture";
 import {localAffiliationActor,localAffiliationFixture} from "@/server/membership/local-affiliation-fixture";
 
 export default async function SelectUniversityPage() {
   await connection();
+  if(localRegistrationFixture()){
+    const pending=await (await import("@/server/auth/local-registration")).readLocalRegistrationPending(await headers());
+    if(pending)redirect("/registration-campus?tenant="+encodeURIComponent(pending.tenant));
+  }
   const result = await readOwnUniversityChoices();
   if (result.status === "AUTH_REQUIRED") redirect("/sign-in");
 

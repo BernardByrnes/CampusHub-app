@@ -1,6 +1,8 @@
 import { toNextJsHandler } from "better-auth/next-js";
 
 import { getAuth } from "@/server/auth/auth";
+import {registrationEmail,registrationPassword} from "@/domain/auth/local-registration";
+import {localRegistrationConfigured,localRegistrationFixture,serializeLocalRegistration} from "@/server/auth/local-registration-fixture";
 import { localMfaFixture, serializeLocalMfa } from "@/server/auth/local-mfa-fixture";
 
 function jsonResponse(body: Readonly<{ message: string }>, status: number) {
@@ -33,7 +35,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function projectProviderResponse(response: Response, isTotp: boolean): Promise<Response> {
+async function projectProviderResponse(response: Response, isTotp: boolean, registration=false): Promise<Response> {
   const headers = providerResponseHeaders(response);
   const unavailable = () => Response.json({ message: "Authentication is unavailable" }, { status: 502, headers });
 
@@ -43,7 +45,7 @@ async function projectProviderResponse(response: Response, isTotp: boolean): Pro
     if (response.status < 400 || response.status > 599) return unavailable();
     return Response.json({
       message: response.status >= 500 ? "Authentication is unavailable" : "Authentication request failed",
-    }, { status: response.status, headers });
+    }, { status: registration&&response.status>=400&&response.status<500&&response.status!==429?401:response.status, headers });
   }
 
   const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
@@ -68,26 +70,34 @@ async function projectProviderResponse(response: Response, isTotp: boolean): Pro
 
 /** Controlled engineering sign-in and TOTP challenge only; no enrollment/reset routes. */
 export async function POST(request: Request): Promise<Response> {
-  const fixture = localMfaFixture();
+  const fixture = localMfaFixture(),registration=localRegistrationFixture();
+  if(localRegistrationConfigured()){
+    if(!registration)return jsonResponse({message:"Authentication is unavailable"},503);
+    if(request.headers.get("host")!==new URL(registration.origin).host||request.headers.get("origin")!==registration.origin)return jsonResponse({message:"Authentication request failed"},403);
+  }
   if (process.env.CAMPUSHUB_LOCAL_MFA === "1") {
     if (!fixture) return jsonResponse({ message: "Authentication is unavailable" }, 503);
     if (request.headers.get("host") !== new URL(fixture.origin).host ||
         request.headers.get("origin") !== fixture.origin) return jsonResponse({ message: "Authentication request failed" }, 403);
   }
   try {
-    return await serializeLocalMfa(() => dispatchAuthPost(request, fixture !== null));
+    return await serializeLocalRegistration(()=>serializeLocalMfa(() => dispatchAuthPost(request, fixture !== null,registration!==null)));
   } catch {
     return jsonResponse({ message: "Authentication is unavailable" }, 503);
   }
 }
 
-async function dispatchAuthPost(request: Request, localMfa: boolean): Promise<Response> {
+async function dispatchAuthPost(request: Request, localMfa: boolean, registration=false): Promise<Response> {
   const pathname = new URL(request.url).pathname;
   const isTotp = pathname === "/api/auth/two-factor/verify-totp";
   if (pathname !== "/api/auth/sign-in/email" && !isTotp) {
     return jsonResponse({ message: "Not found" }, 404);
   }
 
+  if(registration&&!isTotp){
+    let body:unknown;try{body=await request.clone().json()}catch{return jsonResponse({message:"Authentication request failed"},401)}
+    if(!record(body)||Object.keys(body).length!==3||body.rememberMe!==false||!registrationEmail(body.email)||!registrationPassword(body.password))return jsonResponse({message:"Authentication request failed"},401);
+  }
   let auth: ReturnType<typeof getAuth>;
   try {
     auth = getAuth();
@@ -122,9 +132,8 @@ async function dispatchAuthPost(request: Request, localMfa: boolean): Promise<Re
   }
 
   try {
-    return await projectProviderResponse(await toNextJsHandler(auth).POST(request), isTotp);
+    return await projectProviderResponse(await toNextJsHandler(auth).POST(request), isTotp,registration);
   } catch {
     return jsonResponse({ message: "Authentication is unavailable" }, 503);
   }
 }
-

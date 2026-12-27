@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import {localRegistrationFixture} from "@/server/auth/local-registration-fixture";
 import { localMfaFixture } from "@/server/auth/local-mfa-fixture";
 
 import { authContent } from "@/components/auth/auth-content";
@@ -53,6 +54,7 @@ export default function SignInPage() {
       </p>
       <div className="mt-8">
         <SignInForm />
+          {localRegistrationFixture()&&<div className="mt-4 grid gap-2"><Link href="/registration" prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 font-semibold">Create a fictional account</Link><Link href="/registration?mode=reset_request" prefetch={false} className="inline-flex min-h-11 items-center font-semibold underline">Recover password</Link></div>}
         {localMfaFixture() && <Link href="/account-security" prefetch={false}
           className="mt-4 flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">
           Authenticator or recovery help
