@@ -8,13 +8,15 @@ import { notFound,redirect } from "next/navigation";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { localProfileFixture } from "@/server/membership/local-profile-fixture";
+import { localAffiliationFixture } from "@/server/membership/local-affiliation-fixture";
+import { readLocalDerivedReview } from "@/server/membership/local-derived-review";
 import { readLocalOwnProfile } from "@/server/membership/read-local-own-profile";
 
 export const metadata:Metadata={title:"Your profile | CampusHub",robots:{index:false,follow:false}};
 
 export default async function StudentProfileRoute({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
   await connection();
-  const fixture=localProfileFixture();if(!fixture)notFound();
+  const fixture=localProfileFixture(),integrated=localAffiliationFixture()?.integrated===true;if(!fixture&&!integrated)notFound();
   const value=(await searchParams)?.tenant;
   const expectedTenantSlug=typeof value==="string"||value===undefined?value:"";
   const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug});
@@ -23,7 +25,8 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
   const profile=access.status==="READY"?await readLocalOwnProfile(access.tenantSlug):null;
   if(!profile)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Profile unavailable</h1>
     <p className="mt-4">We could not check your profile right now.</p><Link href="/" className="mt-4 inline-flex min-h-11 items-center underline">Campus Home</Link></main>;
-  const editor=fixture.correctionEnabled?await readLocalProfileYearEditor(await headers(),profile.tenantSlug):null;
+  const integratedReview=integrated?await readLocalDerivedReview(await headers(),profile.tenantSlug):null;
+    const editor=fixture?.correctionEnabled?await readLocalProfileYearEditor(await headers(),profile.tenantSlug):null;
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto w-full max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
@@ -49,7 +52,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
           <div className="border-t border-slate-200 pt-4"><dt className="text-sm font-semibold text-slate-700">Academic year</dt><dd className="mt-1 font-semibold">{profile.year.value}</dd>
             {profile.year.value!==profile.year.provenance&&<dd className="mt-1 text-sm text-slate-600">{profile.year.provenance}</dd>}</div>
         </dl>
-        {fixture.reviewEnabled&&<Link href={"/profile-review?tenant="+encodeURIComponent(profile.tenantSlug)} className="mt-4 inline-flex min-h-11 items-center rounded-md border border-slate-400 px-4 py-2 font-semibold underline">Request university-provided correction or membership review</Link>}
+        {(fixture?.reviewEnabled||integratedReview?.status==="ready"&&integratedReview.kind==="student")&&<Link href={"/profile-review?tenant="+encodeURIComponent(profile.tenantSlug)} className="mt-4 inline-flex min-h-11 items-center rounded-md border border-slate-400 px-4 py-2 font-semibold underline">Request university-provided correction or membership review</Link>}
           {fixture.correctionEnabled&&(editor?<ProfileYearEditor key={profile.tenantSlug} tenant={profile.tenantSlug} initial={editor.value} version={editor.version} years={editor.years}/>:<p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">University-provided details stay read-only. A verified correction needs the appropriate review; this local view cannot change them directly.</p>)}
       </section>
       <p className="mt-5 text-sm leading-6 text-slate-700">You do not have to complete optional profile fields to read your campus information.</p>

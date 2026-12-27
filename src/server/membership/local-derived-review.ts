@@ -7,6 +7,7 @@ import type {ProfileFieldProvenance} from "@/domain/membership/membership-audien
 import {profileYearOptions} from "@/domain/membership/own-profile-year-correction";
 import {parseReviewRequest,parseReviewDecision,requestEligible,reviewedTransition,type ReviewKind,type FixedReviewEvidence} from "@/domain/membership/local-derived-review";
 import {localDerivedReviewActor} from "./local-derived-review-fixture";
+import {localAffiliationPreExpiryCurrent} from "./local-affiliation-currentness";
 type Actor=NonNullable<Awaited<ReturnType<typeof localDerivedReviewActor>>>;
 type Reader=Pick<CampusHubDatabase,"select"|"execute">;
 type ReviewResult="submitted"|"existing"|"accepted"|"declined"|"invalid"|"unavailable"|"stale"|"evidence_required"|"failed";
@@ -60,7 +61,7 @@ export async function readLocalDerivedReview(headers:Headers,tenant?:string):Pro
    const proof=await readCurrentMfaSession(headers);
    if(!proof||proof.identitySubjectId!==a.subjectId||proof.sessionId!==a.sessionId||!await currentReviewer(db,a))return {status:"unavailable"};
   }
-  const member=await currentMember(db,a.plan);if(!member||(member.lifecycle!=="verified"&&member.lifecycle!=="stale")||(member.assurance!=="L1"&&member.assurance!=="L2"))return {status:"unavailable"};
+  const member=await currentMember(db,a.plan);if(a.integrated&&!await localAffiliationPreExpiryCurrent(db,a.plan))return {status:"unavailable"};if(!member||(member.lifecycle!=="verified"&&member.lifecycle!=="stale")||(member.assurance!=="L1"&&member.assurance!=="L2"))return {status:"unavailable"};
   const current=await readCase(db,a.plan,undefined,member.version),latest=current??await readCase(db,a.plan),years=[...await yearsFor(db,a.plan)];
   const canAccept=a.kind==="reviewer"&&!!current&&!current.decision&&reviewedTransition(member,{version:current.version,kind:current.kind,year:current.requested_year},years,await readEvidence(db,a.plan,current),"accept").kind==="accepted";
   return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,version:member.version,lifecycle:member.lifecycle,assurance:member.assurance,year:member.lifecycle==="verified"||a.kind==="reviewer"?member.year:null,provenance:member.lifecycle==="verified"||a.kind==="reviewer"?member.provenance:null,years,case:latest,canAccept};
@@ -70,10 +71,10 @@ export async function readLocalDerivedReview(headers:Headers,tenant?:string):Pro
 export async function requestLocalDerivedReview(headers:Headers,raw:unknown):Promise<ReviewResult>{
  const input=parseReviewRequest(raw);if(!input)return "invalid";
  try{
-  const a=await localDerivedReviewActor(headers,input.tenant);if(a?.kind!=="student")return "unavailable";
+  const a=await localDerivedReviewActor(headers,input.tenant);if(a?.kind!=="student"||a.integrated&&input.kind!=="derived_year")return "unavailable";
   return await db.transaction(async tx=>{
    if(!await currentTenant(tx,a)||!await currentSession(tx,a,true))return "unavailable";
-   const member=await currentMember(tx,a.plan,true);if(!member||!await currentSession(tx,a,true))return "unavailable";
+   const member=await currentMember(tx,a.plan,true);if(!member||!await currentSession(tx,a,true)||a.integrated&&!await localAffiliationPreExpiryCurrent(tx,a.plan))return "unavailable";
    if(member.version!==input.version)return "stale";
    if(!requestEligible(member,input,await yearsFor(tx,a.plan)))return "invalid";
    if(await readCase(tx,a.plan,undefined,member.version))return "existing";
@@ -92,8 +93,8 @@ export async function decideLocalDerivedReview(headers:Headers,raw:unknown):Prom
   return await db.transaction(async tx=>{
    if(!await currentTenant(tx,a)||!await currentReviewer(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
    const member=await currentMember(tx,a.plan,true);
-   if(!member||!await currentTenant(tx,a)||!await currentReviewer(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
-   const c=await readCase(tx,a.plan,input.requestId);if(!c)return "unavailable";
+   if(!member||!await currentTenant(tx,a)||!await currentReviewer(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof)||a.integrated&&!await localAffiliationPreExpiryCurrent(tx,a.plan))return "unavailable";
+   const c=await readCase(tx,a.plan,input.requestId);if(!c||a.integrated&&c.kind!=="derived_year")return "unavailable";
    if(c.decision)return "existing";
    if(member.version!==input.version||member.version!==c.version)return "stale";
    const evidence=await readEvidence(tx,a.plan,c),next=reviewedTransition(member,{version:c.version,kind:c.kind,year:c.requested_year},await yearsFor(tx,a.plan),evidence,input.decision);

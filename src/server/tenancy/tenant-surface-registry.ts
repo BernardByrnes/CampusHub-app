@@ -5417,13 +5417,13 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exact finite explicit own current dispute input; canonical server-owned local actor and held/version recheck.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
-  ...(["localAffiliationConfigured","localAffiliationFixture","localAffiliationActor"] as const).map(operation=>({
+  ...(["localAffiliationConfigured","localAffiliationFixture","localAffiliationActor","localAffiliationReviewActor"] as const).map(operation=>({
     id:`membership.local-affiliation-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/membership/local-affiliation-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
     isolationStrategy:"Exact owned local loopback fixture and current signed own fictional dual-tenant identity only; malformed fixture fails closed and no real role.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   })),
-  ...(["localAffiliationContextCode","readLocalOwnAffiliation","submitLocalAffiliationRenewal"] as const).map(operation=>({
+  ...(["localAffiliationContextCode","readLocalOwnAffiliation","submitLocalAffiliationRenewal","localAffiliationPreExpiryCurrent","readLocalCurrentnessReviewer","decideLocalCurrentnessRenewal"] as const).map(operation=>({
     id:`membership.local-affiliation-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/membership/local-affiliation-currentness.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
     isolationStrategy:"Exact fixed local tenant/member and owner year marker; due private cutoff, own automatic typed immutable expiry/renewal without assurance change, guest only through anonymous public read policy.",
@@ -5439,6 +5439,18 @@ export const tenantSurfaceRegistry = [
     id:"membership.local-affiliation-route",category:"route",implementationPath:"src/app/(student)/membership-renewal/page.tsx",
     operation:"default",surface:"GET /membership-renewal",tenantScope:"TENANT_SCOPED",
     isolationStrategy:"Exact own signed fictional dual-tenant status and current public-only view; no guessed foreign data, no actual graduation or real role.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"membership.local-currentness-review-action",category:"application_service",implementationPath:"src/server/membership/local-affiliation-review-actions.ts",
+    operation:"decideLocalRenewalAction",surface:"decideLocalRenewalAction",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Explicit current independently signed fictional review with fixed owner scoped evidence, exact prior expiry/request/version and no real authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"membership.local-currentness-review-route",category:"route",implementationPath:"src/app/(student)/membership-currentness-review/page.tsx",
+    operation:"default",surface:"GET /membership-currentness-review",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Only exact current fixture reviewer with actual MFA and own tenant scope; no real role or cross-campus identity.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
   ...(["readLocalBulkRosterQueue","approveLocalBulkRoster"] as const).map(operation=>({

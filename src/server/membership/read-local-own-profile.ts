@@ -6,16 +6,18 @@ import { db } from "@/server/db/client";
 import { campuses } from "@/server/db/schema";
 import { profileAssuranceText,profileProvenanceText } from "@/domain/membership/own-profile-display";
 import { localProfileFixture } from "./local-profile-fixture";
+import { localAffiliationFixture } from "./local-affiliation-fixture";
 
 /** A projection of existing current own fictional Membership facts, never an editor. */
 export async function readLocalOwnProfile(tenantSlug:string){
   try{
-    const plan=localProfileFixture()?.plans.find(p=>p.tenantSlug===tenantSlug);
-    if(!plan)return null;
+    const profile=localProfileFixture(),affiliation=localAffiliationFixture();
+    if(!profile&&!affiliation?.integrated)return null;
     const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug:tenantSlug});
     if(access.status!=="READY")return null;
     const current=access.request.context;
-    if(current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==plan.studentId||
+    const plan=profile?.plans.find(p=>p.tenantSlug===tenantSlug)??(affiliation?.integrated?affiliation.plans.find(p=>p.tenantSlug===tenantSlug&&p.tenantId===current.tenantId&&p.membershipId===current.membershipId&&p.subjectId===current.identitySubjectId):null);
+    if(!plan||current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==("studentId" in plan?plan.studentId:plan.subjectId)||
       current.tenantStatus!=="active"||current.membershipStatus!=="verified")return null;
     const repository=new DrizzleMembershipRepository();
     const membership=await repository.findMembershipByIdForTenant(current.tenantId,current.membershipId);

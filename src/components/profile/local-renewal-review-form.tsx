@@ -1,0 +1,17 @@
+"use client";
+import {useActionState,useEffect,useRef,useState} from "react";
+import {decideLocalRenewalAction,type LocalRenewalReviewReceipt} from "@/server/membership/local-affiliation-review-actions";
+const messages={accepted:"Renewal approved. The fictional student's current membership has been restored.",declined:"Review declined. The existing guest-only status is unchanged.",existing:"This renewal already has a decision. Refresh for the current result.",stale:"The membership changed. Refresh before deciding.",invalid:"Select and confirm a valid decision.",evidence_required:"Current matching fictional evidence is unavailable. No membership change.",unavailable:"This signed local review is unavailable. Sign in again if needed.",failed:"The renewal decision could not be saved. Nothing was confirmed."};
+export function LocalRenewalReviewForm({tenant,membershipId,version,canAccept}:{tenant:string;membershipId:string;version:string;canAccept:boolean}){
+ const [receipt,action,pending]=useActionState(decideLocalRenewalAction,{status:"idle",generation:0} as LocalRenewalReviewReceipt),[choice,setChoice]=useState<"accept"|"decline">(canAccept?"accept":"decline"),[confirmed,setConfirmed]=useState(false),result=useRef<HTMLParagraphElement>(null);
+ useEffect(()=>{if(receipt.status!=="idle")result.current?.focus()},[receipt]);
+ const done=["accepted","declined","existing","stale","unavailable"].includes(receipt.status),blocked=pending||done;
+ return <form aria-label="Decide membership renewal" key={receipt.generation} action={action} className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+ <input type="hidden" name="tenant" value={tenant}/><input type="hidden" name="membershipId" value={membershipId}/><input type="hidden" name="version" value={version}/>
+ <h2 className="text-xl font-semibold">Decide this renewal</h2><p className="text-sm leading-6">{canAccept?"Current fixed fictional evidence supports restoring the existing assurance.":"No current matching fictional evidence supports approval. Decline keeps guest-only status; or wait for evidence."} No real verification or role is granted.</p>
+ <label htmlFor="renewal-choice" className="block font-semibold">Decision</label><select id="renewal-choice" name="decision" value={choice} disabled={blocked} onChange={e=>setChoice(e.target.value as typeof choice)} className="min-h-11 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 py-2"><option value="decline">Decline</option>{canAccept&&<option value="accept">Approve renewal</option>}</select>
+ <label className="flex items-start gap-2 text-sm leading-6"><input type="checkbox" name="confirmation" value="yes" checked={confirmed} disabled={blocked} onChange={e=>setConfirmed(e.target.checked)} className="mt-1 h-5 w-5 shrink-0"/>I reviewed this current fictional case and confirm the decision.</label>
+ <div className="flex flex-wrap gap-2"><button disabled={!confirmed||blocked||choice==="accept"&&!canAccept} className="min-h-11 max-w-full rounded-lg bg-teal-800 px-4 py-2 font-semibold text-white disabled:opacity-50">{pending?"Saving…":"Save renewal decision"}</button><button type="button" className="min-h-11 max-w-full rounded-lg border border-slate-400 px-4 py-2 font-semibold" onClick={()=>window.location.reload()}>Refresh case</button></div>
+ {receipt.status!=="idle"&&<p ref={result} role="status" tabIndex={-1} className="rounded-lg bg-slate-100 p-3 text-sm font-semibold text-slate-900">{messages[receipt.status]}</p>}
+ </form>
+}

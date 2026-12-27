@@ -17,6 +17,7 @@ import { localSponsorFixture } from "@/server/sponsorship/local-sponsor-fixture"
 import { localSaveFixture } from "@/server/opportunities/local-save-fixture";
 import { localNotificationCentrePlans } from "@/server/notifications/local-notifications-fixture";
 import { localProfileFixture } from "@/server/membership/local-profile-fixture";
+import { localAffiliationFixture } from "@/server/membership/local-affiliation-fixture";
 import { isIsolatedPlayEngineeringWorkspace } from "@/server/play/play-engineering-workspace";
 import { campusHomeContent } from "@/components/campus-home/campus-home-content";
 import {
@@ -236,6 +237,7 @@ export default async function StudentHomePage({
   const unread=localNotificationCentrePlans()?await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug):null;
   const profilePlan=localProfileFixture()?.plans.find(plan=>plan.tenantSlug===access.tenantSlug&&plan.tenantId===access.request.context.tenantId&&
     plan.membershipId===access.request.context.membershipId&&plan.studentId===access.request.context.identitySubjectId);
+  const affiliation=localAffiliationFixture(),ownAffiliation=affiliation?.integrated&&affiliation.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
   return (
     <CampusHomePage
       tenantSlug={access.tenantSlug}
@@ -244,7 +246,7 @@ export default async function StudentHomePage({
       showLocalPlay={isIsolatedPlayEngineeringWorkspace()}
       {...(localSaveFixture() ? {showLocalSave:true}: {})}
       {...(unread!==null?{localNotificationUnread:unread}:{})}
-      {...(profilePlan?{showLocalProfile:true}:{})}
+      {...(profilePlan||ownAffiliation?{showLocalProfile:true}:{})}
       {...(sponsorAdmin ? {showLocalSponsorAdmin:true}: {})}
       {...(localSponsorCard ? {localSponsorCard}: {})}
         items={result.items}

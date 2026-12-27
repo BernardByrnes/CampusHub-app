@@ -28,3 +28,13 @@ it("missing/malformed facts or inconsistent canonical identity/version/assurance
  setup();for(const value of [[],[{...f,reference_year:2019}],[f,f],[{...f,source:"unknown"}],[{...f,db_now_ms:"1798365600000"}],[{...f,db_now_ms:new Date()}],[{...f,db_now_ms:NaN}]]){execute.mockResolvedValue({rows:value});expect(await localAffiliationContextCode(context)).toBe("TENANT_SCOPE_NOT_FOUND")}
  execute.mockResolvedValue({rows:[f]});limit.mockResolvedValue([{...current,assurance:"L1"}]);expect(await localAffiliationContextCode(context)).toBe("TENANT_SCOPE_NOT_FOUND");
 });
+
+it("integrated accepted exact renewal restores current context only for its effective review year, then blocks later years",async()=>{
+ setup();fixture.mockReturnValue({plans:[plan],integrated:true});
+ const prior="2026-12-27T10:00:00.000000Z",restored="2026-12-27T10:00:00.000002Z";
+ limit.mockResolvedValue([{...current,version:restored}]);
+ const reviewed={...f,reference_year:2026,expiry_admission_year:2020,expiry_reference_year:2026,previous_version:prior,expiry_version:version,renewal_version:version,decision:"accepted",decision_previous_version:version,decision_new_version:restored,decision_year:2026,decision_assurance:"L2"};
+ execute.mockResolvedValue({rows:[reviewed]});expect(await localAffiliationContextCode(context)).toBeNull();
+ execute.mockResolvedValue({rows:[{...reviewed,reference_year:2027}]});expect(await localAffiliationContextCode(context)).toBe("MEMBERSHIP_RENEWAL_DUE");
+ for(const changed of [{...reviewed,decision:"declined"},{...reviewed,decision_new_version:version},{...reviewed,decision_assurance:"L1"},{...reviewed,renewal_version:null},{...reviewed,reference_year:2025}]){execute.mockResolvedValue({rows:[changed]});expect(await localAffiliationContextCode(context)).toBe("TENANT_SCOPE_NOT_FOUND")}
+});

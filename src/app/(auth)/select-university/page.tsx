@@ -28,7 +28,11 @@ export default async function SelectUniversityPage() {
   const roster=rosterView?.status==="ready"?rosterView:null;
   const bulkView=localPendingMembershipFixture()?.bulkEnabled?await (await import("@/server/membership/local-roster-review")).readLocalBulkRosterQueue(await headers()):null;
   const bulk=bulkView?.status==="ready"?bulkView:null;
-  const affiliationActor=localAffiliationFixture()?await localAffiliationActor(await headers()):null;
+  const affiliation=localAffiliationFixture(),affiliationActor=affiliation?await localAffiliationActor(await headers()):null;
+    const derivedView=affiliation?.integrated?await (await import("@/server/membership/local-derived-review")).readLocalDerivedReview(await headers()):null;
+    const integratedDerived=derivedView?.status==="ready"?derivedView:null;
+    const renewalView=affiliation?.integrated?await (await import("@/server/membership/local-affiliation-currentness")).readLocalCurrentnessReviewer(await headers()):null;
+    const renewalReviewer=renewalView?.status==="ready"?renewalView:null;
   const catalogueView=localPendingMembershipFixture()?.catalogueEnabled?await (await import("@/server/membership/local-catalogue-settings")).readLocalCatalogueSettings(await headers()):null;
   const catalogue=catalogueView?.status==="ready"?catalogueView:null;
   const analyticsActor=localGuildAnalyticsFixture()?await localGuildAnalyticsActor(await headers()):null;
@@ -38,8 +42,10 @@ export default async function SelectUniversityPage() {
       choices={result.status === "READY" ? result.choices : []}
       incomplete={result.status === "READY" && result.incomplete}
       unavailable={result.status === "UNAVAILABLE"}
-      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue || bulk || affiliationActor ? { extra: <div className="grid gap-3">
+      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue || bulk || affiliationActor || integratedDerived || renewalReviewer ? { extra: <div className="grid gap-3">
           {affiliationActor && <Link href="/membership-renewal" prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Check membership currentness</Link>}
+          {integratedDerived && <Link href={"/profile-review?tenant="+encodeURIComponent(integratedDerived.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">{integratedDerived.kind==="student"?"Request academic correction":"Review fictional academic correction"}</Link>}
+          {renewalReviewer && <Link href={"/membership-currentness-review?tenant="+encodeURIComponent(renewalReviewer.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Review fictional renewal</Link>}
           {bulk && <Link href={"/membership-review-queue?tenant="+encodeURIComponent(bulk.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Membership review queue</Link>}
           {catalogue && <Link href={"/academic-catalogue?tenant="+encodeURIComponent(catalogue.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Academic catalogue settings</Link>}
           {roster && <Link href={"/membership-roster-review?tenant="+encodeURIComponent(roster.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">{roster.kind==="student"?"Membership request status":"Review fictional roster match"}</Link>}
