@@ -7,9 +7,9 @@ const rate=(value:number|null)=>value===null?"Unavailable":value.toFixed(1)+"%";
 export function FictionalAggregatePanel({report}:{report:FictionalAggregateReport}){
  const campus=report.tenant==="alpha"?"Fictional Lakeview":"Fictional Hillcrest";
  const cells=[{name:"Registered students",value:report.registered},{name:"Verified students",value:report.verified},{name:"Weekly active",value:report.weeklyActive},{name:"Returning students",value:report.returning},{name:"Published notices",value:report.published}];
- return <section aria-labelledby="analytics-heading" className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 text-slate-950 wrap-anywhere sm:p-6">
+ return <section aria-labelledby="analytics-heading" className="min-w-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-950 wrap-anywhere sm:p-6">
  <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Illustrative analytics only · generated from fixed invented records, not actual student tracking or a production reporting policy.</p>
- <h1 id="analytics-heading" className="text-2xl font-semibold sm:text-3xl">Guild overview</h1>
+ <h1 id="analytics-heading" className="text-xl font-semibold sm:text-3xl">Guild overview</h1>
  <p className="mt-2 font-semibold text-teal-900">{campus}</p><p className="my-3 text-sm text-slate-700">One fixed example week compared with the previous week. Figures are scoped to the selected fictional university; small or unknown groups are unavailable.</p>
  <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{cells.map(c=><div key={c.name} className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4"><dt className="text-sm font-semibold">{c.name}</dt><dd className="mt-2 text-2xl font-bold text-teal-950">{amount(c.value)}</dd></div>)}</dl>
  <h2 className="mb-3 mt-6 text-xl font-semibold">Notice performance</h2>
