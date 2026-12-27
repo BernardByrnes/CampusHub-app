@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { headers } from "next/headers";
+import {readLocalProfileYearEditor} from "@/server/membership/local-profile-year-correction";
+import {ProfileYearEditor} from "@/components/profile/profile-year-editor";
 import { notFound,redirect } from "next/navigation";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
@@ -11,7 +14,7 @@ export const metadata:Metadata={title:"Your profile | CampusHub",robots:{index:f
 
 export default async function StudentProfileRoute({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
   await connection();
-  if(!localProfileFixture())notFound();
+  const fixture=localProfileFixture();if(!fixture)notFound();
   const value=(await searchParams)?.tenant;
   const expectedTenantSlug=typeof value==="string"||value===undefined?value:"";
   const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug});
@@ -20,6 +23,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
   const profile=access.status==="READY"?await readLocalOwnProfile(access.tenantSlug):null;
   if(!profile)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Profile unavailable</h1>
     <p className="mt-4">We could not check your profile right now.</p><Link href="/" className="mt-4 inline-flex min-h-11 items-center underline">Campus Home</Link></main>;
+  const editor=fixture.correctionEnabled?await readLocalProfileYearEditor(await headers(),profile.tenantSlug):null;
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto w-full max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
@@ -29,7 +33,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
       <Link prefetch={false} href={"/?tenant="+encodeURIComponent(profile.tenantSlug)} className="mb-4 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">← Campus Home</Link>
       <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Your profile</h1>
       <p className="mt-3 text-slate-700">A summary of your membership at this university and where the existing details came from.</p>
-      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional details only. This view is read-only.</p>
+      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional details only. {fixture.correctionEnabled?"Only your own stated academic year may be changed here.":"This view is read-only."}</p>
       <section aria-labelledby="membership-heading" className="mt-7 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <h2 id="membership-heading" className="text-xl font-semibold">Membership</h2>
         <dl className="mt-4 space-y-5">
@@ -45,6 +49,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
           <div className="border-t border-slate-200 pt-4"><dt className="text-sm font-semibold text-slate-700">Academic year</dt><dd className="mt-1 font-semibold">{profile.year.value}</dd>
             {profile.year.value!==profile.year.provenance&&<dd className="mt-1 text-sm text-slate-600">{profile.year.provenance}</dd>}</div>
         </dl>
+        {fixture.correctionEnabled&&(editor?<ProfileYearEditor key={profile.tenantSlug} tenant={profile.tenantSlug} initial={editor.value} version={editor.version} years={editor.years}/>:<p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">University-provided details stay read-only. A verified correction needs the appropriate review; this local view cannot change them directly.</p>)}
       </section>
       <p className="mt-5 text-sm leading-6 text-slate-700">You do not have to complete optional profile fields to read your campus information.</p>
     </div>
