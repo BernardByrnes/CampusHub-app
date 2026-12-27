@@ -54,4 +54,28 @@ describe("fixture-only affiliation workflow (not application authority)",()=>{
   expect(s.revision).toBe(2);expect(s.requests.length).toBe(5);
   expect(executeFixture(s,0,accept).ok).toBe(false);
  });
+ it("revises only the selected pending invented applicant with stable ID and immutable prior academic version",()=>{
+  const created=executeFixture(initialFixture(),0,request).state;
+  const original=created.requests.find(r=>r.id==="sample-new-a");
+  expect(original).toMatchObject({version:1,history:[]});
+  const edit={type:"edit-request",tenant:"alpha",sample:"new-a",requestId:"sample-new-a",requestVersion:1,academic:{division:"business",programme:"commerce",year:"2025",schedule:"Day"}};
+  const result=executeFixture(created,created.revision,edit);expect(result.ok).toBe(true);
+  const row=result.state.requests.find(r=>r.id==="sample-new-a");
+  expect(row).toMatchObject({id:"sample-new-a",version:2,status:"pending",evidence:"missing",academic:edit.academic,history:[{version:1,academic:request.academic}]});
+  expect(original).toMatchObject({version:1,academic:request.academic,history:[]});
+  expect(result.state.access).toBe("public-example-only");expect(pendingRows(result.state,"alpha",{programme:"commerce",year:"2025"}).map(r=>r.id)).toEqual(["alpha-b","sample-new-a"]);
+  expect(executeFixture(result.state,result.state.revision,{...edit,requestVersion:2}).state).toBe(result.state);
+ });
+ it("denies stale global and request versions, other sample/tenant, retired choices, nonpending and fake evidence",()=>{
+  const created=executeFixture(initialFixture(),0,request).state,base={type:"edit-request",tenant:"alpha",sample:"new-a",requestId:"sample-new-a",requestVersion:1,academic:{division:"business",programme:"commerce",year:"2025",schedule:"Day"}};
+  for(const c of [{...base,requestVersion:2},{...base,requestId:"sample-new-a2"},{...base,sample:"new-a2"},{...base,tenant:"beta"},{...base,requestId:"alpha-a"},{...base,evidence:"ready"}]){
+   const r=executeFixture(created,created.revision,c);expect(r.ok).toBe(false);expect(r.state).toBe(created);
+  }
+  expect(executeFixture(created,0,base).state).toBe(created);
+  const retired=executeFixture(created,created.revision,{type:"retire",tenant:"alpha",programme:"commerce"}).state;
+  expect(executeFixture(retired,retired.revision,base).state).toBe(retired);
+  const decided={...created,requests:created.requests.map(r=>r.id==="sample-new-a"?{...r,status:"illustrated-declined" as const}:r)};
+  expect(executeFixture(decided,decided.revision,base).state).toBe(decided);
+ });
+
 });

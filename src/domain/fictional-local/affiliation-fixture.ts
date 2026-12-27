@@ -2,7 +2,7 @@
 export type ExampleTenant="alpha"|"beta";
 export type AcademicChoice={division:string;programme:string;year:string;schedule:string};
 export type ExampleProgramme={tenant:ExampleTenant;division:string;id:string;label:string;schedules:readonly string[];retired:boolean};
-export type ExampleRequest={tenant:ExampleTenant;id:string;label:string;academic:AcademicChoice;evidence:"ready"|"missing"|"conflict";status:"pending"|"illustrated-accepted"|"illustrated-declined"};
+export type ExampleRequest={tenant:ExampleTenant;id:string;label:string;academic:AcademicChoice;version:number;history:ReadonlyArray<{version:number;academic:AcademicChoice}>;evidence:"ready"|"missing"|"conflict";status:"pending"|"illustrated-accepted"|"illustrated-declined"};
 export type ExampleFilter={programme:string;year:string};
 export type Fixture={revision:number;access:"public-example-only";programmes:ExampleProgramme[];requests:ExampleRequest[]};
 export type FixtureResult={ok:true;state:Fixture}|{ok:false;state:Fixture;error:string};
@@ -12,7 +12,7 @@ const divisions=[{tenant:"alpha",id:"science",label:"Example Science"},{tenant:"
 export const EXAMPLE_YEARS=["2023","2024","2025","2026"] as const;
 const newProgramme=(tenant:ExampleTenant,division:string,id:string,label:string,schedules:string[]):ExampleProgramme=>({tenant,division,id,label,schedules,retired:false});
 const academic=(division:string,programme:string,year:string,schedule:string):AcademicChoice=>({division,programme,year,schedule});
-const newRequest=(tenant:ExampleTenant,id:string,label:string,choice:AcademicChoice,evidence:ExampleRequest["evidence"]):ExampleRequest=>({tenant,id,label,academic:choice,evidence,status:"pending"});
+const newRequest=(tenant:ExampleTenant,id:string,label:string,choice:AcademicChoice,evidence:ExampleRequest["evidence"]):ExampleRequest=>({tenant,id,label,academic:choice,version:1,history:[],evidence,status:"pending"});
 export function initialFixture():Fixture{return {
  revision:0,access:"public-example-only",
  programmes:[newProgramme("alpha","science","computing","Example Computing",["Day","Evening"]),newProgramme("alpha","business","commerce","Example Commerce",["Day"]),newProgramme("beta","arts","design","Example Design",["Day"])],
@@ -83,6 +83,15 @@ export function executeFixture(s:Fixture,expectedRevision:unknown,c:unknown):Fix
   if(a.tenant!==t||!choice)return denied(s,"Choose current academic examples in the selected university.");
   if(s.requests.some(r=>r.id===id))return denied(s,"This sample already has a request.");
   return next(s,{requests:[...s.requests,newRequest(t,id,a.label,choice,"missing")]});
+ }
+ case "edit-request":{
+  if(!exact(c,["type","tenant","sample","requestId","requestVersion","academic"])||typeof c.sample!=="string"||!Object.hasOwn(sampleFacts,c.sample))return denied(s,"Choose the same fixed applicant example.");
+  const a=sampleFacts[c.sample as keyof typeof sampleFacts],id="sample-"+c.sample;
+  const row=s.requests.find(r=>r.id===id&&r.tenant===t);
+  if(a.tenant!==t||c.requestId!==id||!row||row.status!=="pending"||row.evidence!=="missing"||c.requestVersion!==row.version)return denied(s,"Only the current pending sample request can be corrected.");
+  const choice=parseAcademic(s,t,c.academic);if(!choice)return denied(s,"Choose current academic examples in the selected university.");
+  if(Object.keys(choice).every(k=>choice[k as keyof AcademicChoice]===row.academic[k as keyof AcademicChoice]))return denied(s,"No sample details changed.");
+  return next(s,{requests:s.requests.map(r=>r===row?{...r,academic:choice,version:r.version+1,history:[...r.history,{version:r.version,academic:{...r.academic}}]}:r)});
  }
  case "decision":{
   if(!exact(c,["type","tenant","ids","filter","confirm","outcome"])||!validIds(c.ids)||c.confirm!==true||(c.outcome!=="illustrated-accepted"&&c.outcome!=="illustrated-declined"))return denied(s,"Review the exact selected sample rows before confirming.");
