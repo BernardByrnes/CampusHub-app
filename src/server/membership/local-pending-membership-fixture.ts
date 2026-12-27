@@ -1,6 +1,5 @@
 import "server-only";
 import {isUuid} from "@/domain/identifiers/uuid";
-import {getAuth} from "@/server/auth/auth";
 type TenantPlan=Readonly<{id:string;slug:string;admissionYears:readonly number[];schedules:readonly {programmeId:string;values:readonly ("day"|"evening")[]}[]}>;
 type PendingPlan=Readonly<{subjects:readonly string[];tenants:readonly TenantPlan[]}>;
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -28,7 +27,7 @@ export function localPendingMembershipFixture(env:Readonly<Record<string,string|
 export async function localPendingMembershipActor(requestHeaders:Headers){
  try{
   const fixture=localPendingMembershipFixture();if(!fixture||requestHeaders.get("host")!==new URL(fixture.origin).host)return null;
-  const auth=getAuth();if(!auth)return null;
+  const {getAuth}=await import("@/server/auth/auth");const auth=getAuth();if(!auth)return null;
   const current=await auth.api.getSession({headers:requestHeaders,query:{disableCookieCache:true}});
   if(!current||!fixture.plan.subjects.includes(current.user.id)||!current.user.email.endsWith("@example.invalid")||!current.user.emailVerified||current.session.userId!==current.user.id||typeof current.session.id!=="string"||!current.session.id)return null;
   return {subjectId:current.user.id,sessionId:current.session.id,plan:fixture.plan};

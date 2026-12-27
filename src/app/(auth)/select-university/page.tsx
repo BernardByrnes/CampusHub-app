@@ -7,7 +7,7 @@ import { SelectUniversityForm } from "@/components/auth/select-university-form";
 import { localUniversityJoinFixture } from "@/server/auth/local-university-join";
 import { localMfaFixture } from "@/server/auth/local-mfa-fixture";
 import { readOwnUniversityChoices } from "@/server/auth/read-own-university-choices";
-import {localPendingMembershipActor} from "@/server/membership/local-pending-membership-fixture";
+import {localPendingMembershipActor,localPendingMembershipFixture} from "@/server/membership/local-pending-membership-fixture";
 
 export default async function SelectUniversityPage() {
   await connection();
@@ -18,7 +18,7 @@ export default async function SelectUniversityPage() {
   const showJoin = fixture !== null && (await headers()).get("host") === new URL(fixture.origin).host;
   const mfa = localMfaFixture();
   const showSecurity = mfa !== null && (await headers()).get("host") === new URL(mfa.origin).host;
-  const showPendingRequest=(await localPendingMembershipActor(await headers()))!==null;
+  const showPendingRequest=localPendingMembershipFixture()!==null&&(await localPendingMembershipActor(await headers()))!==null;
 
   return (
     <SelectUniversityForm

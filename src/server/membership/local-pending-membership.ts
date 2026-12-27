@@ -65,10 +65,12 @@ export async function submitLocalPendingMembership(requestHeaders:Headers,raw:un
    if(await existingMember(tx,plan.id,actor.subjectId))return "existing" as const;
    const catalogue=await readCatalogue(tx,plan);if(!catalogue||!pendingMembershipChoicesMatch(input,catalogue))return "invalid" as const;
    if((await session()).length!==1)return "unavailable" as const;
-   const inserted=await tx.insert(memberships).values({tenantId:plan.id,identitySubjectId:actor.subjectId,assuranceLevel:"L0",lifecycle:"pending_review",campusId:input.campusId,campusProvenance:"self_declared",academicDivisionId:input.divisionId,academicDivisionProvenance:input.divisionId?"self_declared":"optional",programmeId:input.programmeId,programmeProvenance:input.programmeId?"self_declared":"optional"})
-    .onConflictDoNothing({target:[memberships.tenantId,memberships.identitySubjectId]}).returning({id:memberships.id,lifecycle:memberships.lifecycle,assurance:memberships.assuranceLevel});
-   if(inserted.length===0)return "stale" as const;
-   const m=inserted[0];if(inserted.length!==1||m.lifecycle!=="pending_review"||m.assurance!=="L0")throw Error("Pending membership did not persist exactly");
+   // List only the admitted write columns; ORM-generated DEFAULT columns would unnecessarily require wider INSERT rights.
+   const result=await tx.execute<{id:string;lifecycle:string;assurance_level:string}>(sql`INSERT INTO memberships(tenant_id,identity_subject_id,assurance_level,lifecycle,campus_id,campus_provenance,academic_division_id,academic_division_provenance,programme_id,programme_provenance)
+    VALUES(${plan.id},${actor.subjectId},'L0','pending_review',${input.campusId},'self_declared',${input.divisionId},${input.divisionId?"self_declared":"optional"},${input.programmeId},${input.programmeId?"self_declared":"optional"})
+    ON CONFLICT(tenant_id,identity_subject_id) DO NOTHING RETURNING id,lifecycle,assurance_level`);
+   if(result.rows.length===0)return "stale" as const;
+   const m=result.rows[0];if(result.rows.length!==1||m.lifecycle!=="pending_review"||m.assurance_level!=="L0")throw Error("Pending membership did not persist exactly");
    const stored=await tx.execute(sql`INSERT INTO local_pending_membership_requests(tenant_id,membership_id,actor_membership_id,programme_not_listed,admission_year,study_schedule) VALUES(${plan.id},${m.id},${m.id},${input.programmeNotListed},${input.admissionYear},${input.schedule})`);
    if(stored.rowCount!==1)throw Error("Pending membership request did not persist");
    return "submitted" as const;
