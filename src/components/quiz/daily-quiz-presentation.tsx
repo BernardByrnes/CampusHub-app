@@ -22,7 +22,8 @@ type QuizResultView = Readonly<{
 
 export type DailyQuizPresentationState =
   | Readonly<{ kind: "ready" }>
-  | Readonly<{ kind: "question"; number: QuestionNumber; question: QuizQuestionView; selectedOptionId: string | null; pending: boolean }>
+  | Readonly<{ kind: "question"; number: QuestionNumber; question: QuizQuestionView; selectedOptionId: string | null; pending: boolean; reviewEdit?: boolean }>
+  | Readonly<{ kind: "review"; answers: readonly Readonly<{ number: QuestionNumber; question: string; selectedAnswer: string }>[] }>
   | Readonly<{ kind: "result"; result: QuizResultView }>
   | Readonly<{ kind: "unavailable" }>;
 
@@ -31,7 +32,7 @@ const secondary = "inline-flex min-h-11 w-full items-center justify-center round
 const heading = "rounded-sm text-2xl font-bold leading-tight tracking-tight text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 sm:text-3xl";
 
 export function DailyQuizPresentation({
-  state, onStart, onSelect, onBack, onContinue, onDone,
+  state, onStart, onSelect, onBack, onContinue, onDone, onReview, onEditReview,
 }: Readonly<{
   state: DailyQuizPresentationState;
   onStart: () => void;
@@ -39,12 +40,14 @@ export function DailyQuizPresentation({
   onBack: () => void;
   onContinue: () => void;
   onDone: () => void;
+  onReview?: () => void;
+  onEditReview?: (number: QuestionNumber) => void;
 }>) {
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const group = useId();
   const questionNumber = state.kind === "question" ? state.number : null;
   useEffect(() => {
-    if (state.kind === "question" || state.kind === "result" || state.kind === "unavailable") {
+    if (state.kind === "question" || state.kind === "review" || state.kind === "result" || state.kind === "unavailable") {
       stepHeading.current?.focus({ preventScroll: false });
     }
   }, [state.kind, questionNumber]);
@@ -103,12 +106,27 @@ export function DailyQuizPresentation({
             </div>
           </fieldset>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
-            {state.number > 1 ? <button type="button" className={secondary} disabled={state.pending} onClick={onBack}>Previous question</button> : <span aria-hidden="true"/>}
+            {state.reviewEdit || state.number > 1 ? <button type="button" className={secondary} disabled={state.pending} onClick={onBack}>{state.reviewEdit ? "Back to review" : "Previous question"}</button> : <span aria-hidden="true"/>}
+              {state.number===5 && !state.reviewEdit && onReview && <button type="button" className={secondary} disabled={state.pending || !state.question.options.some(o=>o.id===state.selectedOptionId)} onClick={onReview}>Review answers</button>}
             <button type="button" className={primary} disabled={state.pending || !state.question.options.some(o=>o.id===state.selectedOptionId)} onClick={onContinue}>
-              {state.pending ? "Submitting…" : state.number===5 ? "Finish quiz" : "Next question"}
+              {state.pending ? "Submitting…" : state.reviewEdit ? "Return to review" : state.number===5 ? "Finish quiz" : "Next question"}
             </button>
           </div>
           {state.pending ? <p role="status" className="mt-3 text-sm text-slate-700">Saving your result. Please wait.</p> : null}
+        </>
+      ) : state.kind === "review" ? (
+        <>
+          <h2 ref={stepHeading} tabIndex={-1} className={heading}>Review your answers</h2>
+          <p className="mt-2 leading-7 text-slate-700">These are your selected answers, not your score. You can make changes before submitting.</p>
+          <ol className="mt-5 space-y-3">
+            {state.answers.map(answer=><li key={answer.number} className="min-w-0 rounded-xl border border-slate-200 p-4">
+              <p className="text-sm font-semibold text-emerald-900">Question {answer.number}</p>
+              <p className="mt-1 wrap-anywhere font-semibold">{answer.question}</p>
+              <p className="mt-2 wrap-anywhere text-slate-700">Your answer: {answer.selectedAnswer}</p>
+              {onEditReview&&<button type="button" className={secondary+" mt-3 max-w-full wrap-anywhere"} onClick={()=>onEditReview(answer.number)}>Edit question {answer.number}</button>}
+            </li>)}
+          </ol>
+          <div className="mt-6 flex justify-end"><button type="button" className={primary} onClick={onContinue}>Finish quiz</button></div>
         </>
       ) : state.kind === "result" ? (
         <>

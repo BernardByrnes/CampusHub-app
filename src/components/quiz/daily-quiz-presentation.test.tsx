@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { DailyQuizPresentation, type DailyQuizPresentationState } from "./daily-quiz-presentation";
 
-const actions={onStart:vi.fn(),onSelect:vi.fn(),onBack:vi.fn(),onContinue:vi.fn(),onDone:vi.fn()};
+const actions={onStart:vi.fn(),onSelect:vi.fn(),onBack:vi.fn(),onContinue:vi.fn(),onDone:vi.fn(),onReview:vi.fn(),onEditReview:vi.fn()};
 const question={id:"opaque-question",text:"Synthetic question?",options:[{id:"opaque-a",text:"Choice A"},{id:"opaque-b",text:"Choice B"},{id:"opaque-c",text:"Choice C"}]};
 const html=(state:DailyQuizPresentationState)=>renderToStaticMarkup(<DailyQuizPresentation state={state} {...actions}/>);
 
@@ -33,9 +33,21 @@ describe("unmounted Daily Quiz presentation, no runtime authority",()=>{
   });
   it("uses finish at the fifth question, pending prevents repeat activation",()=>{
     const final=html({kind:"question",number:5,question,selectedOptionId:"opaque-a",pending:false});
-    expect(final).toContain("Question 5 of 5");expect(final).toContain(">Finish quiz</button>");
+    expect(final).toContain("Question 5 of 5");expect(final).toContain(">Finish quiz</button>");expect(final).toContain(">Review answers</button>");
     const saving=html({kind:"question",number:5,question,selectedOptionId:"opaque-a",pending:true});
     expect(saving).toContain("Submitting");expect(saving).toMatch(/<button[^>]*disabled=""[^>]*>Submitting/);
+  });
+  it("offers optional review of the five own choices without correctness, and a focused return-to-review edit step",()=>{
+    const noChoice=html({kind:"question",number:5,question,selectedOptionId:null,pending:false});
+    expect(noChoice).toMatch(/<button[^>]*disabled=""[^>]*>Review answers<\/button>/);
+    const review=html({kind:"review",answers:[1,2,3,4,5].map(n=>({number:n as 1|2|3|4|5,question:"Fictional question "+n,selectedAnswer:"My choice "+n}))});
+    expect(review).toContain("Review your answers");expect(review).toContain("Your answer: My choice 5");
+    expect(review.match(/>Edit question [1-5]<\/button>/g)).toHaveLength(5);
+    expect(review).toContain(">Finish quiz</button>");
+    expect(review).not.toMatch(/correctOptionId|intentDigest|fingerprint|snapshot|<form|action=|type="radio"/);
+    const edit=html({kind:"question",number:5,question,selectedOptionId:"opaque-b",pending:false,reviewEdit:true});
+    expect(edit).toContain(">Back to review</button>");expect(edit).toContain(">Return to review</button>");
+    expect(edit).not.toContain(">Finish quiz</button>");
   });
   it("renders only caller-owned aggregate score and actual credit, distinct capped and previously credited states",()=>{
     const result={correct:4,questions:5 as const,potentialXp:9,creditedXp:9,previouslyCreditedXp:0,xpDisposition:"AWARD" as const};
