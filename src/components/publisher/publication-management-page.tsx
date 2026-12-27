@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PublisherListedItems } from "./publisher-listed-items";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import type { OrdinaryDraftSummary } from "@/server/publications/read-ordinary-publication-drafts";
 
@@ -43,8 +44,8 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
             <p className="mt-2 text-sm text-slate-600">{isOlderPage ? "Drafts may have changed. Return to the latest drafts to continue." : "Notices and news that are ready for this draft editor will appear here."}</p>
           </div>
         ) : (
-          <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
-            {drafts.map(draft => (
+          <PublisherListedItems label="Find listed drafts" fields="listed title, office or notice/news type" items={drafts.map(draft => ({
+              id: draft.id, visibleFields: [draft.title, draft.authorOfficeLabel, draft.type], row: (
               <li key={draft.id} className="flex flex-wrap items-center justify-between gap-4 p-5 sm:flex-nowrap">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
@@ -59,8 +60,7 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
                   {localLifecycle && <Link href={`/publisher/publications?preview=${encodeURIComponent(draft.id)}`} prefetch={false} aria-label={`Preview ${draft.title}`} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2">Preview to publish</Link>}
                 </div>
               </li>
-            ))}
-          </ul>
+            ) }))} />
         )}
         {(isOlderPage || nextAfterId) && <nav aria-label="Draft pages" className="mt-4 flex flex-wrap gap-3">
           {isOlderPage && <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2">Latest drafts</Link>}
@@ -73,12 +73,11 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
       {published !== undefined && <section aria-labelledby="published-heading" className="mt-10">
         <h2 id="published-heading" className="mb-4 text-xl font-semibold">Published notices and news</h2>
         {published.length===0 ? <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">There are no current ordinary publications from this fictional office.</p> :
-        <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
-          {published.map(item=><li key={item.id} className="flex flex-wrap items-center justify-between gap-4 p-5 sm:flex-nowrap">
+        <PublisherListedItems label="Find listed publications" fields="listed title or office" items={published.map(item => ({
+             id:item.id, visibleFields:[item.title,item.authorOfficeLabel], row:<li key={item.id} className="flex flex-wrap items-center justify-between gap-4 p-5 sm:flex-nowrap">
             <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-slate-600">Published · Version {item.version}</p><h3 className="mt-2 wrap-anywhere text-lg font-semibold">{item.title}</h3><p className="mt-1 wrap-anywhere text-sm text-slate-600">{item.authorOfficeLabel}</p></div>
             <Link href={`/publisher/publications?correct=${encodeURIComponent(item.id)}`} prefetch={false} aria-label={`Correct ${item.title}`} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">Correct publication</Link>
-          </li>)}
-        </ul>}
+          </li>}))} />}
       </section>}
     </main>
   );

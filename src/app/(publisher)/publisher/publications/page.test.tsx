@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PublicationManagementPage } from "@/components/publisher/publication-management-page";
 import type { Publication } from "@/domain/content/publication";
 import PublisherPublicationsRoute from "./page";
 import type { DraftEditorState } from "@/components/publisher/publication-draft-form";
@@ -76,9 +77,22 @@ describe("isolated ordinary Publisher route", () => {
     expect(state.read).toHaveBeenCalledWith(state.headers, "test-campus", undefined, undefined);
     expect(html).toContain(draft.title);
     expect(html).toContain("Edit draft");
+    expect(html).toContain("Find listed drafts");
+    expect(html).toContain("Search this page only");
+    expect(html).toContain("1 of 1 listed items");
     expect(html).toContain("Older drafts");
     expect(html).toContain(`after=${draft.id}`);
     expect(html).not.toContain(draft.body);
+  });
+
+  it("offers an independent search for already authorized published headings without publishing or retracting", () => {
+    const published = [{ id: draft.id, title: "Published fixture news", version: 3, authorOfficeLabel: "Fictional office" }];
+    const html = renderToStaticMarkup(<PublicationManagementPage tenantDisplayName={tenantDisplayName} drafts={[]} nextAfterId={null} isOlderPage={false} published={published} />);
+    expect(html).toContain("Find listed publications");
+    expect(html).toContain("Published fixture news");
+    expect(html).toContain("Correct publication");
+    expect(html).not.toContain("Find listed drafts");
+    expect(html).not.toContain("Retract publication");
   });
   it("renders the current verified university and direct session escape on the authorized list and editor", async () => {
     const list = renderToStaticMarkup(await PublisherPublicationsRoute({}));

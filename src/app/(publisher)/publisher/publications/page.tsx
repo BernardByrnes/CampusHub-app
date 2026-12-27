@@ -132,7 +132,7 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
   const result = await readOrdinaryPublicationDrafts(await headers(), selectedTenant, draftId, afterId);
   if (result.status === "LIST") {
     const published=correctionEnabled?await (await import("@/server/publications/local-publication-correction")).readLocalPublishedPublications(await headers(),selectedTenant):null;
-    return <PublicationManagementPage tenantDisplayName={result.tenantDisplayName} drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} {...(fixturePublisher ? { localLifecycle: true } : {})} {...(published?{published:published.items}:{})} />;
+    return <PublicationManagementPage key={`${selectedTenant}:${afterId ?? "latest"}`} tenantDisplayName={result.tenantDisplayName} drafts={result.drafts} nextAfterId={result.nextAfterId} isOlderPage={afterId !== undefined} {...(fixturePublisher ? { localLifecycle: true } : {})} {...(published?{published:published.items}:{})} />;
   }
   if (result.status !== "FOUND" || draftId === undefined) return <PublicationManagementUnavailable />;
   const publicationId = draftId;
