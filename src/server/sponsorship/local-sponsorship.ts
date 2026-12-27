@@ -112,7 +112,7 @@ async function authorizeRead(s:Scope,b:CampusHubDatabase){
     if(!facts||!await lockCurrentMfaSessionInTransaction(tx,{identitySubjectId:s.subject,sessionId:s.session}))return null;
     const now=await clock(tx);if(now.getTime()<Date.parse(facts.termStartsAt)||now.getTime()>=Date.parse(facts.termEndsAt))return null;
     const available=facts.grants.filter(g=>liveGrant(g,now)).map(g=>g.capability);
-    return available.length?{available,enabled:mod.enabled}:null;
+    return available.length?{available,enabled:mod.enabled,checkedAt:now.toISOString()}:null;
   });
 }
 type Step=Readonly<{placementId:string;version:number;material:SponsorshipMaterial;verifiedAt:string;expiresAt:string}>;
@@ -206,7 +206,7 @@ export async function readLocalSponsorAdmin(tenantSlug?:string){
     const m=data.placement?material(data.placement):null;
     if(data.placement&&(!m||!finite(s.plan,m)||!data.sponsor||!sponsorMatches(m,data.sponsor)))return null;
     return {tenantSlug:s.plan.tenantSlug,tenantName:s.access.request.tenantDisplayName,sponsorName:sponsorName(s.plan),titles:titles(s.plan),
-      startsAt:s.plan.startsAt,endsAt:s.plan.endsAt,available:grant.available,enabled:grant.enabled,
+      startsAt:s.plan.startsAt,endsAt:s.plan.endsAt,checkedAt:grant.checkedAt,tenantTimezone:s.access.request.tenantTimezone,available:grant.available,enabled:grant.enabled,
       sponsor:data.sponsor?{id:data.sponsor.id,name:data.sponsor.name}:null,
       placement:data.placement&&m?{id:data.placement.id,version:data.placement.version,state:data.placement.lifecycle,
         card:card(m),preview:data.placement.lifecycle==="draft"?proof(s,m,data.placement.version):null}:null};
