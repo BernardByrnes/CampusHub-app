@@ -1,5 +1,4 @@
 import "server-only";
-import {createHmac} from "node:crypto";
 import {sql} from "drizzle-orm";
 import {db,type CampusHubDatabase} from "@/server/db/client";
 import {readCurrentMfaSession,lockCurrentMfaSessionInTransaction} from "@/server/auth/auth";
@@ -17,7 +16,6 @@ async function gate(r:Reader,a:Actor){
  return rows.length===1&&rows[0].kind===p.kind&&rows[0].db===a.database&&rows[0].role===a.role&&rows[0].login===a.role;
 }
 const actorArgs=(a:Actor)=>sql`${a.plan.tenantId}::uuid,${a.plan.membershipId}::uuid,${a.plan.subjectId},${a.sessionId},${a.plan.tenantSlug}`;
-const token=(a:Actor,id:string)=>createHmac("sha256",Buffer.from(a.receiptKey,"hex")).update("campushub-fictional-poll-v1:"+a.plan.tenantId+":"+id+":"+a.plan.membershipId).digest("hex");
 function validRow(r:Row){
  return isUuid(r.id)&&Number.isSafeInteger(r.version)&&r.version>0&&["draft","open","closed"].includes(r.status)&&!!pollDefinition(r.question,r.options)&&typeof r.own==="boolean";
 }
@@ -34,7 +32,7 @@ export async function readLocalPolls(headers:Headers,tenant?:string):Promise<Vie
    for(const r of rows){
     const eligible=a.plan.kind!=="admin";let voted=false,result:null|{counts:number[];total:number}=null;
     if(eligible&&r.status==="open"){
-     const q=(await tx.execute<{voted:boolean}>(sql`SELECT public.local_poll_has_vote(${actorArgs(a)},${r.id}::uuid,${token(a,r.id)}) voted`)).rows;
+     const q=(await tx.execute<{voted:boolean}>(sql`SELECT public.local_poll_has_vote(${actorArgs(a)},${r.id}::uuid) voted`)).rows;
      if(q.length!==1||typeof q[0].voted!=="boolean")return {status:"unavailable"} as const;voted=q[0].voted;
     }
     if(r.status==="closed"){
@@ -60,7 +58,7 @@ export async function applyLocalPoll(headers:Headers,raw:unknown):Promise<Result
   return await db.transaction(async tx=>{
    if(!await gate(tx,a)||(!vote&&(!proof||!await lockCurrentMfaSessionInTransaction(tx,proof))))return "unavailable";
    if(vote){
-    const rr=(await tx.execute<{outcome:string}>(sql`SELECT public.local_poll_cast(${actorArgs(a)},${input.id}::uuid,${input.version}::integer,${token(a,input.id!)},${input.choice}::integer) outcome`)).rows;
+    const rr=(await tx.execute<{outcome:string}>(sql`SELECT public.local_poll_cast(${actorArgs(a)},${input.id}::uuid,${input.version}::integer,${input.choice}::integer) outcome`)).rows;
     const o=rr[0]?.outcome;
     if(rr.length!==1||!["voted","existing","stale","unavailable","invalid"].includes(o))throw Error("Local poll vote receipt invalid");
     if(!await gate(tx,a))throw Error("Local poll current scope changed");
