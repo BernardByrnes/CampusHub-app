@@ -5340,6 +5340,27 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exact current synthetic tenant and signed own review status or independent current MFA reviewer projection only; stale student sees only own minimal status, no private content.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localGuildAnalyticsFixture","localGuildAnalyticsActor"] as const).map(operation=>({
+    id:`analytics.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/analytics/local-guild-analytics-fixture.ts",
+    operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact named disposable fictional tenant/viewer/period/floor scope, no canonical Guild or real reporting authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"analytics.local-guild-overview-read",category:"analytics",
+    implementationPath:"src/server/analytics/local-guild-analytics.ts",
+    operation:"readLocalGuildAnalytics",surface:"readLocalGuildAnalytics",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact current signed MFA fixed fictional viewer and active tenant/module before and after; only pre-suppressed aggregate view rows, no pseudonym/event/eligible rows or instrumentation.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"analytics.local-guild-overview-route",category:"route",
+    implementationPath:"src/app/(student)/guild-overview/page.tsx",
+    operation:"default",surface:"GET /guild-overview",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact fictional local fixed viewer/tenant only, aggregate-only safe masked report, no real access, filters or export.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   {
     id: "global.auth.sign-out",
     category: "application_service",

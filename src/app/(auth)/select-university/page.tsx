@@ -7,6 +7,7 @@ import { SelectUniversityForm } from "@/components/auth/select-university-form";
 import { localUniversityJoinFixture } from "@/server/auth/local-university-join";
 import { localMfaFixture } from "@/server/auth/local-mfa-fixture";
 import { readOwnUniversityChoices } from "@/server/auth/read-own-university-choices";
+import {localGuildAnalyticsActor,localGuildAnalyticsFixture} from "@/server/analytics/local-guild-analytics-fixture";
 import {localProfileFixture} from "@/server/membership/local-profile-fixture";
 import {localDerivedReviewActor} from "@/server/membership/local-derived-review-fixture";
 import {localPendingMembershipActor,localPendingMembershipFixture} from "@/server/membership/local-pending-membership-fixture";
@@ -22,13 +23,15 @@ export default async function SelectUniversityPage() {
   const showSecurity = mfa !== null && (await headers()).get("host") === new URL(mfa.origin).host;
   const showPendingRequest=localPendingMembershipFixture()!==null&&(await localPendingMembershipActor(await headers()))!==null;
   const reviewActor=localProfileFixture()?.reviewEnabled?await localDerivedReviewActor(await headers()):null;
+  const analyticsActor=localGuildAnalyticsFixture()?await localGuildAnalyticsActor(await headers()):null;
 
   return (
     <SelectUniversityForm
       choices={result.status === "READY" ? result.choices : []}
       incomplete={result.status === "READY" && result.incomplete}
       unavailable={result.status === "UNAVAILABLE"}
-      {...(showJoin || showSecurity || showPendingRequest || reviewActor ? { extra: <div className="grid gap-3">
+      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor ? { extra: <div className="grid gap-3">
+          {analyticsActor && <Link href={"/guild-overview?tenant="+encodeURIComponent(analyticsActor.plan.tenantSlug)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Fictional Guild overview</Link>}
           {reviewActor && <Link href={"/profile-review?tenant="+encodeURIComponent(reviewActor.plan.tenantSlug)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">{reviewActor.kind==="student"?"Request or check membership review":"Review fictional membership requests"}</Link>}
           {showPendingRequest && <Link href="/membership-request" prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Request university membership</Link>}
         {showJoin && <Link href="/join-university" prefetch={false}
