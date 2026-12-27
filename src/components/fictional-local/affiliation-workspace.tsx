@@ -2,6 +2,8 @@
 import { useRef,useState,type ReactNode } from "react";
 import { EXAMPLE_UNIVERSITIES,EXAMPLE_YEARS,EXAMPLE_CLOCKS,exampleApplicants,fixtureOptions,pendingRows,canLoadFixtureEvidence,affiliationExampleStatus,exampleInvitationRecipients,invitationRecipientInDraft,EXAMPLE_PLAN_LIMIT,type AcademicChoice,type ExampleFilter,type ExampleRequest,type ExampleTenant,type Fixture,type FixtureResult } from "@/domain/fictional-local/affiliation-fixture";
 
+import {fixtureActorScreens,type FixtureActor} from "@/domain/fictional-local/signed-affiliation-fixture";
+
 /** No production route mounts this component. Fixture transport is supplied by the separate local test app. */
 export type ExampleTransport={
  read:(tenant:ExampleTenant)=>Promise<Fixture>;
@@ -20,9 +22,11 @@ function SelectField({id,label,value,onChange,options,disabled=false}:{id:string
 function Card({title,children}:{title:string;children:ReactNode}){return <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 wrap-anywhere"><h3 className="font-semibold">{title}</h3>{children}</article>;}
 const opt=(id:string,label:string)=>({id,label});
 const exampleDate=(date:string,short=false)=>new Intl.DateTimeFormat("en-GB",{timeZone:"UTC",day:"numeric",month:"short",...(short?{}:{year:"numeric"})}).format(new Date(date+"T00:00:00Z"));
-export function AffiliationWorkspace({initial,transport}:{initial:Fixture;transport:ExampleTransport}){
- const [state,setState]=useState(initial),[tenant,setTenant]=useState<ExampleTenant>("alpha"),[screen,setScreen]=useState<Screen>("catalogue"),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
- const [division,setDivision]=useState("science"),[sample,setSample]=useState("new-a"),[academic,setAcademic]=useState(blank),[filter,setFilter]=useState(filters),[selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<{revision:number;ids:string[];filter:ExampleFilter}|null>(null);
+export function AffiliationWorkspace({initial,transport,signedActor}:{initial:Fixture;transport:ExampleTransport;signedActor?:FixtureActor}){
+ const allowedScreens=signedActor?screens.filter(s=>fixtureActorScreens(signedActor).includes(s.id)):screens;
+ const initialTenant=signedActor?.tenant??"alpha";
+ const [state,setState]=useState(initial),[tenant,setTenant]=useState<ExampleTenant>(initialTenant),[screen,setScreen]=useState<Screen>(allowedScreens[0].id),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
+ const [division,setDivision]=useState<string>(fixtureOptions(initial,initialTenant).divisions[0].id),[sample,setSample]=useState(signedActor?.kind==="student"?signedActor.sample:exampleApplicants(initialTenant)[0].id),[academic,setAcademic]=useState(blank),[filter,setFilter]=useState(filters),[selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<{revision:number;ids:string[];filter:ExampleFilter}|null>(null);
  const [inviteSelected,setInviteSelected]=useState<string[]>([]),[invitePreview,setInvitePreview]=useState<{ids:string[];base:number}|null>(null),[cancelPreview,setCancelPreview]=useState<{id:string;base:number}|null>(null);
  const [clockChoice,setClockChoice]=useState<string>(EXAMPLE_CLOCKS[1]);
  const [editing,setEditing]=useState<{id:string;sample:string;requestVersion:number;base:number}|null>(null);
@@ -30,8 +34,8 @@ export function AffiliationWorkspace({initial,transport}:{initial:Fixture;transp
  const clear=()=>{setSelected([]);setPreview(null);setInviteSelected([]);setInvitePreview(null);setCancelPreview(null)};
  const clearInputs=(t:ExampleTenant)=>{setClockChoice(EXAMPLE_CLOCKS[1]);setEditing(null);setAcademic(blank());setFilter(filters());setSample(exampleApplicants(t)[0].id);setDivision(fixtureOptions(state,t).divisions[0]?.id??(t==="alpha"?"science":"arts"));clear()};
  const run=async(work:()=>Promise<void>)=>{if(locked.current)return;locked.current=true;setBusy(true);try{await work();}catch{setStatus("Could not reach the local fixture. Refresh the example before trying again.");}finally{locked.current=false;setBusy(false);}};
- function go(s:Screen){if(editing){setAcademic(blank());setEditing(null)}setScreen(s);clear();setStatus("");requestAnimationFrame(()=>heading.current?.focus());}
- async function switchTo(t:ExampleTenant){await run(async()=>{const v=await transport.read(t);setState(v);setTenant(t);clearInputs(t);setStatus("Fictional university changed.");});}
+ function go(s:Screen){if(!allowedScreens.some(v=>v.id===s))return;if(editing){setAcademic(blank());setEditing(null)}setScreen(s);clear();setStatus("");requestAnimationFrame(()=>heading.current?.focus());}
+ async function switchTo(t:ExampleTenant){if(signedActor)return;await run(async()=>{const v=await transport.read(t);setState(v);setTenant(t);clearInputs(t);setStatus("Fictional university changed.");});}
  async function change(command:unknown,success:string,base=state.revision,onSuccess?:()=>void){await run(async()=>{const r=await transport.change(tenant,base,command);setState(r.state);clear();setStatus(r.ok?success:r.error);if(r.ok){onSuccess?.();if(screen==="request"&&!onSuccess)setAcademic(prev=>{const o=fixtureOptions(r.state,tenant,prev.division,prev.programme);return prev.programme&&prev.programme!=="not-listed"&&!o.programmes.some(p=>p.id===prev.programme)?{...prev,programme:"",schedule:""}:prev});}requestAnimationFrame(()=>message.current?.focus());});}
  async function refresh(){await run(async()=>{setState(await transport.read(tenant));clear();if(editing){setEditing(null);setAcademic(blank())}setStatus("Current fixture loaded. Review the rows again.");});}
  const programmes=state.programmes.filter(p=>p.tenant===tenant),opts=fixtureOptions(state,tenant,academic.division,academic.programme);
@@ -39,7 +43,7 @@ export function AffiliationWorkspace({initial,transport}:{initial:Fixture;transp
  const describeChoice=(choice:AcademicChoice)=>programmeName(choice.programme)+(programmes.find(p=>p.id===choice.programme)?.retired?" (retired)":"")+" · "+(choice.year||"Year not given")+" · "+(choice.schedule||"Schedule not given");
  const describe=(r:ExampleRequest)=>describeChoice(r.academic);
  const rows=pendingRows(state,tenant,filter),complete=state.requests.filter(r=>r.tenant===tenant&&r.status!=="pending"),ownNew=state.requests.filter(r=>r.tenant===tenant&&r.id.startsWith("sample-"));
- const allSampled=exampleApplicants(tenant);
+ const allSampled=exampleApplicants(tenant).filter(a=>!signedActor||signedActor.kind!=="student"||a.id===signedActor.sample);
  const submitDisabled=ownNew.some(r=>r.id==="sample-"+sample);
  function startEdit(row:ExampleRequest){const selectedSample=row.id.slice("sample-".length);if(row.status!=="pending"||row.evidence!=="missing"||!allSampled.some(a=>a.id===selectedSample))return;const o=fixtureOptions(state,tenant,row.academic.division,row.academic.programme);const retired=row.academic.programme!==""&&row.academic.programme!=="not-listed"&&!o.programmes.some(p=>p.id===row.academic.programme);setSample(selectedSample);setAcademic(retired?{...row.academic,programme:"",schedule:""}:{...row.academic});setEditing({id:row.id,sample:selectedSample,requestVersion:row.version,base:state.revision});setStatus(retired?"Earlier programme retired. Choose a current or not-listed programme before saving.":"Correct the pending sample details. Nothing is saved yet.");requestAnimationFrame(()=>document.getElementById("division")?.focus());}
  function stopEdit(){setEditing(null);setAcademic(blank());setStatus("Unsaved sample correction discarded.");}
@@ -53,15 +57,15 @@ export function AffiliationWorkspace({initial,transport}:{initial:Fixture;transp
  <header className="bg-slate-900 px-4 py-4 text-white"><div className="mx-auto max-w-6xl"><p className="text-xl font-bold">CampusHub</p><p className="text-sm text-slate-200">Isolated fictional local app · Not the pilot</p></div></header>
  <div className="mx-auto grid max-w-6xl min-w-0 gap-4 p-3 md:grid-cols-[15rem_minmax(0,1fr)] md:p-6">
   <aside className="min-w-0 self-start rounded-xl border border-slate-200 bg-white p-4">
-   <SelectField id="university" label="Example university" value={tenant} onChange={t=>void switchTo(t as ExampleTenant)} options={EXAMPLE_UNIVERSITIES.map(u=>opt(u.id,u.id==="alpha"?"Lakeview":"Hillcrest"))}/>
+   {signedActor?<div><p className="text-sm font-semibold">Signed example university</p><p className="mt-1 font-semibold">{tenant==="alpha"?"Lakeview":"Hillcrest"}</p><p className="mt-2 text-sm">Fictional {signedActor.kind==="admin"?"admin":signedActor.kind==="reviewer"?"reviewer":"student"} test scope</p></div>:<SelectField id="university" label="Example university" value={tenant} onChange={t=>void switchTo(t as ExampleTenant)} options={EXAMPLE_UNIVERSITIES.map(u=>opt(u.id,u.id==="alpha"?"Lakeview":"Hillcrest"))}/> }
    <p className="my-2 text-sm text-slate-700 wrap-anywhere">{EXAMPLE_UNIVERSITIES.find(u=>u.id===tenant)?.label}</p>
-   <nav aria-label="Rehearsal views" className="hidden space-y-2 md:block">{screens.map(s=><button key={s.id} className={btn+" block w-full text-left "+(s.id===screen?"bg-teal-100":"bg-white")} aria-current={s.id===screen?"page":undefined} onClick={()=>go(s.id)}>{s.label}</button>)}</nav>
-   <div className="md:hidden"><SelectField id="screen" label="Rehearsal view" value={screen} onChange={v=>go(v as Screen)} options={screens.map(s=>opt(s.id,s.short))}/></div>
+   <nav aria-label="Rehearsal views" className="hidden space-y-2 md:block">{allowedScreens.map(s=><button key={s.id} className={btn+" block w-full text-left "+(s.id===screen?"bg-teal-100":"bg-white")} aria-current={s.id===screen?"page":undefined} onClick={()=>go(s.id)}>{s.label}</button>)}</nav>
+   <div className="md:hidden"><SelectField id="screen" label="Rehearsal view" value={screen} onChange={v=>go(v as Screen)} options={allowedScreens.map(s=>opt(s.id,s.short))}/></div>
    <p className="mt-4 text-sm text-slate-600">Fixed invented records persist only in the disposable fixture, not in CampusHub accounts or databases.</p>
-   <div className="mt-3 grid gap-2"><button disabled={busy} className={btn} onClick={()=>void refresh()}>Refresh example</button><button disabled={busy} className={btn} onClick={()=>void handleReset()}>Reset all examples</button></div>
+   <div className="mt-3 grid gap-2"><button disabled={busy} className={btn} onClick={()=>void refresh()}>Refresh example</button>{!signedActor&&<button disabled={busy} className={btn} onClick={()=>void handleReset()}>Reset all examples</button>}</div>
   </aside>
   <main className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 wrap-anywhere sm:p-6" aria-busy={busy}>
-   <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Only invented samples. No actual account, contact, permission or university membership is created. Your example access stays public-only.</p>
+   <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Only invented samples. No actual account, contact, permission or university membership is created. Your example access stays public-only.{signedActor?" Your separate engineering session establishes only this fixed local fixture scope.":""}</p>
    <p ref={message} tabIndex={-1} role="status" className={status?"mb-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-950 focus-visible:outline-2":""}>{status}</p>
    <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold focus-visible:outline-2 sm:text-3xl">{title}</h1>
    {screen==="catalogue"&&<>
@@ -72,7 +76,7 @@ export function AffiliationWorkspace({initial,transport}:{initial:Fixture;transp
    {screen==="request"&&<>
     <p className="my-3 font-semibold text-teal-900">Public-only example access · choosing a university does not prove membership.</p>
     <p className="mb-4 text-sm text-slate-700">Choose an invented applicant. Academic details are optional at the request stage; no contact information is collected.</p>
-    <SelectField id="sample" label="Fictional applicant" value={sample} onChange={setSample} options={allSampled} disabled={!!editing||busy}/>{editing&&<p className="mt-2 rounded-lg bg-teal-50 p-3 text-sm font-semibold text-teal-950">Editing pending example · details version {editing.requestVersion}. No new evidence or membership is created.</p>}
+    <SelectField id="sample" label="Fictional applicant" value={sample} onChange={setSample} options={allSampled} disabled={!!editing||busy||!!signedActor}/>{editing&&<p className="mt-2 rounded-lg bg-teal-50 p-3 text-sm font-semibold text-teal-950">Editing pending example · details version {editing.requestVersion}. No new evidence or membership is created.</p>}
     <div className="my-4 grid gap-3 sm:grid-cols-2">
      <SelectField id="division" label="Academic unit (optional)" value={academic.division} onChange={v=>updateAcademic({division:v,programme:"",schedule:""})} options={[opt("","Not given"),...opts.divisions]}/>
      <SelectField id="programme" label="Programme (optional)" value={academic.programme} onChange={v=>updateAcademic({programme:v,schedule:""})} options={[opt("","Not given"),...opts.programmes.map(p=>opt(p.id,p.label)),opt("not-listed","Not listed")]}/>
