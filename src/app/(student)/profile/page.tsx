@@ -49,7 +49,8 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
           <div className="border-t border-slate-200 pt-4"><dt className="text-sm font-semibold text-slate-700">Academic year</dt><dd className="mt-1 font-semibold">{profile.year.value}</dd>
             {profile.year.value!==profile.year.provenance&&<dd className="mt-1 text-sm text-slate-600">{profile.year.provenance}</dd>}</div>
         </dl>
-        {fixture.correctionEnabled&&(editor?<ProfileYearEditor key={profile.tenantSlug} tenant={profile.tenantSlug} initial={editor.value} version={editor.version} years={editor.years}/>:<p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">University-provided details stay read-only. A verified correction needs the appropriate review; this local view cannot change them directly.</p>)}
+        {fixture.reviewEnabled&&<Link href={"/profile-review?tenant="+encodeURIComponent(profile.tenantSlug)} className="mt-4 inline-flex min-h-11 items-center rounded-md border border-slate-400 px-4 py-2 font-semibold underline">Request university-provided correction or membership review</Link>}
+          {fixture.correctionEnabled&&(editor?<ProfileYearEditor key={profile.tenantSlug} tenant={profile.tenantSlug} initial={editor.value} version={editor.version} years={editor.years}/>:<p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">University-provided details stay read-only. A verified correction needs the appropriate review; this local view cannot change them directly.</p>)}
       </section>
       <p className="mt-5 text-sm leading-6 text-slate-700">You do not have to complete optional profile fields to read your campus information.</p>
     </div>
