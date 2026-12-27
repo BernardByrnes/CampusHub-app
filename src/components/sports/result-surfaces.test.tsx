@@ -1176,3 +1176,19 @@ describe("Student Result surfaces", () => {
     expect(html).not.toContain(">Latest revisions</a>");
   });
 });
+
+describe("scheduled fixtures from a published result",()=>{
+  it("links each displayed team to its exact same university, sport, competition and scheduled fixture filter",()=>{
+    const html=renderToStaticMarkup(<StudentResultsPage tenantSlug="tenant-a" tenantDisplayName="Fictional University" tenantTimezone="Africa/Kampala" items={[{...result,competitionName:"Cup & League",homeTeamName:"United + Lions"}]} />);
+    expect(html).toContain('href="/sports/fixtures?tenant=tenant-a&amp;sport=Football&amp;competition=Cup+%26+League&amp;team=United+%2B+Lions&amp;state=scheduled"');
+    expect(html).toContain('href="/sports/fixtures?tenant=tenant-a&amp;sport=Football&amp;competition=Cup+%26+League&amp;team=Rivals&amp;state=scheduled"');
+    expect(html).toContain('aria-label="Scheduled fixtures for United + Lions"');
+    expect(html).toContain('aria-label="Scheduled fixtures for Rivals"');
+  });
+  it("does not show team fixture links for an unavailable/empty result collection",()=>{
+    for(const opts of [{items:[]},{items:[result],invalidRequest:true},{items:[result],invalidPage:true}]){
+      const html=renderToStaticMarkup(<StudentResultsPage tenantSlug="tenant-a" tenantDisplayName="Fictional University" tenantTimezone="Africa/Kampala" {...opts} />);
+      expect(html).not.toContain("Scheduled fixtures for");
+    }
+  });
+});

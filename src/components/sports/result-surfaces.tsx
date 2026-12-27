@@ -30,6 +30,16 @@ export function StudentSportsUnavailableState({
   );
 }
 
+/** The existing fixture reader reauthorizes its selected campus and filters.
+ * Links carry only the already displayed team/sport/competition names. */
+function scheduledFixturesHref(tenantSlug: string, result: StudentResultItem, teamName: string): string {
+  const params = new URLSearchParams({
+    tenant: tenantSlug, sport: result.sportName, competition: result.competitionName,
+    team: teamName, state: "scheduled",
+  });
+  return "/sports/fixtures?" + params.toString();
+}
+
 function scoreLabel(homeScore: number, awayScore: number): string {
   return `${homeScore} – ${awayScore}`;
 }
@@ -313,6 +323,18 @@ export function StudentResultsPage({
                     >
                       {studentSportsContent.results.viewCorrectionHistory}
                     </Link>
+                    <div className="mt-3 min-w-0 border-t border-slate-200 pt-3">
+                      <p className="text-sm font-medium text-slate-700">Scheduled fixtures</p>
+                      <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+                        {Array.from(new Set([item.homeTeamName, item.awayTeamName])).map(teamName => (
+                          <Link key={teamName} href={scheduledFixturesHref(tenantSlug,item,teamName)} prefetch={false}
+                            aria-label={"Scheduled fixtures for " + teamName}
+                            className="inline-flex min-h-11 min-w-0 max-w-full items-center wrap-anywhere rounded-sm px-2 py-2 text-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">
+                            {teamName}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
                   </article>
                 </li>
               ))}
