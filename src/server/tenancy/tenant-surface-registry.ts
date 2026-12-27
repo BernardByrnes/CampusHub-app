@@ -5553,7 +5553,7 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Only current signed MFA exact fictional setup target and scoped readiness; no public or private real university activation.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
-  ...(["localOpportunityConfigured","localOpportunityFixture"] as const).map(operation=>({
+  ...(["localOpportunityConfigured","localOpportunityFixture","isLocalOpportunityDraftScope"] as const).map(operation=>({
     id:`opportunity.local-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/opportunities/local-opportunity-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
     isolationStrategy:"Exact disposable fictional opportunity review scope; fixed two campus actor pairs and cases, no real evidence or authority.",

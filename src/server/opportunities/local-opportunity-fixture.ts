@@ -28,5 +28,6 @@ export function localOpportunityFixture(env:Readonly<Record<string,string|undefi
 }
 
 export function isLocalOpportunityDraftScope(tenantId:string,opportunityId:string,env:Readonly<Record<string,string|undefined>>=process.env){
- return localOpportunityFixture(env)?.plans.some(p=>p.tenantId===tenantId&&p.opportunityIds.includes(opportunityId))===true;
+ const fixture=localOpportunityFixture(env);
+ return fixture?.plans.some(p=>p.tenantId===tenantId&&p.opportunityIds.includes(opportunityId))===true;
 }
