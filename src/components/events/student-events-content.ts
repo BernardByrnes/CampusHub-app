@@ -17,12 +17,15 @@ export type StudentEventsContent = Readonly<{
     introduction: string;
     pastIntroduction: string;
     weekIntroduction: string;
+    monthIntroduction: string;
     upcomingTab: string;
     pastTab: string;
     weekTab: string;
+    monthTab: string;
     timeFilterLabel: string;
     pastEmpty: string;
     weekEmpty: string;
+    monthEmpty: string;
     searchLabel: string;
     searchHelp: string;
     searchButton: string;
@@ -43,6 +46,7 @@ export type StudentEventsContent = Readonly<{
     backToEvents: string;
     backToPast: string;
     backToWeek: string;
+    backToMonth: string;
     backToNotifications: string;
   }>;
   eventsUnavailable: Readonly<{
@@ -105,12 +109,15 @@ export const studentEventsContent = {
     introduction: "Upcoming and in-progress events published for your campus.",
     pastIntroduction: "Recent completed events published for your campus, newest dates first.",
     weekIntroduction: "Listed events that start today or in the next six days, in campus time.",
+    monthIntroduction: "Plan around start dates in the loaded upcoming and in-progress list. This is not a complete campus calendar.",
     upcomingTab: "Upcoming",
     pastTab: "Past events",
     weekTab: "Next 7 days",
+    monthTab: "Month planner",
     timeFilterLabel: "Event time",
     pastEmpty: "No recent past events are available.",
     weekEmpty: "No listed events start in the next 7 days.",
+    monthEmpty: "No listed events start in this month.",
     searchLabel: "Search listed events",
     searchHelp: "Find by title, venue or organiser within this list.",
     searchButton: "Search",
@@ -131,6 +138,7 @@ export const studentEventsContent = {
     backToEvents: "Back to Events",
     backToPast: "Back to Past events",
     backToWeek: "Back to Next 7 days",
+    backToMonth: "Back to Month planner",
     backToNotifications: "Back to Notifications",
   },
   eventsUnavailable: {

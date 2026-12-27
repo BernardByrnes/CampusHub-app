@@ -15,7 +15,7 @@ import {
   type EventDetailParticipation,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { normalizeEventListSearch } from "@/components/events/event-list-search";
+import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
 import { parseNotificationListView } from "@/components/notifications/notification-list-filter";
 
 type StudentEventsSearchParams = Record<
@@ -165,7 +165,7 @@ export default async function StudentEventDetailRoute({
   );
 
   const searchQuery = normalizeEventListSearch(query?.q);
-  const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" ? query.view : undefined;
+  const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" || query?.view === "month" ? query.view : undefined;
   const returnToNotifications = query?.from === "notifications" &&
     (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null;
 
@@ -177,7 +177,8 @@ export default async function StudentEventDetailRoute({
       tenantDisplayName={access.request.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
       participation={participation}
-      {...(searchQuery || searchView === "week" ? { searchQuery, searchView } : {})}
+      {...(searchQuery || searchView === "week" || searchView === "month" ? { searchQuery, searchView } : {})}
+      {...(searchView === "month" ? { searchMonth: normalizeEventMonth(query?.month) } : {})}
       {...(returnToNotifications ? { returnToNotifications, returnNotificationView: parseNotificationListView(query?.noticeView) } : {})}
     />
   );

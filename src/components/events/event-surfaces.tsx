@@ -8,7 +8,8 @@ import type { EventReadProjection } from "@/application/events/read-events";
 
 import { EventParticipationControls } from "./event-participation-controls";
 import { studentEventsContent } from "./student-events-content";
-import { EVENT_SEARCH_LIMIT, eventListHref, matchListedEvents, normalizeEventListSearch, type EventListView } from "./event-list-search";
+import { EventMonthPlanner } from "./event-month-planner";
+import { EVENT_SEARCH_LIMIT, eventListHref, matchListedEvents, normalizeEventListSearch, normalizeEventMonth, type EventListView } from "./event-list-search";
 
 type EventParticipationControlsProps = Parameters<typeof EventParticipationControls>[0];
 export type EventDetailParticipation = EventParticipationControlsProps["participation"];
@@ -87,6 +88,7 @@ export function EventsPage({
   items,
   view = "upcoming",
   searchQuery = "",
+  requestedMonth = "",
   now,
   tenantSlug,
   tenantDisplayName,
@@ -95,6 +97,7 @@ export function EventsPage({
   items: readonly EventReadProjection[];
   view?: EventListView;
   searchQuery?: string;
+  requestedMonth?: string;
   now: Date;
   tenantSlug: string;
   tenantDisplayName: string;
@@ -119,13 +122,18 @@ export function EventsPage({
   const lastDate = new Date(today + "T00:00:00.000Z");
   lastDate.setUTCDate(lastDate.getUTCDate() + 6);
   const through = lastDate.toISOString().slice(0, 10);
-  const timeScopedItems = view === "week" ? items.filter(({ startsAt }) => {
+  const months = view === "month"
+    ? [...new Set([today.slice(0,7), ...items.map(item=>dayKey(item.startsAt).slice(0,7))])].sort()
+    : [today.slice(0,7)];
+  const month = months.includes(requestedMonth) ? requestedMonth : today.slice(0,7);
+  const timeScopedItems = view === "month" ? items.filter(({startsAt})=>dayKey(startsAt).slice(0,7)===month) : view === "week" ? items.filter(({ startsAt }) => {
     const date = dayKey(startsAt);
     return date >= today && date <= through;
   }) : items;
   const timeTabs = [
     ["upcoming", listContent.upcomingTab],
     ["week", listContent.weekTab],
+    ["month", listContent.monthTab],
     ["past", listContent.pastTab],
   ] as const;
   const dayLabel = new Intl.DateTimeFormat("en-GB", {
@@ -164,7 +172,7 @@ export function EventsPage({
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" />
         <h1 className="text-4xl font-semibold tracking-tight">{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">
-          {view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : listContent.introduction}
+          {view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : view === "month" ? listContent.monthIntroduction : listContent.introduction}
         </p>
         <p className="mt-2 text-sm text-slate-600">
           {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
@@ -174,7 +182,7 @@ export function EventsPage({
           {timeTabs.map(([tab, label]) => (
             <Link
               key={tab}
-              href={eventListHref(tenantSlug, tab, query)}
+              href={eventListHref(tenantSlug, tab, query, view === "month" ? month : "")}
               aria-current={view === tab ? "page" : undefined}
               className={"inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 " + (view === tab ? "border-slate-950 bg-slate-950 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}
             >
@@ -182,26 +190,28 @@ export function EventsPage({
             </Link>
           ))}
         </nav>
-        <form key={JSON.stringify([tenantSlug, view, query])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
+        <form key={JSON.stringify([tenantSlug, view, month, query])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {view !== "upcoming" && <input type="hidden" name="view" value={view} />}
+          {view === "month" && <input type="hidden" name="month" value={month} />}
           <label htmlFor="event-list-search" className="text-sm font-semibold">{studentEventsContent.list.searchLabel}</label>
           <p id="event-list-search-help" className="mt-1 text-sm text-slate-600">{studentEventsContent.list.searchHelp}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <input id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} aria-describedby="event-list-search-help" className="min-h-11 min-w-0 w-full flex-1 basis-52 rounded-lg border border-slate-500 px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" />
             <button type="submit" className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">{studentEventsContent.list.searchButton}</button>
-            {query && <a href={eventListHref(tenantSlug, view)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
+            {query && <a href={eventListHref(tenantSlug, view, "", month)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
           </div>
         </form>
+        {view === "month" && <EventMonthPlanner month={month} months={months} days={days} today={today} query={query} tenantSlug={tenantSlug}/>}
         {listedItems.length === 0 ? (
           <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
-            {timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : listContent.empty}
+            {timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}
           </p>
         ) : (
           <div className="mt-8 space-y-8">
             {[...days].map(([date, group]) => (
               <section key={date} aria-labelledby={`event-day-${date}`}>
-                <h2 id={`event-day-${date}`} className="text-lg font-semibold">
+                <h2 id={`event-day-${date}`} tabIndex={view === "month" ? -1 : undefined} className="scroll-mt-4 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
                   {date === today ? `${studentEventsContent.list.today} · ` : ""}
                   <time dateTime={date}>{group.label}</time>
                 </h2>
@@ -222,7 +232,8 @@ export function EventsPage({
                               encodeURIComponent(event.id) +
                               "?tenant=" +
                               encodeURIComponent(tenantSlug) +
-                              (query || view === "week" ? "&view=" + view : "") +
+                              (query || view === "week" || view === "month" ? "&view=" + view : "") +
+                              (view === "month" ? "&month=" + month : "") +
                               (query ? "&q=" + encodeURIComponent(query) : "")
                             }
                             className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
@@ -303,6 +314,7 @@ export function EventDetailPage({
   participation,
   searchQuery = "",
   searchView,
+  searchMonth = "",
   returnToNotifications = false,
   returnNotificationView = "all",
 }: Readonly<{
@@ -314,6 +326,7 @@ export function EventDetailPage({
   participation: EventDetailParticipation | Promise<EventDetailParticipation>;
   searchQuery?: string;
   searchView?: EventListView;
+  searchMonth?: string;
   returnToNotifications?: boolean;
   returnNotificationView?: NotificationListView;
 }>) {
@@ -326,7 +339,7 @@ export function EventDetailPage({
     now.getTime() < event.startsAt.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
   const query = normalizeEventListSearch(searchQuery);
-  const returnView = searchView === "week" || (query && searchView)
+  const returnView = searchView === "week" || searchView === "month" || (query && searchView)
     ? searchView
     : event.lifecycle === "published" && event.past ? "past" : "upcoming";
 
@@ -427,10 +440,10 @@ export function EventDetailPage({
             <Link href={notificationCentreHref(tenantSlug, returnNotificationView)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}</Link>
           )}
           <Link
-            href={eventListHref(tenantSlug, returnView, query)}
+            href={eventListHref(tenantSlug, returnView, query, normalizeEventMonth(searchMonth))}
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
-            {returnView === "past" ? studentEventsContent.detail.backToPast : returnView === "week" ? studentEventsContent.detail.backToWeek : studentEventsContent.detail.backToEvents}
+            {returnView === "past" ? studentEventsContent.detail.backToPast : returnView === "week" ? studentEventsContent.detail.backToWeek : returnView === "month" ? studentEventsContent.detail.backToMonth : studentEventsContent.detail.backToEvents}
           </Link>
         </p>
       </article>

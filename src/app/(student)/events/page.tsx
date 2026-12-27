@@ -9,7 +9,7 @@ import {
   EventsUnavailableState,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { normalizeEventListSearch } from "@/components/events/event-list-search";
+import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
 
 export const metadata: Metadata = {
   title: "Events | CampusHub",
@@ -58,7 +58,7 @@ export default async function StudentEventsRoute({
     );
   }
 
-  const view = params?.view === "past" || params?.view === "week" ? params.view : "upcoming";
+  const view = params?.view === "past" || params?.view === "week" || params?.view === "month" ? params.view : "upcoming";
   const searchQuery = normalizeEventListSearch(params?.q);
   const now = new Date();
   let result: EventCollectionResult | null = null;
@@ -91,6 +91,7 @@ export default async function StudentEventsRoute({
     <EventsPage
       items={result.items}
       view={view}
+      {...(view === "month" ? { requestedMonth: normalizeEventMonth(params?.month) } : {})}
       {...(searchQuery ? { searchQuery } : {})}
       now={now}
       tenantSlug={access.tenantSlug}

@@ -1,5 +1,10 @@
 export const EVENT_SEARCH_LIMIT = 80;
-export type EventListView = "upcoming" | "week" | "past";
+export type EventListView = "upcoming" | "week" | "month" | "past";
+
+/** Closed calendar display hint; never a read-scope or persistence input. */
+export function normalizeEventMonth(value: unknown): string {
+  return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : "";
+}
 
 /** A bounded plain display hint; never an authorization or database search input. */
 export function normalizeEventListSearch(value: unknown): string {
@@ -17,9 +22,10 @@ export function matchListedEvents<T extends { title: string; venue: string; orga
     [title,venue,organiserName ?? ""].some(value => value.normalize("NFC").toLowerCase().includes(keyword)));
 }
 
-export function eventListHref(tenantSlug: string, view: EventListView, query = ""): string {
+export function eventListHref(tenantSlug: string, view: EventListView, query = "", month = ""): string {
   const keyword = normalizeEventListSearch(query);
   return "/events?tenant=" + encodeURIComponent(tenantSlug) +
     (view === "upcoming" ? "" : "&view=" + view) +
+    (view === "month" && normalizeEventMonth(month) ? "&month=" + month : "") +
     (keyword ? "&q=" + encodeURIComponent(keyword) : "");
 }

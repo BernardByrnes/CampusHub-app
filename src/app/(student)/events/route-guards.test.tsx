@@ -842,3 +842,74 @@ describe("Student Events next seven campus dates", () => {
     expect(state.listCalls).toEqual([expect.objectContaining({ pastOnly: false, limit: 50 })]);
   });
 });
+
+describe("Student Events month planner", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    resetState();
+  });
+
+  it("selects only an authorized listed month and links to its matching agenda dates", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T09:30:00.000Z"));
+    try {
+      state.access = readyAccess();
+      const projected = (suffix: string, title: string, start: string) => ({
+        ...eventProjection, id: "00000000-0000-4000-8000-0000000000"+suffix,
+        title, startsAt: new Date(start), endsAt: null,
+      });
+      state.listResult = { outcome: "OK", items: [
+        projected("31", "December gathering", "2026-12-31T09:45:00.000Z"),
+        projected("32", "January welcome", "2026-12-31T10:15:00.000Z"),
+        projected("33", "January lecture", "2027-01-01T05:30:00.000Z"),
+        projected("34", "February sports", "2027-02-02T01:00:00.000Z"),
+      ] };
+      const { default: route } = await import("./page");
+      const html = markup(await route({ searchParams: Promise.resolve({view:"month",month:"2027-01",tenant:"campus-a"}) }));
+      expect(state.listCalls).toEqual([expect.objectContaining({tenantId:tenantAId,viewer:{kind:"membership",context:tenantContext},pastOnly:false,limit:50})]);
+      expect(html).toContain("January 2027");
+      expect(html).toContain('href="#event-day-2027-01-01"');
+      expect(html).toContain("2 listed events");
+      expect(html).toContain("January welcome");
+      expect(html).toContain("January lecture");
+      expect(html).not.toContain("December gathering");
+      expect(html).not.toContain("February sports");
+      expect(html).toContain('href="/events/00000000-0000-4000-8000-000000000032?tenant=campus-a&amp;view=month&amp;month=2027-01"');
+
+      const fallback = markup(await route({searchParams:Promise.resolve({view:"month",month:"2030-01"})}));
+      expect(fallback).toContain("December gathering");
+      expect(fallback).not.toContain("January welcome");
+      expect(fallback).not.toContain("2030-01");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not show calendar indicators for dates excluded by the selected search", async () => {
+    vi.useFakeTimers({toFake:["Date"]});
+    vi.setSystemTime(new Date("2026-12-31T09:30:00.000Z"));
+    try {
+      state.access=readyAccess();
+      state.listResult={outcome:"OK",items:[
+        {...eventProjection,id:"00000000-0000-4000-8000-000000000041",title:"New Year market",startsAt:new Date("2027-01-01T01:00:00Z"),endsAt:null},
+        {...eventProjection,id:"00000000-0000-4000-8000-000000000042",title:"Later lecture",startsAt:new Date("2027-01-04T01:00:00Z"),endsAt:null},
+      ]};
+      const {default:route}=await import("./page");
+      const html=markup(await route({ searchParams:Promise.resolve({view:"month",month:"2027-01",q:"market"}) }));
+      expect(html).toContain('name="month" value="2027-01"');
+      expect(html).toContain('href="#event-day-2027-01-01"');
+      expect(html).not.toContain('href="#event-day-2027-01-04"');
+      expect(html).toContain('href="/events?tenant=campus-a&amp;view=month&amp;month=2027-01"');
+      expect(html).not.toContain("Later lecture");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(["","main hall"])("retains valid month Back with or without a query (%j)", async(q)=>{
+    state.access=readyAccess();
+    state.detailResult={outcome:"FOUND",event:eventProjection};
+    const {default:route}=await import("./[eventId]/page");
+    const html=await settledMarkup(await route({params:Promise.resolve({eventId}),searchParams:Promise.resolve({view:"month",month:"2026-12",...(q?{q}:{})})}));
+    const back=html.match(/<a\b[^>]*>Back to Month planner<\/a>/)?.[0];
+    expect(back).toContain('href="/events?tenant=campus-a&amp;view=month&amp;month=2026-12'+(q?'&amp;q=main%20hall':'')+'"');
+    expect(state.detailCalls).toHaveLength(1);
+    expect(state.listCalls).toHaveLength(0);
+  });
+});
