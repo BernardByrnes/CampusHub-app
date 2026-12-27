@@ -46,6 +46,7 @@ export async function selectUniversityAction(
     return authContent.universitySelection.retryMessage;
   }
   if(result.status==="DENIED"&&result.reason==="VERIFICATION_CLAIM_FROZEN")return "Verification is temporarily paused for this university. Check your membership request status.";
+  if(result.status==="DENIED"&&result.reason==="MEMBERSHIP_RENEWAL_DUE")return "Membership review is due for this university. Check your membership currentness for public access and renewal.";
   if (result.status !== "READY") {
     return authContent.universitySelection.errorMessage;
   }

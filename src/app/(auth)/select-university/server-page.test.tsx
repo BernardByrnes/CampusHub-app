@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Children, isValidElement, type ReactElement } from "react";
-const h = vi.hoisted(() => ({ connection: vi.fn(), read: vi.fn(), redirect: vi.fn(), headers: vi.fn(), pending: vi.fn(), pendingActor: vi.fn(), roster: vi.fn(), bulk: vi.fn() }));
+const h = vi.hoisted(() => ({ connection: vi.fn(), read: vi.fn(), redirect: vi.fn(), headers: vi.fn(), pending: vi.fn(), pendingActor: vi.fn(), roster: vi.fn(), bulk: vi.fn(), affiliationFixture: vi.fn(), affiliationActor: vi.fn() }));
+vi.mock("@/server/membership/local-affiliation-fixture", () => ({localAffiliationFixture:h.affiliationFixture,localAffiliationActor:h.affiliationActor}));
 vi.mock("next/headers", () => ({ headers: h.headers, cookies: vi.fn() }));
 vi.mock("@/server/membership/local-pending-membership-fixture", () => ({ localPendingMembershipFixture:h.pending, localPendingMembershipActor:h.pendingActor }));
 vi.mock("@/server/membership/local-roster-review", () => ({ readLocalRosterReview:h.roster, readLocalBulkRosterQueue:h.bulk }));
@@ -18,6 +19,7 @@ beforeEach(() => {
   h.connection.mockResolvedValue(undefined);
   h.headers.mockResolvedValue(new Headers({host:"127.0.0.1:61234"}));
   h.pending.mockReturnValue(null); h.pendingActor.mockResolvedValue(null);
+  h.affiliationFixture.mockReturnValue(null); h.affiliationActor.mockResolvedValue(null);
   h.roster.mockResolvedValue({status:"unavailable"}); h.bulk.mockResolvedValue({status:"unavailable"});
   h.redirect.mockImplementation(() => { throw new Error("redirected"); });
 });
@@ -56,5 +58,17 @@ describe("request-bound university selector", () => {
     const ownLinks=Children.toArray(own.props.children).filter(isValidElement) as ReactElement<{href:string;children:unknown}>[];
     expect(ownLinks).toContainEqual(expect.objectContaining({props:expect.objectContaining({children:"Membership request status"})}));
     expect(ownLinks.some(l=>l.props.children==="Membership review queue")).toBe(false);
+  });
+  it("mounts exact own currentness link only for signed admitted local fixture subject",async()=>{
+    h.read.mockResolvedValue({status:"READY",choices:[],incomplete:false});
+    h.affiliationFixture.mockReturnValue({origin:"http://127.0.0.1:61234"});
+    h.affiliationActor.mockResolvedValue({subjectId:"own-fictional"});
+    const page=await SelectUniversityPage();
+    const links=Children.toArray(page.props.extra.props.children).filter(isValidElement) as ReactElement<{href:string;children:unknown}>[];
+    expect(links).toContainEqual(expect.objectContaining({props:expect.objectContaining({href:"/membership-renewal",children:"Check membership currentness"})}));
+    h.affiliationActor.mockResolvedValue(null);
+    expect((await SelectUniversityPage()).props.extra).toBeUndefined();
+    h.affiliationFixture.mockReturnValue(null);
+    expect((await SelectUniversityPage()).props.extra).toBeUndefined();
   });
 });

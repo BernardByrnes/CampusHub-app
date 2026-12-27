@@ -8,6 +8,7 @@ import { getAuth } from "@/server/auth/auth";
 import { db } from "@/server/db/client";
 import { memberships, tenants } from "@/server/db/schema";
 import {localRosterClaimConfigured} from "@/server/membership/local-roster-claim-mode";
+import {localAffiliationConfigured} from "@/server/membership/local-affiliation-fixture";
 
 const MAX_CHOICES = 20;
 type UniversityChoice = Readonly<{ slug: string; displayName: string }>;
@@ -61,7 +62,7 @@ export async function readOwnUniversityChoices(): Promise<OwnUniversityChoicesRe
       slugs.add(row.slug);
     }
     let admitted=rows;
-    if(localRosterClaimConfigured()){
+    if(localRosterClaimConfigured()||localAffiliationConfigured()){
       const {createRequestContextResolver}=await import("@/server/context/create-request-context-resolver");
       const resolver=createRequestContextResolver();
       const checks=await Promise.all(rows.map(row=>resolver.resolve({identitySubjectId:subject},{slug:row.slug})));

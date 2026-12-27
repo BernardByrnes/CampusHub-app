@@ -20,6 +20,7 @@ export const CONTEXT_FAILURE_CODES = [
   "INVALID_ASSURANCE",
   "CONTEXT_MISMATCH",
   "VERIFICATION_CLAIM_FROZEN",
+  "MEMBERSHIP_RENEWAL_DUE",
 ] as const;
 
 export type ContextFailureCode = (typeof CONTEXT_FAILURE_CODES)[number];
