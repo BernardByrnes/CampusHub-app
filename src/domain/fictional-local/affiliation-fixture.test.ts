@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { initialFixture, fixtureOptions, executeFixture, pendingRows, fixtureView } from "./affiliation-fixture";
+import { initialFixture, fixtureOptions, executeFixture, pendingRows, fixtureView, affiliationExampleStatus } from "./affiliation-fixture";
 
 const request={type:"request",tenant:"alpha",sample:"new-a",academic:{division:"science",programme:"computing",year:"2026",schedule:"Evening"}};
 const retirement={type:"retire",tenant:"alpha",programme:"computing"};
@@ -76,6 +76,45 @@ describe("fixture-only affiliation workflow (not application authority)",()=>{
   expect(executeFixture(retired,retired.revision,base).state).toBe(retired);
   const decided={...created,requests:created.requests.map(r=>r.id==="sample-new-a"?{...r,status:"illustrated-declined" as const}:r)};
   expect(executeFixture(decided,decided.revision,base).state).toBe(decided);
+ });
+
+ it("loads only a pre-set eligible example, then genuinely illustrates one exact new-sample batch",()=>{
+  let s=executeFixture(initialFixture(),0,request).state;
+  const second={...request,sample:"new-a3"},missing={...request,sample:"new-a2",academic:{division:"science",programme:"not-listed",year:"",schedule:""}};
+  const r2=executeFixture(s,s.revision,second);expect(r2.ok).toBe(true);s=r2.state;
+  s=executeFixture(s,s.revision,missing).state;
+  const witness={type:"fixture-evidence",tenant:"alpha",sample:"new-a",requestId:"sample-new-a",requestVersion:1,preset:"eligible-example"};
+  for(const c of [{...witness,requestVersion:2},{...witness,tenant:"beta"},{...witness,sample:"new-a2",requestId:"sample-new-a2"},{...witness,preset:"real-document"},{...witness,rawProof:"anything"},{...witness,requestId:"alpha-a"}])expect(executeFixture(s,s.revision,c).state).toBe(s);
+  const ready=executeFixture(s,s.revision,witness);expect(ready.ok).toBe(true);s=ready.state;
+  expect(s.requests.find(r=>r.id==="sample-new-a")).toMatchObject({status:"pending",evidence:"ready",fixtureEvidenceVersion:1});
+  expect(executeFixture(s,s.revision,witness).state).toBe(s);
+  expect(executeFixture(s,s.revision,{type:"edit-request",tenant:"alpha",sample:"new-a",requestId:"sample-new-a",requestVersion:1,academic:{division:"business",programme:"commerce",year:"2025",schedule:"Day"}}).state).toBe(s);
+  s=executeFixture(s,s.revision,{...witness,sample:"new-a3",requestId:"sample-new-a3"}).state;
+  const r=executeFixture(s,s.revision,{...accept,ids:["sample-new-a","sample-new-a3"]});expect(r.ok).toBe(true);
+  expect(r.state.requests.filter(r=>r.status==="illustrated-accepted").map(r=>r.id)).toEqual(["sample-new-a","sample-new-a3"]);
+  expect(r.state.requests.find(r=>r.id==="sample-new-a2")?.evidence).toBe("missing");expect(r.state.access).toBe("public-example-only");
+ });
+ it("fixed six-year expiry derives guest-only illustrative status and leaves unrelated university separate",()=>{
+  const s=initialFixture();
+  const alpha=s.affiliations?.find(a=>a.tenant==="alpha");expect(alpha).toMatchObject({admittedOn:"2020-07-01",expiresOn:"2026-07-01",clock:"2026-06-30",renewal:null});
+  expect(fixtureView(s,"alpha").affiliations.every(a=>a.tenant==="alpha")).toBe(true);
+  const advance={type:"advance-clock",tenant:"alpha",affiliationId:"alpha-six-year",clock:"2026-07-01"};
+  const req={type:"renewal-request",tenant:"alpha",affiliationId:"alpha-six-year",confirm:true};
+  expect(executeFixture(s,s.revision,req).state).toBe(s);
+  const due=executeFixture(s,s.revision,advance);expect(due.ok).toBe(true);
+  expect(affiliationExampleStatus(due.state.affiliations[0])).toBe("guest-only-example");
+  expect(affiliationExampleStatus(due.state.affiliations[1])).toBe("current-affiliation-example");
+  expect(executeFixture(due.state,due.state.revision,{...advance,clock:"2026-06-30"}).state).toBe(due.state);
+  expect(executeFixture(due.state,due.state.revision,{...req,tenant:"beta"}).state).toBe(due.state);
+  expect(executeFixture(due.state,due.state.revision,{...req,confirm:false}).state).toBe(due.state);
+  expect(executeFixture(due.state,0,req).state).toBe(due.state);
+  const pending=executeFixture(due.state,due.state.revision,req);expect(pending.ok).toBe(true);
+  expect(pending.state.affiliations[0].renewal).toEqual({requestedOn:"2026-07-01",status:"pending-example"});
+  expect(affiliationExampleStatus(pending.state.affiliations[0])).toBe("guest-only-example");expect(pending.state.access).toBe("public-example-only");
+  expect(executeFixture(pending.state,pending.state.revision,req).state).toBe(pending.state);
+  const beta=executeFixture(pending.state,pending.state.revision,{type:"advance-clock",tenant:"beta",affiliationId:"beta-six-year",clock:"2026-07-02"});
+  expect(beta.ok).toBe(true);expect(affiliationExampleStatus(beta.state.affiliations[1])).toBe("current-affiliation-example");
+  expect(executeFixture(beta.state,beta.state.revision,{type:"renewal-request",tenant:"beta",affiliationId:"beta-six-year",confirm:true}).state).toBe(beta.state);
  });
 
 });
