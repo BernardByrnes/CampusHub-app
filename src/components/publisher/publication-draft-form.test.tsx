@@ -148,5 +148,9 @@ describe("reuse existing ordinary draft content", () => {
     expect(html).not.toContain('name="expectedVersion"');
     expect(html).not.toContain("Editing version");
     expect(html).not.toContain("Library Office");
+    for(const field of ["type","title","body"]) {
+      expect(html).toMatch(new RegExp('<label[^>]*for="[^"]*-'+field+'"[^>]*>[^<]+</label>'));
+      expect(html).toMatch(new RegExp('id="[^"]*-'+field+'"'));
+    }
   });
 });

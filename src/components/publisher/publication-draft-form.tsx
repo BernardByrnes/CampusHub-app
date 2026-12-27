@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import type { Publication, PublicationType } from "@/domain/content/publication";
 import { isOrdinaryEditableDraft, type ReusedDraftContent } from "./publication-draft-fields";
 
@@ -20,6 +20,7 @@ const fieldClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-3
 /** Presentation only. The calling server action must authorize every mutation. */
 export function PublicationDraftForm({ authorOfficeLabel, draft, reusedContent, action, initialState = "idle" }: PublicationDraftFormProps) {
   const [state, formAction, pending] = useActionState(action, initialState);
+  const fieldId = useId();
   // Controlled fields survive the form reset after a returned action result.
   // Keep the original version even if the server re-renders newer props.
   const [type, setType] = useState<PublicationType>(draft?.type ?? reusedContent?.type ?? "notice");
@@ -59,22 +60,22 @@ export function PublicationDraftForm({ authorOfficeLabel, draft, reusedContent, 
         className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
           {expectedVersion !== undefined && <input type="hidden" name="expectedVersion" value={expectedVersion} />}
-          <label className="grid gap-2 text-sm font-semibold">
-            Publication type
-            <select name="type" value={type} onChange={event => setType(event.target.value as PublicationType)} disabled={pending} required className={fieldClass}>
+          <div className="grid gap-2 text-sm font-semibold">
+            <label htmlFor={fieldId + "-type"}>Publication type</label>
+            <select id={fieldId + "-type"} name="type" value={type} onChange={event => setType(event.target.value as PublicationType)} disabled={pending} required className={fieldClass}>
               <option value="notice">Notice</option>
               <option value="news">News</option>
             </select>
-          </label>
-          <label className="grid gap-2 text-sm font-semibold">
-            Title
-            <input name="title" value={title} onChange={event => setTitle(event.target.value)} readOnly={pending} required className={fieldClass} />
-          </label>
-          <label className="grid gap-2 text-sm font-semibold">
-            Body
-            <textarea name="body" rows={10} value={body} onChange={event => setBody(event.target.value)} readOnly={pending} required
+          </div>
+          <div className="grid gap-2 text-sm font-semibold">
+            <label htmlFor={fieldId + "-title"}>Title</label>
+            <input id={fieldId + "-title"} name="title" value={title} onChange={event => setTitle(event.target.value)} readOnly={pending} required className={fieldClass} />
+          </div>
+          <div className="grid gap-2 text-sm font-semibold">
+            <label htmlFor={fieldId + "-body"}>Body</label>
+            <textarea id={fieldId + "-body"} name="body" rows={10} value={body} onChange={event => setBody(event.target.value)} readOnly={pending} required
               className={fieldClass + " min-h-48 resize-y leading-7"} />
-          </label>
+          </div>
           {errorMessage && <p ref={errorRef} id="publication-draft-error" role="alert" tabIndex={-1} className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{errorMessage}</p>}
           <div className="flex justify-end border-t border-slate-200 pt-4">
             <button type="submit" disabled={pending || conflict} className="disabled:cursor-not-allowed disabled:opacity-50 min-h-12 w-full rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 sm:w-auto">
