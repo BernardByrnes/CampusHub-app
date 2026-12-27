@@ -25,6 +25,8 @@ export default async function SelectUniversityPage() {
   const reviewActor=localProfileFixture()?.reviewEnabled?await localDerivedReviewActor(await headers()):null;
   const rosterView=localPendingMembershipFixture()?.plan.rosterReviews?await (await import("@/server/membership/local-roster-review")).readLocalRosterReview(await headers()):null;
   const roster=rosterView?.status==="ready"?rosterView:null;
+  const bulkView=localPendingMembershipFixture()?.bulkEnabled?await (await import("@/server/membership/local-roster-review")).readLocalBulkRosterQueue(await headers()):null;
+  const bulk=bulkView?.status==="ready"?bulkView:null;
   const catalogueView=localPendingMembershipFixture()?.catalogueEnabled?await (await import("@/server/membership/local-catalogue-settings")).readLocalCatalogueSettings(await headers()):null;
   const catalogue=catalogueView?.status==="ready"?catalogueView:null;
   const analyticsActor=localGuildAnalyticsFixture()?await localGuildAnalyticsActor(await headers()):null;
@@ -34,7 +36,7 @@ export default async function SelectUniversityPage() {
       choices={result.status === "READY" ? result.choices : []}
       incomplete={result.status === "READY" && result.incomplete}
       unavailable={result.status === "UNAVAILABLE"}
-      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue ? { extra: <div className="grid gap-3">
+      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue || bulk ? { extra: <div className="grid gap-3">
           {catalogue && <Link href={"/academic-catalogue?tenant="+encodeURIComponent(catalogue.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Academic catalogue settings</Link>}
           {roster && <Link href={"/membership-roster-review?tenant="+encodeURIComponent(roster.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">{roster.kind==="student"?"Membership request status":"Review fictional roster match"}</Link>}
           {analyticsActor && <Link href={"/guild-overview?tenant="+encodeURIComponent(analyticsActor.plan.tenantSlug)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Fictional Guild overview</Link>}

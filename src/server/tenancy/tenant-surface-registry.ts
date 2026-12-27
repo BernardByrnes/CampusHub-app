@@ -5417,6 +5417,24 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exact finite explicit own current dispute input; canonical server-owned local actor and held/version recheck.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["readLocalBulkRosterQueue","approveLocalBulkRoster"] as const).map(operation=>({
+    id:`membership.local-bulk-roster-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/membership/local-roster-review.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact local current same-tenant independent fixture reviewer + MFA, five known cases, exact row version/evidence and existing claim reservation invariant; bounded atomic batch.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"membership.local-bulk-roster-action",category:"application_service",implementationPath:"src/server/membership/local-bulk-roster-actions.ts",
+    operation:"submitLocalBulkRosterApproval",surface:"submitLocalBulkRosterApproval",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Explicit bounded approved selections, exact versions and current server authority, no canonical role grant or unscoped outcome.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"membership.local-bulk-roster-route",category:"route",implementationPath:"src/app/(student)/membership-review-queue/page.tsx",
+    operation:"default",surface:"GET /membership-review-queue",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact fictional current reviewer own-campus request projection, no personal/source identity or opaque slot, no real authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   {
     id:"membership.local-catalogue-admin-actor",category:"application_service",
     implementationPath:"src/server/membership/local-catalogue-settings-fixture.ts",operation:"localCatalogueSettingsActor",surface:"localCatalogueSettingsActor",tenantScope:"TENANT_SCOPED",

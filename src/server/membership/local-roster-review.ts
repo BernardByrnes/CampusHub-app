@@ -6,6 +6,7 @@ import {lockCurrentMfaSessionInTransaction} from "@/server/auth/auth";
 import {parseLocalRosterDecision,localRosterTransition} from "@/domain/membership/local-roster-review";
 import {localRosterReviewActor} from "./local-roster-review-fixture";
 import {readLocalClaimStatus,type LocalClaimStatus} from "./local-roster-claim-status";
+import {parseBulkRosterApproval,type BulkQueueRow,type BulkQueueStatus,type BulkRosterResult,type BulkRowOutcome} from "@/domain/membership/local-bulk-roster";
 import {parseLocalRosterDispute} from "@/domain/membership/local-roster-claim-input";
 type Actor=NonNullable<Awaited<ReturnType<typeof localRosterReviewActor>>>;
 type Reader=Pick<CampusHubDatabase,"select"|"execute">;
@@ -63,6 +64,37 @@ export async function readLocalRosterReview(headers:Headers,tenant?:string):Prom
   return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,member:{id:member.id,version:member.version,assurance:member.assurance as "L0"|"L2",lifecycle:member.lifecycle as "pending_review"|"verified",request,canAccept,claim}};
  }catch{return {status:"unavailable"}}
 }
+type RosterTx=Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
+type DecisionInput=NonNullable<ReturnType<typeof parseLocalRosterDecision>>;
+/** Single shared per-row guarded transaction operation. No standalone authority or separate commit. */
+async function applyRosterDecision(tx:RosterTx,a:Actor,input:DecisionInput):Promise<Result>{
+ if(a.kind!=="reviewer"||!a.proof)return "unavailable";
+ const proof=a.proof;
+ if(!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
+ const member=await memberFor(tx,a.plan,true);
+ if(!member||member.id!==input.membershipId||!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
+ const request=await requestFor(tx,a.plan,member.id);if(!request)return "unavailable";
+ if(request.decision)return "existing";
+ if(member.version!==input.version)return "stale";
+ if(a.claimEnabled){const st=await readLocalClaimStatus(tx,a.plan.tenantId,member.id);if(!st)return "unavailable";if(st.frozen||st.state==="held")return "claim_held";if(st.state!==null)return "unavailable";}
+ const evidence=await evidenceFor(tx,a.plan,member.id,member.version);
+ const next=localRosterTransition(member,input.decision,!!evidence);if(!next)return "evidence_required";
+ let version=member.version;
+ if(next.decision==="accepted"){
+  if(a.claimEnabled){
+   if(!evidence)return "evidence_required";
+   const reservation=await tx.execute<{state:"reserved"|"held"}>(sql`INSERT INTO local_roster_claim_attempts(tenant_id,membership_id,reviewer_membership_id,reviewer_session_id,evidence_id,previous_updated_at) VALUES(${a.plan.tenantId},${member.id},${a.plan.reviewerMembershipId},${a.sessionId},${evidence},${member.version}::timestamptz) RETURNING state`);
+   if(reservation.rows.length!==1||!(reservation.rows[0].state==="held"||reservation.rows[0].state==="reserved"))throw Error("Fictional claim reservation was inconsistent");
+   if(reservation.rows[0].state==="held")return "claim_held";
+  }
+  const rows=await tx.update(memberships).set({assuranceLevel:"L2",lifecycle:"verified",updatedAt:sql`greatest(clock_timestamp(),${memberships.updatedAt}+interval '1 microsecond')`}).where(and(memberWhere(a.plan),eq(memberships.id,member.id),eq(memberships.assuranceLevel,"L0"),eq(memberships.lifecycle,"pending_review"),sql`${memberships.updatedAt}=${member.version}::timestamptz`)).returning({version:versionSql(),assurance:memberships.assuranceLevel,lifecycle:memberships.lifecycle});
+  if(rows.length!==1||rows[0].version<=member.version||rows[0].assurance!==next.assurance||rows[0].lifecycle!==next.lifecycle)throw Error("Exact fictional roster decision did not persist");
+  version=rows[0].version;
+ }
+ const written=await tx.execute(sql`INSERT INTO local_roster_review_decisions(tenant_id,membership_id,reviewer_membership_id,request_version,previous_updated_at,new_updated_at,decision,reason,evidence_id,previous_assurance,new_assurance,previous_lifecycle,new_lifecycle) VALUES(${a.plan.tenantId},${member.id},${a.plan.reviewerMembershipId},1,${member.version}::timestamptz,${version}::timestamptz,${next.decision},${next.reason},${next.decision==="accepted"?evidence:null},'L0',${next.assurance},'pending_review',${next.lifecycle})`);
+ if(written.rowCount!==1)throw Error("Exact fictional roster decision history did not persist");
+ return next.decision;
+}
 export async function decideLocalRosterReview(headers:Headers,raw:unknown):Promise<Result>{
  const input=parseLocalRosterDecision(raw);if(!input)return "invalid";
  for(let attempt=0;attempt<2;attempt++){
@@ -70,32 +102,8 @@ export async function decideLocalRosterReview(headers:Headers,raw:unknown):Promi
  try{
   const a=await localRosterReviewActor(headers,input.tenant);if(a?.kind!=="reviewer"||!a.proof)return "unavailable";
   exactClaimMode=a.claimEnabled;
-  const proof=a.proof;
   return await db.transaction(async tx=>{
-   if(!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
-   const member=await memberFor(tx,a.plan,true);
-   if(!member||member.id!==input.membershipId||!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
-   const request=await requestFor(tx,a.plan,member.id);if(!request)return "unavailable";
-   if(request.decision)return "existing";
-   if(member.version!==input.version)return "stale";
-   if(a.claimEnabled){const st=await readLocalClaimStatus(tx,a.plan.tenantId,member.id);if(!st)return "unavailable";if(st.frozen||st.state==="held")return "claim_held";if(st.state!==null)return "unavailable";}
-   const evidence=await evidenceFor(tx,a.plan,member.id,member.version);
-   const next=localRosterTransition(member,input.decision,!!evidence);if(!next)return "evidence_required";
-   let version=member.version;
-   if(next.decision==="accepted"){
-    if(a.claimEnabled){
-     if(!evidence)return "evidence_required";
-     const reservation=await tx.execute<{state:"reserved"|"held"}>(sql`INSERT INTO local_roster_claim_attempts(tenant_id,membership_id,reviewer_membership_id,reviewer_session_id,evidence_id,previous_updated_at) VALUES(${a.plan.tenantId},${member.id},${a.plan.reviewerMembershipId},${a.sessionId},${evidence},${member.version}::timestamptz) RETURNING state`);
-     if(reservation.rows.length!==1||!(reservation.rows[0].state==="held"||reservation.rows[0].state==="reserved"))throw Error("Fictional claim reservation was inconsistent");
-     if(reservation.rows[0].state==="held")return "claim_held";
-    }
-    const rows=await tx.update(memberships).set({assuranceLevel:"L2",lifecycle:"verified",updatedAt:sql`greatest(clock_timestamp(),${memberships.updatedAt}+interval '1 microsecond')`}).where(and(memberWhere(a.plan),eq(memberships.id,member.id),eq(memberships.assuranceLevel,"L0"),eq(memberships.lifecycle,"pending_review"),sql`${memberships.updatedAt}=${member.version}::timestamptz`)).returning({version:versionSql(),assurance:memberships.assuranceLevel,lifecycle:memberships.lifecycle});
-    if(rows.length!==1||rows[0].version<=member.version||rows[0].assurance!==next.assurance||rows[0].lifecycle!==next.lifecycle)throw Error("Exact fictional roster decision did not persist");
-    version=rows[0].version;
-   }
-   const written=await tx.execute(sql`INSERT INTO local_roster_review_decisions(tenant_id,membership_id,reviewer_membership_id,request_version,previous_updated_at,new_updated_at,decision,reason,evidence_id,previous_assurance,new_assurance,previous_lifecycle,new_lifecycle) VALUES(${a.plan.tenantId},${member.id},${a.plan.reviewerMembershipId},1,${member.version}::timestamptz,${version}::timestamptz,${next.decision},${next.reason},${next.decision==="accepted"?evidence:null},'L0',${next.assurance},'pending_review',${next.lifecycle})`);
-   if(written.rowCount!==1)throw Error("Exact fictional roster decision history did not persist");
-   return next.decision;
+   return applyRosterDecision(tx,a,input);
   },{isolationLevel:"serializable"});
  }catch(error){
   const e=error as {code?:string;cause?:{code?:string}};
@@ -129,4 +137,50 @@ export async function requestLocalRosterDispute(headers:Headers,raw:unknown):Pro
   }
   return "failed";
  }
+}
+
+type BulkView={status:"unavailable"}|{status:"ready";tenant:string;label:string;rows:BulkQueueRow[]};
+/** Exact fixed five own-case educational queue; no student identity or evidence/slot details in the projection. */
+export async function readLocalBulkRosterQueue(headers:Headers,tenant?:string):Promise<BulkView>{
+ try{
+  const a=await localRosterReviewActor(headers,tenant,true);if(a?.kind!=="reviewer"||!a.proof||!a.claimEnabled||a.bulkPlans.length!==5)return {status:"unavailable"};
+  const label=await tenantFor(db,a.plan);if(!label||!await sessionFor(db,a)||!await reviewerFor(db,a))return {status:"unavailable"};
+  const rows:BulkQueueRow[]=[];
+  for(const [index,p] of a.bulkPlans.entries()){
+   const member=await memberFor(db,p);if(!member)continue;
+   const request=await requestFor(db,p,member.id),claim=await readLocalClaimStatus(db,p.tenantId,member.id);
+   if(!request||!claim||!(member.assurance==="L0"&&member.lifecycle==="pending_review"&&request.decision!=="accepted"||member.assurance==="L2"&&member.lifecycle==="verified"&&request.decision==="accepted"&&request.decisionVersion===member.version)||claim.state==="reserved"&&request.decision!=="accepted"||request.decision==="accepted"&&claim.state!=="reserved")return {status:"unavailable"};
+   const status:BulkQueueStatus=claim.frozen?"frozen":claim.state==="held"?"held":request.decision??(await evidenceFor(db,p,member.id,member.version)?"eligible":"evidence_required");
+   rows.push({membershipId:member.id,version:member.version,caseNumber:index+1,campus:request.campus,division:request.division,programme:request.programme,notListed:request.notListed,admissionYear:request.admissionYear,schedule:request.schedule,status});
+  }
+  if(!await sessionFor(db,a)||!await reviewerFor(db,a)||!await tenantFor(db,a.plan))return {status:"unavailable"};
+  return {status:"ready",tenant:a.plan.tenantSlug,label,rows};
+ }catch{return {status:"unavailable"}}
+}
+/** One explicit batch. Stale/held/evidence-required/existing are per-row no-approval outcomes;
+ * an unknown row, authority or persistence error must never expose partial success. */
+export async function approveLocalBulkRoster(headers:Headers,raw:unknown):Promise<BulkRosterResult>{
+ const input=parseBulkRosterApproval(raw);if(!input)return {status:"invalid"};
+ try{
+  const a=await localRosterReviewActor(headers,input.tenant,true);if(a?.kind!=="reviewer"||!a.proof||!a.claimEnabled||a.bulkPlans.length!==5)return {status:"unavailable"};
+  const proof=a.proof;
+  return await db.transaction(async tx=>{
+   if(!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return {status:"unavailable"} as const;
+   const scope=new Map<string,{plan:Actor["plan"];caseNumber:number}>();
+   for(const [index,p] of a.bulkPlans.entries()){
+    const m=await memberFor(tx,p);
+    if(m){if(scope.has(m.id))throw Error("Inconsistent local queue scope");scope.set(m.id,{plan:p,caseNumber:index+1});}
+   }
+   if(input.items.some(i=>!scope.has(i.membershipId)))return {status:"unavailable"} as const;
+   const outcomes:{caseNumber:number;status:BulkRowOutcome}[]=[];
+   for(const selection of [...input.items].sort((x,y)=>x.membershipId.localeCompare(y.membershipId))){
+    const c=scope.get(selection.membershipId)!;
+    const result=await applyRosterDecision(tx,{...a,plan:c.plan},{tenant:input.tenant,decision:"accept",...selection});
+    if(result!=="accepted"&&result!=="claim_held"&&result!=="existing"&&result!=="stale"&&result!=="evidence_required")throw Error("Local batch could not commit exactly");
+    outcomes.push({caseNumber:c.caseNumber,status:result});
+   }
+   if(!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))throw Error("Local batch authority unavailable");
+   return {status:"completed",outcomes:outcomes.sort((x,y)=>x.caseNumber-y.caseNumber)} as const;
+  },{isolationLevel:"serializable"});
+ }catch{return {status:"failed"}}
 }
