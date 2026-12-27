@@ -20,6 +20,6 @@ export async function localRosterReviewActor(headers:Headers,tenantSlug?:string,
      const {db}=await import("@/server/db/client"),{localOnboardingApplicantScope}=await import("./local-onboarding-scope");
      const bound=await localOnboardingApplicantScope(db,current.user.id,current.session.id);if(bound?.tenantId!==pair.tenantId||bound.tenantSlug!==pair.tenantSlug)return null;
     }
-    return {kind,subjectId:current.user.id,sessionId:current.session.id,plan:pair,proof,claimEnabled:f.claimEnabled,bulkPlans,onboarding:f.onboarding};
+    return {kind,subjectId:current.user.id,sessionId:current.session.id,plan:pair,proof,claimEnabled:f.claimEnabled,bulkPlans,onboarding:f.onboarding,governance:f.governance};
  }catch{return null}
 }

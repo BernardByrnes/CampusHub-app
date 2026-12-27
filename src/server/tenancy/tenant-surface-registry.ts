@@ -5553,6 +5553,29 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Only current signed MFA exact fictional setup target and scoped readiness; no public or private real university activation.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localGovernanceConfigured","localGovernanceFixture"] as const).map(operation=>({
+    id:`governance.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/governance/local-governance-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exclusive disposable fictional governance plan, fixed same-tenant operators and delegate, no actual role provisioning.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["readLocalGovernance","applyLocalGovernance","localGovernanceInviteReviewerAllowed"] as const).map(operation=>({
+    id:`governance.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/governance/local-governance.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact signed independent fictional admin or delegate current MFA/session and selected tenant, owned fixed permission/term operations only.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"governance.local-command-action",category:"application_service",
+    implementationPath:"src/server/governance/local-governance-actions.ts",operation:"localGovernanceAction",surface:"localGovernanceAction",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact finite operation, existing current proof and one-use prepared reauthentication intent, no caller-selected actor or target.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },{
+    id:"governance.local-admin-page",category:"route",
+    implementationPath:"src/app/(student)/university-admin/page.tsx",operation:"default",surface:"GET /university-admin",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Minimal current fictional same-tenant admin settings and explicit prepared change only; no real role or contact data.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   ...(["localOnboardingConfigured","localOnboardingFixture"] as const).map(operation=>({
     id:`membership.local-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/membership/local-onboarding-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,

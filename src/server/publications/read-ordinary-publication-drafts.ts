@@ -11,6 +11,7 @@ import { createRequestContextResolver } from "@/server/context/create-request-co
 import { db } from "@/server/db/client";
 import { publications } from "@/server/db/schema/publication";
 import { tenants } from "@/server/db/schema/tenant";
+import {localGovernanceConfigured,localGovernanceFixture} from "@/server/governance/local-governance-fixture";
 
 export type OrdinaryDraftSummary = Pick<Publication, "id" | "title" | "type" | "authorOfficeLabel" | "updatedAt" | "version">;
 type DraftReadResult =
@@ -42,7 +43,11 @@ export async function readOrdinaryPublicationDrafts(
     const context = resolved.context;
     if (context.identitySubjectId !== reference.identitySubjectId ||
         context.tenantStatus !== "active" || context.membershipStatus !== "verified") return { status: "DENIED" };
-    const ordinary = and(
+    const governance=localGovernanceConfigured()?localGovernanceFixture()?.plans.find(p=>p.tenantId===context.tenantId&&p.tenantSlug===tenantSlug&&p.delegateSubjectId===context.identitySubjectId&&p.delegateMembershipId===context.membershipId):null;
+      if(localGovernanceConfigured()&&!governance)return {status:"DENIED"};
+      const office=governance?"Fictional "+(governance.tenantSlug.includes("-alpha-")?"Alpha":"Beta")+" university communications":null;
+      const ordinary = and(
+        office?eq(publications.authorOfficeLabel,office):undefined,
       eq(publications.tenantId, context.tenantId),
       eq(publications.lifecycle, "draft"),
       isNull(publications.publishAt),

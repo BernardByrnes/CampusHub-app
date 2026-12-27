@@ -1,5 +1,6 @@
 import "server-only";
 import { isUuid } from "@/domain/identifiers/uuid";
+import {localGovernanceConfigured,localGovernanceFixture} from "@/server/governance/local-governance-fixture";
 
 type Plan = Readonly<{
   tenantSlug: string;
@@ -20,6 +21,11 @@ function isPlan(value: unknown, reportEnabled: boolean): value is Plan {
 
 /** Only the authorized, disposable two-university integration exercise. */
 export function localPublicationFixture(env: Readonly<Record<string, string | undefined>> = process.env) {
+  if(localGovernanceConfigured(env)){
+    const g=localGovernanceFixture(env);if(!g)return null;
+    const plans:Array<Plan&{officeLabel:string}>=g.plans.map(p=>({tenantSlug:p.tenantSlug,tenantId:p.tenantId,publisherId:p.delegateSubjectId,publisherMembershipId:p.delegateMembershipId,officeLabel:"Fictional "+(p.tenantSlug.includes("-alpha-")?"Alpha":"Beta")+" university communications"}));
+    return {plans:[plans[0],plans[1]] as const,reportEnabled:false,revisionEnabled:false,retractionEnabled:false,auditKey:g.auditKey};
+  }
   if (env.NODE_ENV !== "development" || env.CAMPUSHUB_LOCAL_PUBLICATION !== "1" ||
       env.CAMPUSHUB_AUTH_ENGINEERING_MODE !== "true" || env.CAMPUSHUB_AUTH_TEST_INTEGRATION !== "1" ||
       ["CAMPUSHUB_LOCAL_SAVE","CAMPUSHUB_LOCAL_SPONSOR","CAMPUSHUB_LOCAL_MFA","CAMPUSHUB_LOCAL_L1_JOIN"]

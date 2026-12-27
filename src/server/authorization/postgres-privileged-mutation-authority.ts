@@ -1,5 +1,6 @@
 import "server-only";
 import { isLocalPublicationRetractionActor } from "@/server/publications/local-publication-fixture";
+import {localGovernanceConfigured,localGovernanceFixture} from "@/server/governance/local-governance-fixture";
 
 import { and, asc, eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
@@ -170,7 +171,11 @@ export class PostgresPrivilegedMutationAuthority {
         retractionMutation || options.capability === CAPABILITIES.PUBLICATION_CREATE ||
         options.capability === CAPABILITIES.PUBLICATION_EDIT ||
           options.capability === CAPABILITIES.PUBLICATION_PUBLISH;
-      const opportunityMutation =
+      if(publicationMutation&&localGovernanceConfigured()){
+          const actor=options.request.actor;
+          if(retractionMutation||!localGovernanceFixture()?.plans.some(p=>p.tenantId===actor.tenantId&&p.delegateSubjectId===actor.identitySubjectId&&p.delegateMembershipId===actor.membershipId))return {ok:false,code:"PERMISSION_DENIED"};
+        }
+        const opportunityMutation =
         options.capability === CAPABILITIES.OPPORTUNITY_MANAGE ||
         options.capability === CAPABILITIES.OPPORTUNITY_PUBLISH;
       const sportsResultMutation = options.capability === CAPABILITIES.SPORT_MANAGE;
@@ -415,7 +420,7 @@ export class PostgresPrivilegedMutationAuthority {
         grant.expiresAt <= term.endsAt,
     );
     if (validGrants.length !== 1 ||
-        (capability === CAPABILITIES.PUBLICATION_RETRACT && validGrants[0]?.role !== "publisher")) {
+        ((capability === CAPABILITIES.PUBLICATION_RETRACT || (localGovernanceConfigured() && (capability===CAPABILITIES.PUBLICATION_CREATE||capability===CAPABILITIES.PUBLICATION_EDIT||capability===CAPABILITIES.PUBLICATION_PUBLISH))) && validGrants[0]?.role !== "publisher")) {
       return null;
     }
 

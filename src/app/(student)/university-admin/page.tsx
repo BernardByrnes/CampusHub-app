@@ -1,0 +1,26 @@
+import type {Metadata} from "next";
+import Link from "next/link";
+import {headers} from "next/headers";
+import {connection} from "next/server";
+import {notFound} from "next/navigation";
+import {StudentSessionActions} from "@/components/auth/student-session-actions";
+import {LocalGovernanceCommandForm} from "@/components/governance/local-governance-command-form";
+import {readLocalGovernance} from "@/server/governance/local-governance";
+export const metadata:Metadata={title:"University admin | CampusHub",robots:{index:false,follow:false}};
+export default async function LocalUniversityAdminPage({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
+ await connection();const q=await searchParams;if(q&&Object.keys(q).some(k=>k!=="tenant"))notFound();
+ const slug=q?.tenant;if(slug!==undefined&&typeof slug!=="string")notFound();
+ const v=await readLocalGovernance(await headers(),slug);if(!v)notFound();
+ const date=(value:string)=>new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"Africa/Kampala"}).format(new Date(value));
+ return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
+ <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest">CampusHub</p><p className="text-sm">{v.label} · {v.administrator==="primary"?"Primary":"Alternate"} fictional administrator</p></div><StudentSessionActions/></header>
+ <h1 className="text-3xl font-semibold wrap-anywhere">University admin</h1><p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm leading-6">Invented local accounts only. These scoped permissions and guild terms are not real institutional grants. A student with publishing or approval permission is not a general administrator.</p>
+ <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-lg font-semibold">Guild term</h2>
+ {v.term?<p className="mt-2">{v.term.label} · {v.term.status==="active"?"Current":v.term.status==="expired"?"Expired":"Closed"} · Ends {date(v.term.ends)} EAT</p>:<p className="mt-2">No current term. Privileged actions are unavailable.</p>}
+ {v.next&&<p className="mt-2">Next term: {v.next.label} · Upcoming</p>}</section>
+ <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-lg font-semibold">Designated student account</h2>
+ <dl className="mt-3 grid gap-3 sm:grid-cols-2"><div><dt className="font-semibold">Ordinary publishing</dt><dd>{v.publishing==="current"?"Granted for current term":"Not granted"}</dd></div><div><dt className="font-semibold">Membership-request approval</dt><dd>{v.invites==="current"?"Granted for current term":"Not granted"}</dd></div></dl><p className="mt-3 text-sm">Only this fictional account can receive these specific permissions. Nothing carries automatically to a new term.</p></section>
+ <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="mb-3 text-lg font-semibold">Manage permissions and term</h2><LocalGovernanceCommandForm key={v.pending?.id??v.version} view={v}/></section>
+ <Link className="mt-4 inline-flex min-h-11 items-center font-semibold underline" href="/select-university">Choose university</Link>
+ </div></main>
+}

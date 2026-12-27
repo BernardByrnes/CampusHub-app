@@ -6,6 +6,7 @@ import {lockCurrentMfaSessionInTransaction} from "@/server/auth/auth";
 import {parseLocalRosterDecision,localRosterTransition} from "@/domain/membership/local-roster-review";
 import {localRosterReviewActor} from "./local-roster-review-fixture";
 import {localOnboardingReviewerScope,localOnboardingApplicantScope} from "./local-onboarding-scope";
+import {localGovernanceInviteReviewerAllowed} from "@/server/governance/local-governance";
 import {readLocalClaimStatus,type LocalClaimStatus} from "./local-roster-claim-status";
 import {parseBulkRosterApproval,type BulkQueueRow,type BulkQueueStatus,type BulkRosterResult,type BulkRowOutcome} from "@/domain/membership/local-bulk-roster";
 import {parseLocalRosterDispute} from "@/domain/membership/local-roster-claim-input";
@@ -34,7 +35,7 @@ async function reviewerFor(r:Reader,a:Actor,lock=false){
  const p=a.plan,q=r.select({id:memberships.id}).from(memberships).where(and(eq(memberships.tenantId,p.tenantId),eq(memberships.id,p.reviewerMembershipId),eq(memberships.identitySubjectId,a.subjectId),eq(memberships.assuranceLevel,"L2"),eq(memberships.lifecycle,"verified"))).limit(1);
  if((await(lock?q.for("share"):q)).length!==1)return false;
  const rows=await r.execute<{admitted:boolean}>(sql`SELECT TRUE admitted FROM local_roster_review_authority WHERE tenant_id=${p.tenantId} AND reviewer_membership_id=${p.reviewerMembershipId} AND revoked_at IS NULL AND expires_at>clock_timestamp() LIMIT 2`);
- return rows.rows.length===1&&rows.rows[0].admitted===true;
+ return rows.rows.length===1&&rows.rows[0].admitted===true&&(!a.governance||await localGovernanceInviteReviewerAllowed(r,p,a.subjectId,a.sessionId));
 }
 async function requestFor(r:Reader,p:Actor["plan"],id:string):Promise<Case|null>{
  const result=await r.execute<{request_version:number;campus:string;division:string|null;programme:string|null;programme_not_listed:boolean;admission_year:number|null;study_schedule:"day"|"evening"|null;decision:Decision|null;decision_version:string|null}>(sql`
@@ -75,6 +76,7 @@ type DecisionInput=NonNullable<ReturnType<typeof parseLocalRosterDecision>>;
 /** Single shared per-row guarded transaction operation. No standalone authority or separate commit. */
 async function applyRosterDecision(tx:RosterTx,a:Actor,input:DecisionInput):Promise<Result>{
  if(a.kind!=="reviewer"||!a.proof)return "unavailable";
+   if(a.governance&&!await localGovernanceInviteReviewerAllowed(tx,a.plan,a.subjectId,a.sessionId,true))return "unavailable";
  const proof=a.proof;
  if(!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
  const member=await memberFor(tx,a.plan,true);
