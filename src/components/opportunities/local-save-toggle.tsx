@@ -4,12 +4,12 @@ import Link from "next/link";
 import type { LocalSaveControl } from "@/domain/opportunities/local-save-intent";
 
 const button = "inline-flex min-h-11 items-center justify-center rounded-full border border-slate-600 px-4 py-2 font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 disabled:opacity-60";
-export function LocalSaveToggle({ initial, onRemoved, showMeLink = false }: { initial: LocalSaveControl; onRemoved?: () => void; showMeLink?: boolean }) {
+export function LocalSaveToggle({ initial, onRemoved, showMeLink = false, waitingForCurrentList = false }: { initial: LocalSaveControl; onRemoved?: (next:LocalSaveControl) => void; showMeLink?: boolean; waitingForCurrentList?: boolean }) {
   const [current, setCurrent] = useState(initial), [pending,setPending] = useState(false);
   const [problem,setProblem] = useState(false), [notice,setNotice] = useState("");
   const inFlight = useRef(false);
   async function toggle() {
-    if (inFlight.current || problem) return;
+    if (inFlight.current || problem || waitingForCurrentList) return;
     inFlight.current = true; setPending(true); setNotice("");
     const desiredSaved = !current.saved;
     try {
@@ -30,7 +30,7 @@ export function LocalSaveToggle({ initial, onRemoved, showMeLink = false }: { in
           !/^[a-f0-9]{64}$/.test(next.proof)) throw Error("Not confirmed");
       setCurrent(next);
       setNotice(desiredSaved ? "Saved to Me. Only you can see it." : "Removed from your saved opportunities.");
-      if (!desiredSaved) onRemoved?.();
+      if (!desiredSaved) onRemoved?.(next);
     } catch {
       // A timeout may follow a successful write. Do not retry an old intent or
       // infer the outcome; read the current authoritative state first.
@@ -40,7 +40,7 @@ export function LocalSaveToggle({ initial, onRemoved, showMeLink = false }: { in
   }
   return <div className="mt-5 min-w-0">
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" disabled={pending || problem} onClick={()=>void toggle()} className={button}>
+      <button type="button" disabled={pending || problem || waitingForCurrentList} onClick={()=>void toggle()} className={button}>
         {current.saved ? "Remove from saved" : "Save opportunity"}
       </button>
       {showMeLink && <Link prefetch={false} href={"/me?tenant="+encodeURIComponent(current.tenantSlug)}

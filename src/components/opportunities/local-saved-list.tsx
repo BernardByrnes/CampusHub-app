@@ -5,17 +5,19 @@ import { useRouter } from "next/navigation";
 import type { LocalSaveControl } from "@/domain/opportunities/local-save-intent";
 import { deadlineLabel } from "./opportunity-list-filter";
 import { LocalSaveToggle } from "./local-save-toggle";
-import { savedOpportunityItems, savedOpportunityPlan, type SavedOpportunityView } from "./saved-opportunity-planner";
+import { savedOpportunityItems, savedOpportunityPlan, savedOpportunityControlIsReady, type SavedOpportunityView } from "./saved-opportunity-planner";
 
 type Item=Readonly<{id:string;title:string;providerName:string;deadline:Date;state:"active"|"expired";action:LocalSaveControl|null}>;
 const tabNames=[["all","All saved"],["open","Open"],["expired","Expired"]] as const;
 export function LocalSavedList({ items, tenantSlug, tenantTimezone }: {items:readonly Item[];tenantSlug:string;tenantTimezone:string}) {
  const [removed,setRemoved] = useState<string[]>([]);
  const [view,setView] = useState<SavedOpportunityView>("all");
+ const [requiredRevision,setRequiredRevision]=useState<number|null>(null);
  const router = useRouter();
  const listStatus = useRef<HTMLParagraphElement>(null);
  const visible=items.filter(item=>!removed.includes(item.id));
  const plan=savedOpportunityPlan(visible),shown=savedOpportunityItems(plan,view);
+ const awaitingControls=visible.some(item=>item.action&&!savedOpportunityControlIsReady(item.action.revision,requiredRevision));
  const query="?tenant="+encodeURIComponent(tenantSlug);
  const counts={all:visible.length,open:plan.open.length,expired:plan.expired.length};
  const groups=[{kind:"open",title:"Open applications",description:"Earliest deadline first.",items:plan.open},{kind:"expired",title:"Expired applications",description:"Closed applications remain on your private saved list.",items:plan.expired}] as const;
@@ -25,6 +27,7 @@ export function LocalSavedList({ items, tenantSlug, tenantTimezone }: {items:rea
        className={"inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 "+(view===key?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-900")}>{label} <span className="tabular-nums">({counts[key]})</span></button>)}
    </div>}
    <p ref={listStatus} tabIndex={-1} role="status" className="mb-4 text-sm text-slate-600 focus-visible:outline-2 focus-visible:outline-offset-4">{view==="all"||visible.length===0?(visible.length === 1 ? "1 saved opportunity" : visible.length+" saved opportunities"):shown.length+" of "+visible.length+" saved opportunities shown"}</p>
+   {awaitingControls&&<div role="status" className="mb-4 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">Updating the remaining saved applications. <button type="button" className="min-h-11 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" onClick={()=>router.refresh()}>Refresh saved list</button></div>}
    {plan.next&&view!=="expired"&&<aside aria-label="Next saved application deadline" className="mb-5 min-w-0 rounded-xl border border-teal-200 bg-teal-50 p-4 text-teal-950">
      <p className="text-sm font-semibold">Next deadline</p><p className="mt-1 font-semibold wrap-anywhere">{plan.next.title}</p>
      <p className="mt-1 text-sm"><time dateTime={plan.next.deadline.toISOString()}>{deadlineLabel(plan.next.deadline,tenantTimezone)}</time></p>
@@ -46,7 +49,7 @@ export function LocalSavedList({ items, tenantSlug, tenantTimezone }: {items:rea
            <p className="mt-2 text-slate-700 wrap-anywhere">{item.providerName}</p>
            <p className="mt-2 text-sm text-slate-700">Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline,tenantTimezone)}</time></p>
            {item.state==="expired"&&<p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 font-semibold">Expired · application closed</p>}
-           {item.action&&<LocalSaveToggle key={item.action.proof} initial={item.action} onRemoved={()=>{listStatus.current?.focus();setRemoved(prior=>[...prior,item.id]);router.refresh()}}/>}
+           {item.action&&<LocalSaveToggle key={item.action.proof} initial={item.action} waitingForCurrentList={!savedOpportunityControlIsReady(item.action.revision,requiredRevision)} onRemoved={next=>{listStatus.current?.focus();setRequiredRevision(prior=>Math.max(prior??0,next.revision));setRemoved(prior=>[...prior,item.id]);router.refresh()}}/>}
          </li>)}
        </ul>
      </section>)}

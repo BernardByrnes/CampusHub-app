@@ -9,3 +9,8 @@ export function savedOpportunityPlan<T extends SavedItem>(items:readonly T[]){
 export function savedOpportunityItems<T extends SavedItem>(plan:ReturnType<typeof savedOpportunityPlan<T>>,view:SavedOpportunityView):readonly T[]{
  return view==="open"?plan.open:view==="expired"?plan.expired:[...plan.open,...plan.expired];
 }
+
+/** A new confirmed shared-list revision makes earlier rendered controls stale. */
+export function savedOpportunityControlIsReady(revision:number,minimum:number|null):boolean{
+ return Number.isSafeInteger(revision)&&revision>=0&&(minimum===null||revision>=minimum);
+}
