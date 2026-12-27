@@ -1,4 +1,5 @@
 import "server-only";
+import {localOnboardingConfigured,localOnboardingFixture} from "./local-onboarding-fixture";
 import {isUuid} from "@/domain/identifiers/uuid";
 type TenantPlan=Readonly<{id:string;slug:string;admissionYears:readonly number[];schedules:readonly {programmeId:string;values:readonly ("day"|"evening")[]}[]}>;
 export type RosterPair=Readonly<{tenantId:string;tenantSlug:string;applicantSubjectId:string;reviewerSubjectId:string;reviewerMembershipId:string}>;
@@ -7,6 +8,12 @@ type PendingPlan=Readonly<{subjects:readonly string[];tenants:readonly TenantPla
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 /** New owner-approved local pending L0 fixture; never production account/role admission. */
 export function localPendingMembershipFixture(env:Readonly<Record<string,string|undefined>>=process.env){
+ const integrated=localOnboardingConfigured(env);
+ if(integrated){
+  const f=localOnboardingFixture(env);if(!f)return null;
+  const plan:PendingPlan={subjects:f.plans.map(p=>p.applicantSubjectId),tenants:f.plans.map(p=>({id:p.tenantId,slug:p.tenantSlug,admissionYears:p.admissionYears,schedules:p.schedules})),rosterReviews:f.plans.map(p=>({tenantId:p.tenantId,tenantSlug:p.tenantSlug,applicantSubjectId:p.applicantSubjectId,reviewerSubjectId:p.reviewerSubjectId,reviewerMembershipId:p.reviewerMembershipId}))};
+  return {origin:f.origin,plan,claimEnabled:false,catalogueEnabled:false,bulkEnabled:false,onboarding:true};
+ }
  if(env.NODE_ENV!=="development"||env.CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP!=="1"||env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="true"||env.CAMPUSHUB_AUTH_TEST_INTEGRATION!=="1"||
    Object.entries(env).some(([k,v])=>k.startsWith("CAMPUSHUB_LOCAL_")&&k!=="CAMPUSHUB_LOCAL_PENDING_MEMBERSHIP"&&v==="1")||!env.DATABASE_URL||env.DATABASE_URL!==env.CAMPUSHUB_AUTH_TEST_DATABASE_URL||env.DATABASE_URL!==env.DATABASE_MIGRATION_URL||!env.CAMPUSHUB_AUTH_URL||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(env.CAMPUSHUB_AUTH_URL))return null;
  try{
@@ -48,7 +55,7 @@ export function localPendingMembershipFixture(env:Readonly<Record<string,string|
    }
    const identities=catalogueAdmins.flatMap(a=>[a.adminSubjectId,a.adminMembershipId]);if(new Set(catalogueAdmins.map(a=>a.tenantId)).size!==2||new Set(identities).size!==4)return null;
   }
-  const plan:PendingPlan={subjects:value.subjects,tenants,...(rosterReviews?{rosterReviews}:{}),...(catalogueAdmins?{catalogueAdmins}:{})};return {origin:origin.origin,plan,claimEnabled:!!claim||!!bulk,catalogueEnabled:!!catalogue,bulkEnabled:!!bulk};
+  const plan:PendingPlan={subjects:value.subjects,tenants,...(rosterReviews?{rosterReviews}:{}),...(catalogueAdmins?{catalogueAdmins}:{})};return {origin:origin.origin,plan,claimEnabled:!!claim||!!bulk,catalogueEnabled:!!catalogue,bulkEnabled:!!bulk,onboarding:false};
  }catch{return null;}
 }
 /** Current server-owned synthetic engineering account only; tenant choice is not membership. */
@@ -60,7 +67,15 @@ export async function localPendingMembershipActor(requestHeaders:Headers){
   if(!current||!fixture.plan.subjects.includes(current.user.id)||!current.user.email.endsWith("@example.invalid")||!current.user.emailVerified||current.session.userId!==current.user.id||typeof current.session.id!=="string"||!current.session.id)return null;
   const pair=fixture.bulkEnabled?fixture.plan.rosterReviews?.find(p=>p.applicantSubjectId===current.user.id):null;
    if(fixture.bulkEnabled&&!pair)return null;
-   const plan=pair?{...fixture.plan,tenants:fixture.plan.tenants.filter(t=>t.id===pair.tenantId)}:fixture.plan;
+   if(fixture.onboarding){
+     const {db}=await import("@/server/db/client");
+     const {localOnboardingApplicantScope}=await import("./local-onboarding-scope");
+     const boundTenant=await localOnboardingApplicantScope(db,current.user.id,current.session.id);if(!boundTenant)return null;
+     const plan={...fixture.plan,tenants:fixture.plan.tenants.filter(t=>t.id===boundTenant.tenantId&&t.slug===boundTenant.tenantSlug)};
+     if(plan.tenants.length!==1)return null;
+     return {subjectId:current.user.id,sessionId:current.session.id,plan,catalogueEnabled:false,boundTenant};
+    }
+    const plan=pair?{...fixture.plan,tenants:fixture.plan.tenants.filter(t=>t.id===pair.tenantId)}:fixture.plan;
    return {subjectId:current.user.id,sessionId:current.session.id,plan,catalogueEnabled:fixture.catalogueEnabled};
  }catch{return null;}
 }

@@ -4,13 +4,14 @@ import {parsePendingMembershipInput,pendingMembershipChoicesMatch,type LocalPend
 import {db,type CampusHubDatabase} from "@/server/db/client";
 import {academicDivisions,authSessions,campuses,memberships,programmes,tenants} from "@/server/db/schema";
 import {localPendingMembershipActor} from "./local-pending-membership-fixture";
+import {localOnboardingApplicantScope} from "./local-onboarding-scope";
 import {parseCatalogueSchedule,scheduleChoices} from "@/domain/membership/local-catalogue-settings";
 type Actor=NonNullable<Awaited<ReturnType<typeof localPendingMembershipActor>>>;
 type TenantPlan=Actor["plan"]["tenants"][number];
 type Reader=Pick<CampusHubDatabase,"select"|"execute">;
 type Selection={id:string;slug:string;label:string};
 type RequestSummary={campus:string;division:string;programme:string;admissionYear:number|null;schedule:string|null};
-type View={status:"unavailable"}|{status:"ready";choices:Selection[];selected:null|{tenant:Selection;catalogue:LocalPendingCatalogue;existing:"none"|"pending"|"other";receipt:RequestSummary|null}};
+type View={status:"unavailable"}|{status:"ready";choices:Selection[];boundToSignup?:true;selected:null|{tenant:Selection;catalogue:LocalPendingCatalogue;existing:"none"|"pending"|"other";receipt:RequestSummary|null}};
 async function activeChoices(reader:Reader,actor:Actor){
  const rows=await reader.select({id:tenants.id,slug:tenants.slug,label:tenants.displayName}).from(tenants)
  .where(and(inArray(tenants.id,actor.plan.tenants.map(t=>t.id)),eq(tenants.status,"active"))).limit(3);
@@ -58,13 +59,14 @@ export async function readLocalPendingMembership(requestHeaders:Headers,tenantSl
  try{
   const actor=await localPendingMembershipActor(requestHeaders);if(!actor)return {status:"unavailable"};
   const choices=await activeChoices(db,actor);if(!choices.length)return {status:"unavailable"};
-  if(tenantSlug===undefined)return {status:"ready",choices,selected:null};
+  if(actor.boundTenant){if(tenantSlug!==undefined&&tenantSlug!==actor.boundTenant.tenantSlug)return {status:"unavailable"};tenantSlug=actor.boundTenant.tenantSlug;}
+   if(tenantSlug===undefined)return {status:"ready",choices,selected:null};
   const t=choices.find(v=>v.slug===tenantSlug),plan=actor.plan.tenants.find(v=>v.id===t?.id&&v.slug===tenantSlug);
   if(!t||!plan)return {status:"unavailable"};
   const catalogue=await readCatalogue(db,plan,actor.catalogueEnabled);if(!catalogue)return {status:"unavailable"};
   const m=await existingMember(db,plan.id,actor.subjectId);
   const receipt=m?await receiptFor(db,plan.id,m,catalogue,actor.catalogueEnabled):null;
-  return {status:"ready",choices,selected:{tenant:t,catalogue,existing:m?(receipt?"pending":"other"):"none",receipt}};
+  return {status:"ready",choices,...(actor.boundTenant?{boundToSignup:true as const}:{}),selected:{tenant:t,catalogue,existing:m?(receipt?"pending":"other"):"none",receipt}};
  }catch{return {status:"unavailable"}}
 }
 type Result="submitted"|"existing"|"invalid"|"unavailable"|"stale"|"failed";
@@ -77,11 +79,13 @@ export async function submitLocalPendingMembership(requestHeaders:Headers,raw:un
   const result=await db.transaction(async tx=>{
    const session=()=>tx.select({id:authSessions.id}).from(authSessions).where(and(eq(authSessions.id,actor.sessionId),eq(authSessions.userId,actor.subjectId),gt(authSessions.expiresAt,sql`clock_timestamp()`))).for("share").limit(1);
    if((await session()).length!==1)return "unavailable" as const;
+    if(actor.boundTenant){const scope=await localOnboardingApplicantScope(tx,actor.subjectId,actor.sessionId);if(scope?.tenantId!==plan.id||scope.tenantSlug!==plan.slug)return "unavailable" as const;}
    const [t]=await tx.select({id:tenants.id}).from(tenants).where(and(eq(tenants.id,plan.id),eq(tenants.slug,plan.slug),eq(tenants.status,"active"))).limit(1);
    if(!t)return "unavailable" as const;
    if(await existingMember(tx,plan.id,actor.subjectId))return "existing" as const;
    const catalogue=await readCatalogue(tx,plan,actor.catalogueEnabled);if(!catalogue||!pendingMembershipChoicesMatch(input,catalogue))return "invalid" as const;
    if((await session()).length!==1)return "unavailable" as const;
+    if(actor.boundTenant){const scope=await localOnboardingApplicantScope(tx,actor.subjectId,actor.sessionId);if(scope?.tenantId!==plan.id||scope.tenantSlug!==plan.slug)return "unavailable" as const;}
    // List only the admitted write columns; ORM-generated DEFAULT columns would unnecessarily require wider INSERT rights.
    const result=await tx.execute<{id:string;lifecycle:string;assurance_level:string}>(sql`INSERT INTO memberships(tenant_id,identity_subject_id,assurance_level,lifecycle,campus_id,campus_provenance,academic_division_id,academic_division_provenance,programme_id,programme_provenance)
     VALUES(${plan.id},${actor.subjectId},'L0','pending_review',${input.campusId},'self_declared',${input.divisionId},${input.divisionId?"self_declared":"optional"},${input.programmeId},${input.programmeId?"self_declared":"optional"})

@@ -1,13 +1,18 @@
 import "server-only";
 import {isUuid} from "@/domain/identifiers/uuid";
+import {localOnboardingConfigured,localOnboardingFixture} from "@/server/membership/local-onboarding-fixture";
 type Plan=Readonly<{tenantId:string;tenantSlug:string}>;
 const exact=(x:unknown,keys:string[]):x is Record<string,unknown>=>!!x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const database=/^\/campushub_local_registration_([a-f0-9]{16})_auth_test$/;
 export function localRegistrationConfigured(env:Readonly<Record<string,string|undefined>>=process.env){
  if(env.NODE_ENV!=="development")return false;
+ if(localOnboardingConfigured(env))return true;
  try{return env.CAMPUSHUB_LOCAL_REGISTRATION==="1"||database.test(new URL(env.DATABASE_URL??"").pathname)}catch{return env.CAMPUSHUB_LOCAL_REGISTRATION==="1"}
 }
 export function localRegistrationFixture(env:Readonly<Record<string,string|undefined>>=process.env){
+ const onboarding=localOnboardingFixture(env);
+ if(onboarding)return {origin:onboarding.origin,database:onboarding.database,role:onboarding.role,plans:onboarding.plans.map(p=>({tenantId:p.tenantId,tenantSlug:p.tenantSlug}))};
+ if(localOnboardingConfigured(env))return null;
  if(env.NODE_ENV!=="development"||env.CAMPUSHUB_LOCAL_REGISTRATION!=="1"||env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="true"||env.CAMPUSHUB_AUTH_TEST_INTEGRATION!=="1"||!env.DATABASE_URL||env.DATABASE_URL!==env.CAMPUSHUB_AUTH_TEST_DATABASE_URL||env.DATABASE_URL!==env.DATABASE_MIGRATION_URL||!env.CAMPUSHUB_AUTH_URL||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(env.CAMPUSHUB_AUTH_URL)||Object.entries(env).some(([k,v])=>k.startsWith("CAMPUSHUB_LOCAL_")&&k!=="CAMPUSHUB_LOCAL_REGISTRATION"&&v==="1"))return null;
  try{
  const db=new URL(env.DATABASE_URL),origin=new URL(env.CAMPUSHUB_AUTH_URL),run=database.exec(db.pathname)?.[1];

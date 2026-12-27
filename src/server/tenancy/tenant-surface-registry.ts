@@ -5553,6 +5553,18 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Only current signed MFA exact fictional setup target and scoped readiness; no public or private real university activation.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localOnboardingConfigured","localOnboardingFixture"] as const).map(operation=>({
+    id:`membership.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/membership/local-onboarding-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact mutually exclusive disposable registration-to-membership fixture, same signup tenant and separate fixed current reviewer; no real authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["localOnboardingApplicantScope","localOnboardingReviewerScope"] as const).map(operation=>({
+    id:`membership.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/membership/local-onboarding-scope.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Own verified signup tenant and current signed applicant or exact separate scoped reviewer; database and fixture identity checked, minimal projection only.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
   ...(["localRegistrationConfigured","localRegistrationFixture","serializeLocalRegistration"] as const).map(operation=>({
     id:`auth.local-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/auth/local-registration-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,

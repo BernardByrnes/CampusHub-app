@@ -5,6 +5,7 @@ import {authSessions,memberships,tenants,tenantModuleStates} from "@/server/db/s
 import {lockCurrentMfaSessionInTransaction} from "@/server/auth/auth";
 import {parseLocalRosterDecision,localRosterTransition} from "@/domain/membership/local-roster-review";
 import {localRosterReviewActor} from "./local-roster-review-fixture";
+import {localOnboardingReviewerScope,localOnboardingApplicantScope} from "./local-onboarding-scope";
 import {readLocalClaimStatus,type LocalClaimStatus} from "./local-roster-claim-status";
 import {parseBulkRosterApproval,type BulkQueueRow,type BulkQueueStatus,type BulkRosterResult,type BulkRowOutcome} from "@/domain/membership/local-bulk-roster";
 import {parseLocalRosterDispute} from "@/domain/membership/local-roster-claim-input";
@@ -12,7 +13,7 @@ type Actor=NonNullable<Awaited<ReturnType<typeof localRosterReviewActor>>>;
 type Reader=Pick<CampusHubDatabase,"select"|"execute">;
 type Decision="accepted"|"declined";
 type Case={requestVersion:1;campus:string;division:string|null;programme:string|null;notListed:boolean;admissionYear:number|null;schedule:"day"|"evening"|null;decision:Decision|null;decisionVersion:string|null};
-type View={status:"unavailable"}|{status:"ready";kind:"student"|"reviewer";tenant:string;label:string;member:null|{id:string;version:string;assurance:"L0"|"L2";lifecycle:"pending_review"|"verified";request:Case;canAccept:boolean;claim:LocalClaimStatus|null}};
+type View={status:"unavailable"}|{status:"ready";kind:"student"|"reviewer";tenant:string;label:string;boundToSignup?:true;member:null|{id:string;version:string;assurance:"L0"|"L2";lifecycle:"pending_review"|"verified";request:Case;canAccept:boolean;claim:LocalClaimStatus|null}};
 type Result="accepted"|"declined"|"claim_held"|"existing"|"invalid"|"unavailable"|"stale"|"evidence_required"|"failed";
 function versionSql(){return sql<string>`to_char(${memberships.updatedAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;}
 const memberWhere=(p:Actor["plan"])=>and(eq(memberships.tenantId,p.tenantId),eq(memberships.identitySubjectId,p.applicantSubjectId));
@@ -55,13 +56,18 @@ export async function readLocalRosterReview(headers:Headers,tenant?:string):Prom
  try{
   const a=await localRosterReviewActor(headers,tenant);if(!a)return {status:"unavailable"};
   const label=await tenantFor(db,a.plan);if(!label||!await sessionFor(db,a)||a.kind==="reviewer"&&!await reviewerFor(db,a))return {status:"unavailable"};
-  const member=await memberFor(db,a.plan);if(!member)return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,member:null};
+  const member=await memberFor(db,a.plan);
+    if(a.onboarding){
+     if(a.kind==="reviewer"&&!await localOnboardingReviewerScope(db,a.plan,a.subjectId,a.sessionId))return {status:"unavailable"};
+     if(a.kind==="student"){const bound=await localOnboardingApplicantScope(db,a.subjectId,a.sessionId);if(bound?.tenantId!==a.plan.tenantId||bound.tenantSlug!==a.plan.tenantSlug)return {status:"unavailable"};}
+    }
+    if(!member)return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,...(a.onboarding?{boundToSignup:true as const}:{}),member:null};
   const request=await requestFor(db,a.plan,member.id);if(!request)return {status:"unavailable"};
   if(!(member.assurance==="L0"&&member.lifecycle==="pending_review"&&request.decision!=="accepted"||member.assurance==="L2"&&member.lifecycle==="verified"&&request.decision==="accepted"&&request.decisionVersion===member.version))return {status:"unavailable"};
   const claim=a.claimEnabled?await readLocalClaimStatus(db,a.plan.tenantId,member.id):null;
   if(a.claimEnabled&&(!claim||claim.state==="reserved"&&request.decision!=="accepted"||request.decision==="accepted"&&claim.state!=="reserved"))return {status:"unavailable"};
   const canAccept=a.kind==="reviewer"&&!request.decision&&(!claim||claim.state===null&&!claim.frozen)&&!!await evidenceFor(db,a.plan,member.id,member.version);
-  return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,member:{id:member.id,version:member.version,assurance:member.assurance as "L0"|"L2",lifecycle:member.lifecycle as "pending_review"|"verified",request,canAccept,claim}};
+  return {status:"ready",kind:a.kind,tenant:a.plan.tenantSlug,label,...(a.onboarding?{boundToSignup:true as const}:{}),member:{id:member.id,version:member.version,assurance:member.assurance as "L0"|"L2",lifecycle:member.lifecycle as "pending_review"|"verified",request,canAccept,claim}};
  }catch{return {status:"unavailable"}}
 }
 type RosterTx=Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0];
@@ -73,7 +79,8 @@ async function applyRosterDecision(tx:RosterTx,a:Actor,input:DecisionInput):Prom
  if(!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
  const member=await memberFor(tx,a.plan,true);
  if(!member||member.id!==input.membershipId||!await tenantFor(tx,a.plan)||!await reviewerFor(tx,a,true)||!await lockCurrentMfaSessionInTransaction(tx,proof))return "unavailable";
- const request=await requestFor(tx,a.plan,member.id);if(!request)return "unavailable";
+ if(a.onboarding&&!await localOnboardingReviewerScope(tx,a.plan,a.subjectId,a.sessionId))return "unavailable";
+   const request=await requestFor(tx,a.plan,member.id);if(!request)return "unavailable";
  if(request.decision)return "existing";
  if(member.version!==input.version)return "stale";
  if(a.claimEnabled){const st=await readLocalClaimStatus(tx,a.plan.tenantId,member.id);if(!st)return "unavailable";if(st.frozen||st.state==="held")return "claim_held";if(st.state!==null)return "unavailable";}
