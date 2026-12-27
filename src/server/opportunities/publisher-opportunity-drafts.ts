@@ -13,6 +13,9 @@ import { getServerEnv } from "@/server/config/env";
 import { createRequestContextResolver } from "@/server/context/create-request-context-resolver";
 import { db } from "@/server/db/client";
 import { opportunities, opportunityAudienceCriteria } from "@/server/db/schema";
+import {localOpportunityConfigured,localOpportunityFixture} from "./local-opportunity-fixture";
+import {localFictionalDestination} from "@/domain/opportunities/local-opportunity-workflow";
+import {inArray} from "drizzle-orm";
 
 type Summary = Pick<typeof opportunities.$inferSelect, "id" | "title" | "type" | "version" | "updatedAt">;
 type DraftRead = { status: "DENIED" | "NOT_FOUND" } |
@@ -28,9 +31,11 @@ async function resolveContext(requestHeaders: Headers, tenantSlug: string) {
       (env.DATABASE_MIGRATION_URL !== undefined && env.DATABASE_MIGRATION_URL !== env.DATABASE_URL)) return null;
   const url = new URL(env.DATABASE_URL);
   const auth = new URL(env.CAMPUSHUB_AUTH_URL ?? "");
-  if (url.hostname !== "127.0.0.1" || url.port !== "55435" ||
+  const fixture=localOpportunityConfigured()?localOpportunityFixture():null;
+  if(localOpportunityConfigured()&&(!fixture||requestHeaders.get("host")!==new URL(fixture.origin).host))return null;
+  if (!fixture&&(url.hostname !== "127.0.0.1" || url.port !== "55435" ||
       url.pathname !== "/campushub_auth_test" ||
-      !["127.0.0.1", "localhost"].includes(auth.hostname)) return null;
+      !["127.0.0.1", "localhost"].includes(auth.hostname))) return null;
   const reference = await readCurrentMfaSession(requestHeaders);
   if (!reference) return null;
   const resolved = await createRequestContextResolver().resolve({ identitySubjectId: reference.identitySubjectId }, { slug: tenantSlug });
@@ -44,7 +49,8 @@ async function resolveContext(requestHeaders: Headers, tenantSlug: string) {
     capability: CAPABILITIES.OPPORTUNITY_MANAGE,
     scope: { tenantId: context.tenantId, module: "opportunity", resource: "opportunity" },
   };
-  return { reference, request, tenantId: context.tenantId };
+  const plan=fixture?.plans.find(p=>p.tenantId===context.tenantId&&p.tenantSlug===tenantSlug&&p.publisherSubjectId===context.identitySubjectId&&p.publisherMembershipId===context.membershipId);
+  if(fixture&&!plan)return null;return { reference, request, tenantId: context.tenantId,localIds:plan?.opportunityIds};
 }
 
 /** Initial ordinary-draft surface only: targeted or other visibility drafts
@@ -55,7 +61,7 @@ export async function readPublisherOpportunityDrafts(requestHeaders: Headers, te
         (afterId !== undefined && (!isUuid(afterId) || draftId !== undefined))) return { status: "DENIED" };
     const context = await resolveContext(requestHeaders, tenantSlug);
     if (!context) return { status: "DENIED" };
-    const ordinary = and(eq(opportunities.tenantId, context.tenantId), eq(opportunities.lifecycle, "draft"),
+    const ordinary = and(context.localIds?inArray(opportunities.id,[...context.localIds]):undefined,eq(opportunities.tenantId, context.tenantId), eq(opportunities.lifecycle, "draft"),
       isNull(opportunities.publishAt), eq(opportunities.visibility, "MEMBERS"), eq(opportunities.audienceMode, "entire_tenant"),
       sql`not exists (select 1 from ${opportunityAudienceCriteria} where ${opportunityAudienceCriteria.tenantId} = ${opportunities.tenantId} and ${opportunityAudienceCriteria.opportunityId} = ${opportunities.id})`);
     return await db.transaction(async tx => {
@@ -103,7 +109,7 @@ export async function savePublisherOpportunityDraft(requestHeaders: Headers, ten
     if (target.kind !== "create" && target.kind !== "edit") return notReady;
     const scopeId = target.kind === "edit" ? target.opportunityId : context.tenantId;
     const draft = parseOpportunityDraftInput(input, { tenantId: context.tenantId, opportunityId: scopeId });
-    if (!draft || draft.visibility !== "MEMBERS" || draft.audienceMode !== "entire_tenant") return notReady;
+    if (!draft || draft.visibility !== "MEMBERS" || draft.audienceMode !== "entire_tenant" || context.localIds&&(target.kind!=="edit"||!context.localIds.includes(target.opportunityId)||!localFictionalDestination(draft.applicationUrl))) return notReady;
     if (target.kind === "edit") {
       const loaded = await readPublisherOpportunityDrafts(requestHeaders, tenantSlug, target.opportunityId);
       if (loaded.status === "DENIED") return denied;

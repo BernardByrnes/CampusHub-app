@@ -5553,6 +5553,29 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Only current signed MFA exact fictional setup target and scoped readiness; no public or private real university activation.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localOpportunityConfigured","localOpportunityFixture"] as const).map(operation=>({
+    id:`opportunity.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/opportunities/local-opportunity-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact disposable fictional opportunity review scope; fixed two campus actor pairs and cases, no real evidence or authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["readLocalOpportunityReview","applyLocalOpportunityReview"] as const).map(operation=>({
+    id:`opportunity.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/opportunities/local-opportunity-review.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Current signed exact own fictional reviewer role, tenant, version, preseeded immutable source and PMAFB; no network or external checks.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"opportunity.local-review-action",category:"application_service",
+    implementationPath:"src/server/opportunities/local-opportunity-review-actions.ts",operation:"localOpportunityReviewAction",surface:"localOpportunityReviewAction",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact finite confirm + scoped case/version only; current fictional source and actor server-owned.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },{
+    id:"opportunity.local-review-page",category:"route",
+    implementationPath:"src/app/(publisher)/publisher/opportunity-review/page.tsx",operation:"default",surface:"GET /publisher/opportunity-review",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Minimal current same-campus fictional draft/review status only, distinct authenticated publisher or admin; no real source policy.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   ...(["localGovernanceConfigured","localGovernanceFixture"] as const).map(operation=>({
     id:`governance.local-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/governance/local-governance-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,

@@ -1,6 +1,7 @@
 import "server-only";
 import { isLocalPublicationRetractionActor } from "@/server/publications/local-publication-fixture";
 import {localGovernanceConfigured,localGovernanceFixture} from "@/server/governance/local-governance-fixture";
+import {localOpportunityConfigured,localOpportunityFixture} from "@/server/opportunities/local-opportunity-fixture";
 
 import { and, asc, eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
@@ -178,7 +179,13 @@ export class PostgresPrivilegedMutationAuthority {
         const opportunityMutation =
         options.capability === CAPABILITIES.OPPORTUNITY_MANAGE ||
         options.capability === CAPABILITIES.OPPORTUNITY_PUBLISH;
-      const sportsResultMutation = options.capability === CAPABILITIES.SPORT_MANAGE;
+      if(opportunityMutation&&localOpportunityConfigured()){
+          const a=options.request.actor,p=localOpportunityFixture()?.plans.find(p=>p.tenantId===a.tenantId);
+          const issuer=!!p&&p.publisherSubjectId===a.identitySubjectId&&p.publisherMembershipId===a.membershipId;
+          const admin=!!p&&p.adminSubjectId===a.identitySubjectId&&p.adminMembershipId===a.membershipId;
+          if(!p||(!issuer&&!admin)||options.capability===CAPABILITIES.OPPORTUNITY_MANAGE&&!issuer)return {ok:false,code:"PERMISSION_DENIED"};
+        }
+        const sportsResultMutation = options.capability === CAPABILITIES.SPORT_MANAGE;
       const eventMutation = options.capability === CAPABILITIES.EVENT_MANAGE;
       if (eventMutation &&
           (options.moduleScope !== "event" || options.resource !== "event")) {
@@ -413,13 +420,15 @@ export class PostgresPrivilegedMutationAuthority {
       )
       .orderBy(asc(roleGrants.tenantId), asc(roleGrants.id))
       .for("update");
+    const localOpportunityRole=localOpportunityConfigured()&&(capability===CAPABILITIES.OPPORTUNITY_MANAGE||capability===CAPABILITIES.OPPORTUNITY_PUBLISH)
+      ?(localOpportunityFixture()?.plans.some(p=>p.tenantId===tenant.id&&p.adminSubjectId===membership.identitySubjectId&&p.adminMembershipId===membership.id)?"guild_administrator":"publisher"):null;
     const validGrants = grantRows.filter(
       (grant) =>
         grant.revokedAt === null &&
         grant.expiresAt > databaseTime &&
         grant.expiresAt <= term.endsAt,
     );
-    if (validGrants.length !== 1 ||
+    if (validGrants.length !== 1 || (localOpportunityRole!==null&&validGrants[0]?.role!==localOpportunityRole) ||
         ((capability === CAPABILITIES.PUBLICATION_RETRACT || (localGovernanceConfigured() && (capability===CAPABILITIES.PUBLICATION_CREATE||capability===CAPABILITIES.PUBLICATION_EDIT||capability===CAPABILITIES.PUBLICATION_PUBLISH))) && validGrants[0]?.role !== "publisher")) {
       return null;
     }

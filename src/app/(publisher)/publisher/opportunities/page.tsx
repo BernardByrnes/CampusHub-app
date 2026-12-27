@@ -8,12 +8,14 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { OpportunityDraftForm, type OpportunityEditorState } from "@/components/publisher/opportunity-draft-form";
 import { parseOpportunityDraftForm } from "@/components/publisher/opportunity-draft-fields";
+import {localOpportunityConfigured,localOpportunityFixture} from "@/server/opportunities/local-opportunity-fixture";
 
 export const metadata: Metadata = { title: "Manage opportunities | CampusHub", robots: { index: false, follow: false } };
 const route = "/publisher/opportunities";
 const linkClass = "inline-flex min-h-12 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2";
 
 function isIsolatedEngineeringWorkspace() {
+  if(localOpportunityConfigured())return localOpportunityFixture()!==null;
   try {
     const env = getServerEnv();
     if (env.NODE_ENV === "production" || !env.CAMPUSHUB_AUTH_ENGINEERING_MODE ||
@@ -46,6 +48,7 @@ export default async function PublisherOpportunitiesRoute({ searchParams }: {
   const draftId = params?.draft;
   const afterId = params?.after;
   const create = params?.create;
+    if(localOpportunityFixture()&&create!==undefined)return <Unavailable />;
   if ((draftId !== undefined && (typeof draftId !== "string" || !isUuid(draftId))) ||
       (afterId !== undefined && (typeof afterId !== "string" || !isUuid(afterId))) ||
       (create !== undefined && create !== "1") ||
@@ -56,8 +59,8 @@ export default async function PublisherOpportunitiesRoute({ searchParams }: {
     return <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
       <Link href="/" className="inline-flex min-h-12 items-center text-sm font-semibold underline">CampusHub home</Link>
       <header className="mb-6 mt-4 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
-        <div><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Manage opportunities</h1><p className="mt-2 text-sm text-slate-600">Create and edit drafts for your university.</p></div>
-        <Link href={route + "?create=1"} className="inline-flex min-h-12 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2">New opportunity</Link>
+        <div><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Manage opportunities</h1><p className="mt-2 text-sm text-slate-600">{localOpportunityFixture()?"Edit the exact prepared fictional drafts. Changes require current checks again.":"Create and edit drafts for your university."}</p></div>
+        {localOpportunityFixture()?<Link href={"/publisher/opportunity-review?tenant="+encodeURIComponent(tenantSlug)} className={linkClass}>Opportunity review</Link>:<Link href={route + "?create=1"} className="inline-flex min-h-12 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2">New opportunity</Link>}
       </header>
       <h2 className="mb-4 text-xl font-semibold">Drafts</h2>
       {result.drafts.length === 0 ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-slate-600">{afterId ? "No older drafts on this page." : "No ordinary opportunity drafts yet."}</p> :
