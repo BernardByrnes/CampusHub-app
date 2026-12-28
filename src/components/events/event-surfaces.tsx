@@ -92,6 +92,7 @@ export function EventsPage({
   view = "upcoming",
   searchQuery = "",
   requestedMonth = "",
+  pagination,
   ownResponses,
   localReadOnlyProof = false,
   remoteHostedProof = false,
@@ -104,6 +105,7 @@ export function EventsPage({
   view?: EventListView;
   searchQuery?: string;
   requestedMonth?: string;
+  pagination?:Readonly<{afterId:string|null;nextAfterId:string|null;complete:boolean}>;
   ownResponses?: ListedOwnEventResponses;
   localReadOnlyProof?: boolean;
   remoteHostedProof?: boolean;
@@ -206,23 +208,25 @@ export function EventsPage({
             <a href={eventListHref(tenantSlug,"responses",query)} aria-current={personal?"page":undefined} className={"inline-flex min-h-11 min-w-0 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 "+(personal?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}>{listContent.responsesTab}</a>
           </nav>}
         </div>
-        <form key={JSON.stringify([tenantSlug, view, month, query])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
+        <form key={JSON.stringify([tenantSlug, view, month, query,pagination?.afterId])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {view !== "upcoming" && <input type="hidden" name="view" value={view} />}
           {view === "month" && <input type="hidden" name="month" value={month} />}
+          {pagination?.afterId&&<input type="hidden" name="after" value={pagination.afterId}/>}
           <label htmlFor="event-list-search" className="text-sm font-semibold">{studentEventsContent.list.searchLabel}</label>
-          <p id="event-list-search-help" className="mt-1 text-sm text-slate-600">{studentEventsContent.list.searchHelp}</p>
+          <p id="event-list-search-help" className="mt-1 text-sm text-slate-600">{pagination?"Find by title, venue or organiser within this page.":studentEventsContent.list.searchHelp}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <input id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} aria-describedby="event-list-search-help" className="min-h-11 min-w-0 w-full flex-1 basis-52 rounded-lg border border-slate-500 px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" />
             <button type="submit" className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">{studentEventsContent.list.searchButton}</button>
-            {query && <a href={eventListHref(tenantSlug, view, "", month)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
+            {query && <a href={eventListHref(tenantSlug, view, "", month,pagination?.afterId)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
           </div>
         </form>
         {view === "month" && <EventMonthPlanner month={month} months={months} days={days} today={today} query={query} tenantSlug={tenantSlug}/>}
         {personal&&<div className="mt-5 space-y-2" aria-label="Checked personal responses"><p role="status" className="text-sm font-semibold text-slate-700">{listedItems.length} confirmed {listedItems.length===1?"response":"responses"} shown</p>{!responsesComplete&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{listContent.responsesIncomplete}</p>}</div>}
+        {pagination&&!pagination.complete&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Some events could not be checked. This list may be incomplete. Try again later.</p>}
         {listedItems.length === 0 ? (
           <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
-            {personal ? (query ? listContent.responsesSearchEmpty : responsesComplete ? listContent.responsesEmpty : listContent.responsesUnavailable) : timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}
+            {pagination&&!pagination.complete?"No confirmed events on this page.":pagination?.afterId&&!query?"No more events on this page.":personal ? (query ? listContent.responsesSearchEmpty : responsesComplete ? listContent.responsesEmpty : listContent.responsesUnavailable) : timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}
           </p>
         ) : (
           <div className="mt-8 space-y-8">
@@ -251,9 +255,10 @@ export function EventsPage({
                               encodeURIComponent(event.id) +
                               "?tenant=" +
                               encodeURIComponent(tenantSlug) +
-                              (query || view === "week" || view === "month" || personal ? "&view=" + view : "") +
+                              (query || view === "week" || view === "month" || personal || pagination?.afterId ? "&view=" + view : "") +
                               (view === "month" ? "&month=" + month : "") +
-                              (query ? "&q=" + encodeURIComponent(query) : "")
+                              (query ? "&q=" + encodeURIComponent(query) : "")+
+                              (pagination?.afterId?"&after="+encodeURIComponent(pagination.afterId):"")
                             }
                             className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
                             aria-labelledby={`event-title-${event.id}${
@@ -320,6 +325,10 @@ export function EventsPage({
             ))}
           </div>
         )}
+        {pagination&&(pagination.afterId||pagination.nextAfterId)&&<nav aria-label="Event pages" className="mt-6 flex min-w-0 flex-wrap items-center gap-3">
+          {pagination.afterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">First page</Link>}
+          {pagination.nextAfterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query,"",pagination.nextAfterId)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">{view==="past"?"Older events":"More upcoming events"}</Link>}
+        </nav>}
       </div>
     </main>
   );
@@ -336,6 +345,7 @@ export function EventDetailPage({
   searchQuery = "",
   searchView,
   searchMonth = "",
+  searchAfterId,
   returnToNotifications = false,
   returnNotificationView = "all",
 }: Readonly<{
@@ -350,6 +360,7 @@ export function EventDetailPage({
   searchQuery?: string;
   searchView?: EventListView;
   searchMonth?: string;
+  searchAfterId?:string|null;
   returnToNotifications?: boolean;
   returnNotificationView?: NotificationListView;
 }>) {
@@ -362,7 +373,7 @@ export function EventDetailPage({
     now.getTime() < event.startsAt.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
   const query = normalizeEventListSearch(searchQuery);
-  const returnView = searchView === "week" || searchView === "month" || searchView === "responses" || (query && searchView)
+  const returnView = searchView === "week" || searchView === "month" || searchView === "responses" || ((query||searchAfterId) && searchView)
     ? searchView
     : event.lifecycle === "published" && event.past ? "past" : "upcoming";
 
@@ -464,7 +475,7 @@ export function EventDetailPage({
             <Link href={notificationCentreHref(tenantSlug, returnNotificationView)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}</Link>
           )}
           {returnView==="responses"?<a href={eventListHref(tenantSlug,returnView,query)} className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToResponses}</a>:<Link
-            href={eventListHref(tenantSlug, returnView, query, normalizeEventMonth(searchMonth))}
+            href={eventListHref(tenantSlug, returnView, query, normalizeEventMonth(searchMonth),searchAfterId)}
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {returnView === "past" ? studentEventsContent.detail.backToPast : returnView === "week" ? studentEventsContent.detail.backToWeek : returnView === "month" ? studentEventsContent.detail.backToMonth : studentEventsContent.detail.backToEvents}
@@ -475,13 +486,14 @@ export function EventDetailPage({
   );
 }
 
-export function EventsUnavailableState() {
+export function EventsUnavailableState({restartHref}:Readonly<{restartHref?:string}>={}) {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
       <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-6">
         <h1 className="text-2xl font-semibold">{studentEventsContent.eventsUnavailable.heading}</h1>
         <p className="mt-3 leading-7 text-slate-700">
           {studentEventsContent.eventsUnavailable.message}
+          {restartHref&&<span className="block mt-3"><Link href={restartHref} className="inline-flex min-h-11 items-center underline font-semibold">Restart event list</Link></span>}
         </p>
         <p className="mt-5">
           <TenantHomeLink />

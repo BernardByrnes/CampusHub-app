@@ -1,6 +1,7 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import {isMembershipAudienceFacts,type MembershipAudienceFacts,type ProfileFieldProvenance} from "@/domain/membership/membership-audience";
 
 import {
   isEvent,
@@ -93,6 +94,63 @@ export type EventListOptions = Readonly<{
   pastOnly?: boolean;
   limit?: number;
 }>;
+
+// Raw candidate boundaries are internal only. Routes expose only an authorized
+// rendered Event identifier; PostgreSQL owns timestamp precision and tie order.
+export type EventDiscoverCursor=Readonly<{tenantId:string;id:string;startsAt:string}>;
+export type EventDiscoverCandidateOptions=Readonly<{
+  now:Date;pastOnly:boolean;visibilities:readonly Event["visibility"][];
+  audienceFacts:MembershipAudienceFacts|null;after?:EventDiscoverCursor;
+}>;
+export type EventDiscoverCandidatePage=Readonly<{records:readonly EventRecord[];next:EventDiscoverCursor|null}>;
+const EVENT_DISCOVER_CANDIDATE_BATCH=40;
+
+function discoverTime(pastOnly:boolean,now:Date){
+  return pastOnly?sql`coalesce(${events.endsAt},${events.startsAt}) <= ${now}`:
+    sql`coalesce(${events.endsAt},${events.startsAt}) > ${now}`;
+}
+function discoverLifecycle(pastOnly:boolean){
+  return inArray(events.lifecycle,pastOnly?["published"]:["published","postponed"]);
+}
+function validDiscoverCursor(value:EventDiscoverCursor,tenantId:string){
+  return value.tenantId===tenantId&&isUuid(value.id)&&typeof value.startsAt==="string"&&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value.startsAt)&&
+    Number.isFinite(new Date(value.startsAt).getTime())&&new Date(value.startsAt).toISOString()===value.startsAt.slice(0,23)+"Z";
+}
+function exactStart(){return sql<string>`to_char(${events.startsAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;}
+function afterDiscover(cursor:EventDiscoverCursor,pastOnly:boolean){
+  return pastOnly?sql`(${events.startsAt}<${cursor.startsAt}::timestamptz OR
+    (${events.startsAt}=${cursor.startsAt}::timestamptz AND ${events.id}>${cursor.id}::uuid))`:
+    sql`(${events.startsAt},${events.id})>(${cursor.startsAt}::timestamptz,${cursor.id}::uuid)`;
+}
+function matchingProvenance(value:ProfileFieldProvenance){
+  return value==="self_declared"?eq(eventAudienceCriteria.provenancePolicy,"allow_self_declared"):
+    value==="institution_verified"||value==="roster_derived"?sql`TRUE`:sql`FALSE`;
+}
+/** Necessary candidate filter only. Every surviving resource still receives
+ * the existing full history, exact group and canonical read authorization. */
+function discoverAudienceFilter(tenantId:string,member:MembershipAudienceFacts|null){
+  const entire=eq(events.audienceMode,"entire_tenant");
+  if(!isMembershipAudienceFacts(member)||member.tenantId!==tenantId)return entire;
+  const a=eventAudienceCriteria;
+  const matches:SQL[]=[];
+  const add=(match:SQL|undefined)=>{if(match)matches.push(match);};
+  if(member.campus.value!==null)add(and(eq(a.dimension,"campus"),eq(a.campusId,member.campus.value),matchingProvenance(member.campus.provenance)));
+  if(member.academicDivision?.value!=null)add(and(eq(a.dimension,"academic_division"),eq(a.academicDivisionId,member.academicDivision.value),matchingProvenance(member.academicDivision.provenance)));
+  if(member.programme?.value!=null)add(and(eq(a.dimension,"programme"),eq(a.programmeId,member.programme.value),matchingProvenance(member.programme.provenance)));
+  if(member.academicYear?.value!=null)add(and(eq(a.dimension,"academic_year"),eq(a.academicYear,member.academicYear.value),matchingProvenance(member.academicYear.provenance)));
+  const residence=member.residence;
+  if(residence.state==="non_resident")add(and(eq(a.dimension,"residence"),eq(a.residenceTarget,"non_resident"),matchingProvenance(residence.provenance)));
+  if(residence.state==="resident")add(and(eq(a.dimension,"residence"),or(eq(a.residenceTarget,"any_resident"),
+    ...(residence.residenceId?[and(eq(a.residenceTarget,"specific_residence"),eq(a.residenceId,residence.residenceId))]:[])),matchingProvenance(residence.provenance)));
+  if(matches.length===0)return entire;
+  // Group dimensions are ANDed; rows inside the dimension are ORed. This
+  // rejects definite mismatches, not any canonical candidate with valid facts.
+  const scope=sql`${a.tenantId}=${events.tenantId} AND ${a.eventId}=${events.id}`;
+  return or(entire,and(eq(events.audienceMode,"targeted"),sql`EXISTS(SELECT 1 FROM ${a} WHERE ${scope})`,
+    sql`NOT EXISTS(SELECT ${a.dimension} FROM ${a} WHERE ${scope} GROUP BY ${a.dimension}
+      HAVING NOT coalesce(bool_or(${or(...matches)}),FALSE))`));
+}
 
 export type EventLifecycleHistoryAppendInput = Readonly<{
   tenantId: string;
@@ -879,6 +937,34 @@ export class DrizzleEventRepository {
     }
     const limit = Number.isSafeInteger(options.limit) && (options.limit ?? 0) >= 1 && (options.limit ?? 0) <= 100 ? options.limit! : 50;
     const rows = await this.database.select().from(events).where(and(...clauses)).orderBy(pastOnly ? desc(events.startsAt) : asc(events.startsAt), asc(events.id)).limit(limit);
+    return this.hydrateListRows(tenantId,options,pastOnly,rows);
+  }
+
+  public async resolveDiscoverEventBoundaryForTenant(tenantId:string,id:string,version:number,pastOnly:boolean,now:Date):Promise<EventDiscoverCursor|null>{
+    if(!isUuid(tenantId)||!isUuid(id)||!Number.isSafeInteger(version)||version<1||!isValidDate(now))return null;
+    const rows=await this.database.select({id:events.id,startsAt:exactStart()}).from(events)
+      .where(and(eq(events.tenantId,tenantId),eq(events.id,id),eq(events.version,version),discoverLifecycle(pastOnly),discoverTime(pastOnly,now))).limit(1);
+    const cursor=rows.length===1?{tenantId,id:rows[0].id,startsAt:rows[0].startsAt}:null;
+    return cursor&&validDiscoverCursor(cursor,tenantId)?cursor:null;
+  }
+
+  public async listDiscoverEventCandidatesForTenant(tenantId:string,options:EventDiscoverCandidateOptions):Promise<EventDiscoverCandidatePage>{
+    if(!isUuid(tenantId)||!isValidDate(options.now)||!options.visibilities.length||
+       options.visibilities.some(v=>!(["PUBLIC","MEMBERS","VERIFIED_MEMBERS"] as const).includes(v))||
+       (options.after!==undefined&&!validDiscoverCursor(options.after,tenantId)))return {records:[],next:null};
+    const rows=await this.database.select({event:events,startsAt:exactStart()}).from(events)
+      .where(and(eq(events.tenantId,tenantId),discoverLifecycle(options.pastOnly),discoverTime(options.pastOnly,options.now),
+        inArray(events.visibility,options.visibilities),discoverAudienceFilter(tenantId,options.audienceFacts),
+        options.after?afterDiscover(options.after,options.pastOnly):undefined))
+      .orderBy(options.pastOnly?desc(events.startsAt):asc(events.startsAt),asc(events.id)).limit(EVENT_DISCOVER_CANDIDATE_BATCH+1);
+    const scanned=rows.slice(0,EVENT_DISCOVER_CANDIDATE_BATCH),last=scanned.at(-1);
+    const next=rows.length>EVENT_DISCOVER_CANDIDATE_BATCH&&last?{tenantId,id:last.event.id,startsAt:last.startsAt}:null;
+    if(next&&!validDiscoverCursor(next,tenantId))throw Error("Invalid internal Event cursor");
+    const records=await this.hydrateListRows(tenantId,{now:options.now,surface:"discover",includePast:options.pastOnly,pastOnly:options.pastOnly},options.pastOnly,scanned.map(x=>x.event));
+    return {records,next};
+  }
+
+  private async hydrateListRows(tenantId:string,options:EventListOptions,pastOnly:boolean,rows:readonly EventRow[]):Promise<readonly EventRecord[]>{
     // Keep the existing bounded candidate order and validate every record as
     // before, but hydrate only this tenant's candidate IDs in three batch reads.
     // No cross-tenant cache or authority inference, no change to detail/mutation reads.

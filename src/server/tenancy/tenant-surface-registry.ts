@@ -4039,7 +4039,7 @@ export const tenantSurfaceRegistry = [
     isolationStrategy: "Every Event lookup and mutation requires explicit Tenant plus Event identity and audience writes share the caller transaction.",
     requiredNegativeTestIds: ["events.direct", "events.collection"],
   },
-  ...(["createEventInTransaction", "prepareCreateEventInTransaction", "findEventByIdForTenant", "listLifecycleHistoryForTenant", "listEventsForTenant", "prepareEventMutationInTransaction", "updateEventInTransaction", "appendLifecycleHistoryInTransaction", "publishEventInTransaction", "postponeEventInTransaction", "republishEventInTransaction", "cancelEventInTransaction"] as const).map((operation) => ({
+  ...(["createEventInTransaction", "prepareCreateEventInTransaction", "findEventByIdForTenant", "listLifecycleHistoryForTenant", "listEventsForTenant", "resolveDiscoverEventBoundaryForTenant", "listDiscoverEventCandidatesForTenant", "prepareEventMutationInTransaction", "updateEventInTransaction", "appendLifecycleHistoryInTransaction", "publishEventInTransaction", "postponeEventInTransaction", "republishEventInTransaction", "cancelEventInTransaction"] as const).map((operation) => ({
     id: `events.repository-${operation}`,
     category: "repository" as const,
     implementationPath: "src/server/repositories/event-repository.ts",

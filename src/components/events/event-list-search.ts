@@ -1,4 +1,8 @@
+import {isUuid} from "@/domain/identifiers/uuid";
 export const EVENT_SEARCH_LIMIT = 80;
+export function parseEventListCursor(value:unknown):{valid:true;afterId:string|null}|{valid:false}{
+  return value===undefined?{valid:true,afterId:null}:typeof value==="string"&&isUuid(value)?{valid:true,afterId:value}:{valid:false};
+}
 export type EventListView = "upcoming" | "week" | "month" | "past" | "responses";
 
 /** Closed calendar display hint; never a read-scope or persistence input. */
@@ -22,10 +26,11 @@ export function matchListedEvents<T extends { title: string; venue: string; orga
     [title,venue,organiserName ?? ""].some(value => value.normalize("NFC").toLowerCase().includes(keyword)));
 }
 
-export function eventListHref(tenantSlug: string, view: EventListView, query = "", month = ""): string {
+export function eventListHref(tenantSlug: string, view: EventListView, query = "", month = "", afterId?:string|null): string {
   const keyword = normalizeEventListSearch(query);
   return "/events?tenant=" + encodeURIComponent(tenantSlug) +
     (view === "upcoming" ? "" : "&view=" + view) +
     (view === "month" && normalizeEventMonth(month) ? "&month=" + month : "") +
-    (keyword ? "&q=" + encodeURIComponent(keyword) : "");
+    (keyword ? "&q=" + encodeURIComponent(keyword) : "")+
+    ((view==="upcoming"||view==="past")&&typeof afterId==="string"&&isUuid(afterId)?"&after="+encodeURIComponent(afterId):"");
 }

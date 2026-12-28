@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 
 import type { EventReadProjection } from "@/application/events/read-events";
-import { normalizeEventListSearch } from "./event-list-search";
+import { eventListHref, normalizeEventListSearch, parseEventListCursor } from "./event-list-search";
 
 import {
   EventDetailPage,
@@ -78,6 +78,27 @@ beforeEach(() => {
   mockUseRef.mockImplementation(() => ({ current: null }));
 });
 
+describe("ordinary Event page navigation",()=>{
+  const anchor="22222222-2222-4222-8222-222222229999";
+  it("accepts a single UUID hint and never carries it into other views",()=>{
+    expect(parseEventListCursor(undefined)).toEqual({valid:true,afterId:null});
+    expect(parseEventListCursor([anchor,anchor])).toEqual({valid:false});
+    expect(parseEventListCursor(anchor)).toEqual({valid:true,afterId:anchor});
+    expect(eventListHref("campus-a","past","quiz","",anchor)).toBe("/events?tenant=campus-a&view=past&q=quiz&after="+anchor);
+    expect(eventListHref("campus-a","week","quiz","",anchor)).toBe("/events?tenant=campus-a&view=week&q=quiz");
+  });
+  it("renders page nav and preserves current visible anchor on search and detail links",()=>{
+    const markup=renderToStaticMarkup(createElement(EventsPage,{
+      items:[event()],view:"upcoming",now:beforeStart,tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"UTC",
+      pagination:{afterId:anchor,nextAfterId:eventId,complete:true}
+    }));
+    expect(markup).toContain("aria-label=\"Event pages\"");expect(markup).toContain("More upcoming events");
+    expect(markup).toContain("First page");expect(markup).toContain("name=\"after\" value=\""+anchor+"\"");
+    expect(markup).toContain("after="+anchor);expect(markup).toContain("within this page");
+    const week=renderToStaticMarkup(createElement(EventsPage,{items:[event()],view:"week",now:beforeStart,tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"UTC"}));
+    expect(week).not.toContain("aria-label=\"Event pages\"");
+  });
+});
 function event(
   overrides: Partial<EventReadProjection> = {},
 ): EventReadProjection {

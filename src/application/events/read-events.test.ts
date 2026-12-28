@@ -166,6 +166,49 @@ it("limits recent-past Discover to derived-past ordinary publications", async ()
   expect(result).toMatchObject({ outcome: "OK", items: [{ id: EVENT_ID, past: true }] });
 });
 
+
+describe("bounded student Event keyset collection",()=>{
+  const memberId="77777777-7777-4777-8777-777777777777";
+  const viewer:ResourceReadViewer={kind:"membership",context:{tenantId:TENANT_ID,tenantStatus:"active",membershipId:memberId,identitySubjectId:"student",assuranceLevel:"L2",membershipStatus:"verified"}};
+  const input={tenantId:TENANT_ID,viewer,tenantFacts:facts,now:NOW,surface:"discover" as const,page:{afterId:null}};
+  const uuid=(i:number)=>"22222222-2222-4222-8222-"+String(i).padStart(12,"0");
+  const rows=Array.from({length:35},(_,i)=>record({id:uuid(i+1),title:"Event "+i,visibility:"MEMBERS"}));
+  const boundary={tenantId:TENANT_ID,id:uuid(31),startsAt:"2026-09-25T10:00:00.000000Z"};
+  const hidden=Array.from({length:11},(_,i)=>record({id:uuid(100+i),lifecycle:"draft"}));
+  it("scans across denied candidates without returning their boundary and keeps visible anchor ordering",async()=>{
+    const candidates=vi.fn().mockResolvedValueOnce({records:[...hidden,...rows.slice(0,15)],next:boundary})
+      .mockResolvedValueOnce({records:rows.slice(15),next:null});
+    const lookup=vi.fn().mockResolvedValue(null);
+    const reader=new ReadEventService({events:{findEventByIdForTenant:async()=>null,listEventsForTenant:async()=>[],resolveDiscoverEventBoundaryForTenant:async()=>null,listDiscoverEventCandidatesForTenant:candidates},memberships:{findMembershipAudienceFactsByIdForTenant:lookup}});
+    const result=await reader.listEvents(input);
+    expect(result).toMatchObject({outcome:"OK",items:rows.slice(0,20).map(row=>({id:row.event.id})),pagination:{nextAfterId:rows[19].event.id,complete:true}});
+    expect(candidates).toHaveBeenCalledTimes(2);
+    expect(candidates.mock.calls[1][1]).toMatchObject({after:boundary});
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+  it("rechecks visible anchor before resolving a boundary and returns final own projection page",async()=>{
+    const anchor=rows[19],seek={...boundary,id:anchor.event.id};
+    const candidates=vi.fn().mockResolvedValue({records:rows.slice(20),next:null});
+    const resolve=vi.fn().mockResolvedValue(seek);
+    const find=vi.fn().mockResolvedValue(anchor);
+    const reader=new ReadEventService({events:{findEventByIdForTenant:find,listEventsForTenant:async()=>[],resolveDiscoverEventBoundaryForTenant:resolve,listDiscoverEventCandidatesForTenant:candidates},memberships:{findMembershipAudienceFactsByIdForTenant:async()=>null}});
+    await expect(reader.listEvents({...input,page:{afterId:anchor.event.id}})).resolves.toMatchObject({outcome:"OK",items:rows.slice(20).map(row=>({id:row.event.id})),pagination:{nextAfterId:null,complete:true}});
+    expect(resolve).toHaveBeenCalledWith(TENANT_ID,anchor.event.id,anchor.event.version,false,NOW);
+    find.mockResolvedValueOnce({...anchor,event:{...anchor.event,tenantId:OTHER_TENANT_ID}});
+    await expect(reader.listEvents({...input,page:{afterId:anchor.event.id}})).resolves.toEqual({outcome:"DENIED",code:"NOT_FOUND"});
+    find.mockResolvedValueOnce({...anchor,event:{...anchor.event,lifecycle:"draft"}});
+    await expect(reader.listEvents({...input,page:{afterId:anchor.event.id}})).resolves.toEqual({outcome:"DENIED",code:"NOT_FOUND"});
+    await expect(reader.listEvents({...input,pastOnly:true,page:{afterId:anchor.event.id}})).resolves.toEqual({outcome:"DENIED",code:"NOT_FOUND"});
+    expect(resolve).toHaveBeenCalledTimes(1);expect(candidates).toHaveBeenCalledTimes(1);
+  });
+  it("reports honest incomplete rather than an unauthorized raw cursor when scan bound exhausted",async()=>{
+    const candidates=vi.fn();for(let i=0;i<4;i++)candidates.mockResolvedValueOnce({records:[],next:{...boundary,id:uuid(800+i)}});
+    const reader=new ReadEventService({events:{findEventByIdForTenant:async()=>null,listEventsForTenant:async()=>[],resolveDiscoverEventBoundaryForTenant:async()=>null,listDiscoverEventCandidatesForTenant:candidates},memberships:{findMembershipAudienceFactsByIdForTenant:async()=>null}});
+    await expect(reader.listEvents(input)).resolves.toEqual({outcome:"OK",items:[],pagination:{nextAfterId:null,complete:false}});
+    expect(candidates).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe("collection request-scoped current membership audience facts",()=>{
   const memberId="77777777-7777-4777-8777-777777777777",otherMember="88888888-8888-4888-8888-888888888888";
   const ownViewer:ResourceReadViewer={kind:"membership",context:{tenantId:TENANT_ID,tenantStatus:"active",membershipId:memberId,

@@ -287,6 +287,19 @@ describe("Student Event route trusted-context guards", () => {
     expect(state.ownParticipationCalls).toEqual([]);
   });
 
+  it("uses only a parsed visible Event page hint for Upcoming/Past and rejects ambiguous hints",async()=>{
+    state.access=readyAccess();
+    state.listResult={outcome:"OK",items:[eventProjection],pagination:{nextAfterId:eventProjection.id,complete:true}};
+    const {default:route}=await import("./page");
+    const result=await route({searchParams:Promise.resolve({tenant:"campus-a",after:eventProjection.id})});
+    expect(state.listCalls[0]).toMatchObject({tenantId:tenantAId,viewer:{kind:"membership",context:tenantContext},page:{afterId:eventProjection.id}});
+    expect((result as {props:Record<string,unknown>}).props.pagination).toEqual({afterId:eventProjection.id,nextAfterId:eventProjection.id,complete:true});
+    state.listCalls.length=0;
+    await route({searchParams:Promise.resolve({after:[eventProjection.id,eventProjection.id]})});
+    expect(state.listCalls).toEqual([]);
+    await route({searchParams:Promise.resolve({view:"month",after:eventProjection.id})});
+    expect(state.listCalls[0]).not.toHaveProperty("page");
+  });
   it("uses only the resolved Tenant, Membership, and tenant facts for discovery", async () => {
     state.access = readyAccess();
     state.listResult = { outcome: "OK", items: [eventProjection] };

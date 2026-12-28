@@ -10,7 +10,7 @@ import {
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
-import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
+import { eventListHref, normalizeEventListSearch, normalizeEventMonth, parseEventListCursor } from "@/components/events/event-list-search";
 
 export const metadata: Metadata = {
   title: "Events | CampusHub",
@@ -61,6 +61,10 @@ export default async function StudentEventsRoute({
   const localReadOnlyProof=hostedProof!==null;
   const view = params?.view === "past" || params?.view === "week" || params?.view === "month" || (!localReadOnlyProof && params?.view === "responses") ? params.view : "upcoming";
   const searchQuery = normalizeEventListSearch(params?.q);
+  const paged=view==="upcoming"||view==="past";
+  const cursor=parseEventListCursor(paged?params?.after:undefined);
+  const restartHref=eventListHref(access.tenantSlug,view,searchQuery);
+  if(!cursor.valid)return <EventsUnavailableState restartHref={restartHref} />;
   const now = new Date();
   let result: EventCollectionResult | null = null;
   let loadFailed = false;
@@ -76,6 +80,7 @@ export default async function StudentEventsRoute({
       surface: "discover",
       pastOnly: view === "past",
       limit: 50,
+      ...(paged?{page:{afterId:cursor.afterId}}:{}),
     });
   } catch {
     loadFailed = true;
@@ -85,7 +90,7 @@ export default async function StudentEventsRoute({
     return <EventsErrorState />;
   }
   if (result.outcome !== "OK") {
-    return <EventsUnavailableState />;
+    return <EventsUnavailableState {...(paged&&cursor.afterId?{restartHref}:{})}/>;
   }
 
   // This private projection is on demand only. There is no extra read in
@@ -104,6 +109,7 @@ export default async function StudentEventsRoute({
       remoteHostedProof={hostedProof?.mode==='remote'}
       items={result.items}
       view={view}
+      {...(paged&&result.pagination?{pagination:{...result.pagination,afterId:cursor.afterId}}:{})}
       {...(ownResponses ? {ownResponses} : {})}
       {...(view === "month" ? { requestedMonth: normalizeEventMonth(params?.month) } : {})}
       {...(searchQuery ? { searchQuery } : {})}

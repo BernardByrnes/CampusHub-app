@@ -1,12 +1,12 @@
 import "server-only";
 
-import { isResourceReadViewer, type ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
+import { authorizeResourceReadBeforeAudience, isResourceReadViewer, RESOURCE_VISIBILITIES, type ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
 import type { ResolvedTenantReadFacts } from "@/domain/authorization/publication-read-contract";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { authorizeEventDetailRead } from "@/domain/events/event-detail-read-policy";
 import { isEventPast, type Event } from "@/domain/events/events";
 import { isOrganiser } from "@/domain/organisers/organisers";
-import type { EventRecord, DrizzleEventRepository, EventListOptions } from "@/server/repositories/event-repository";
+import type { EventRecord, DrizzleEventRepository, EventListOptions, EventDiscoverCursor } from "@/server/repositories/event-repository";
 import type { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 
 export type EventReadProjection = Readonly<{
@@ -53,14 +53,16 @@ export type EventCollectionInput = Readonly<{
   limit?: number;
   includePast?: boolean;
   pastOnly?: boolean;
+  page?: Readonly<{afterId:string|null}>;
 }>;
 
 export type EventCollectionResult =
-  | Readonly<{ outcome: "OK"; items: readonly EventReadProjection[] }>
+  | Readonly<{ outcome: "OK"; items: readonly EventReadProjection[]; pagination?:Readonly<{nextAfterId:string|null;complete:boolean}> }>
   | Readonly<{ outcome: "DENIED"; code: "INVALID_INPUT" | "NOT_FOUND" }>;
 
 export type EventReadServiceDependencies = Readonly<{
-  events: Pick<DrizzleEventRepository, "findEventByIdForTenant" | "listEventsForTenant">;
+  events: Pick<DrizzleEventRepository, "findEventByIdForTenant" | "listEventsForTenant"> &
+    Partial<Pick<DrizzleEventRepository,"resolveDiscoverEventBoundaryForTenant"|"listDiscoverEventCandidatesForTenant">>;
   memberships: Pick<DrizzleMembershipRepository, "findMembershipAudienceFactsByIdForTenant">;
 }>;
 
@@ -158,6 +160,7 @@ export class ReadEventService {
 
   public async listEvents(input: EventCollectionInput): Promise<EventCollectionResult> {
     if (!isUuid(input.tenantId) || !isResourceReadViewer(input.viewer) || viewerTenant(input.viewer) !== input.tenantId || input.tenantFacts.tenantId !== input.tenantId || (input.surface !== undefined && input.surface !== "home" && input.surface !== "discover")) return { outcome: "DENIED", code: "INVALID_INPUT" };
+    if(input.page!==undefined)return this.listDiscoverPage(input);
     const pastOnly = input.surface === "discover" && input.pastOnly === true;
     const effectiveInput = pastOnly ? { ...input, includePast: true } : input;
     const options: EventListOptions = { now: input.now, surface: input.surface, campusId: input.campusId, visibility: input.visibility, limit: input.limit, includePast: effectiveInput.includePast, ...(pastOnly ? { pastOnly: true } : {}) };
@@ -174,5 +177,60 @@ export class ReadEventService {
       if (item !== null && (!pastOnly || (item.lifecycle === "published" && item.past))) items.push(item);
     }
     return { outcome: "OK", items };
+  }
+
+  /** Ordinary Upcoming/Past only. Bounded internal candidate scanning and a
+   * publicly usable continuation derived solely from an authorized projection. */
+  private async listDiscoverPage(input:EventCollectionInput):Promise<EventCollectionResult>{
+    const page=input.page, repository=this.dependencies.events;
+    if(input.surface!=="discover"||input.viewer.kind!=="membership"||!page||
+       (page.afterId!==null&&!isUuid(page.afterId))||input.campusId!==undefined||input.visibility!==undefined||
+       !Number.isFinite(input.now.getTime())||!repository.resolveDiscoverEventBoundaryForTenant||!repository.listDiscoverEventCandidatesForTenant)
+      return {outcome:"DENIED",code:"INVALID_INPUT"};
+    const pastOnly=input.pastOnly===true,effective={...input,includePast:pastOnly};
+    const visibilities=RESOURCE_VISIBILITIES.filter(visibility=>authorizeResourceReadBeforeAudience({
+      viewer:input.viewer,resource:{resourceId:input.tenantId,tenantId:input.tenantId,tenantStatus:input.tenantFacts.tenantStatus,
+        visibility,readable:true,publicSurfacePermitted:input.tenantFacts.publicSurfacePermitted,onLeaveReadEnabled:input.tenantFacts.onLeaveReadEnabled,
+        alumniPublicReadEnabled:input.tenantFacts.alumniPublicReadEnabled,archiveNoticeState:input.tenantFacts.archiveNoticeState}
+    }).allowed);
+    if(visibilities.length===0)return {outcome:"DENIED",code:"NOT_FOUND"};
+    const facts=await factsForViewer(input.viewer,input.tenantId,this.dependencies.memberships);
+    const readFacts=()=>Promise.resolve(facts);
+    const inView=(item:EventReadProjection)=>pastOnly?item.lifecycle==="published"&&item.past:
+      (item.lifecycle==="published"||item.lifecycle==="postponed")&&!item.past;
+    let after:EventDiscoverCursor|undefined;
+    if(page.afterId!==null){
+      const record=await repository.findEventByIdForTenant(input.tenantId,page.afterId);
+      if(!record||record.event.id!==page.afterId||!await allowed(record,effective,this.dependencies,readFacts))return {outcome:"DENIED",code:"NOT_FOUND"};
+      const anchor=project(record,input.now);
+      if(!anchor||!inView(anchor))return {outcome:"DENIED",code:"NOT_FOUND"};
+      const cursor=await repository.resolveDiscoverEventBoundaryForTenant(input.tenantId,anchor.id,anchor.version,pastOnly,input.now);
+      if(!cursor||cursor.id!==anchor.id||cursor.tenantId!==input.tenantId)return {outcome:"DENIED",code:"NOT_FOUND"};
+      after=cursor;
+    }
+    const visible:EventReadProjection[]=[],seen=new Set<string>(),cursorSeen=new Set<string>();
+    if(after){seen.add(after.id);cursorSeen.add(after.id);}
+    // Healthy in-scope audiences are filtered in PostgreSQL before LIMIT.
+    // For legacy inconsistent rows, continue over internal boundaries only;
+    // report an incomplete listing if the fixed four-batch budget is exhausted.
+    let exhausted=false;
+    for(let i=0;i<4;i++){
+      const batch=await repository.listDiscoverEventCandidatesForTenant(input.tenantId,{now:input.now,pastOnly,visibilities,audienceFacts:facts,...(after?{after}:{})});
+      if(batch.records.length>40)throw Error("Invalid Event candidate page");
+      for(const record of batch.records){
+        if(record.event.tenantId!==input.tenantId||seen.has(record.event.id))throw Error("Invalid Event candidate scope");
+        seen.add(record.event.id);
+        if(!await allowed(record,effective,this.dependencies,readFacts))continue;
+        const item=project(record,input.now);
+        if(item&&inView(item))visible.push(item);
+        if(visible.length===21)break;
+      }
+      if(visible.length===21)break;
+      if(batch.next===null){exhausted=true;break;}
+      if(batch.next.tenantId!==input.tenantId||cursorSeen.has(batch.next.id))throw Error("Invalid Event candidate boundary");
+      cursorSeen.add(batch.next.id);after=batch.next;
+    }
+    const items=visible.slice(0,20),lookahead=visible.length===21;
+    return {outcome:"OK",items,pagination:{nextAfterId:lookahead?items.at(-1)!.id:null,complete:lookahead||exhausted}};
   }
 }
