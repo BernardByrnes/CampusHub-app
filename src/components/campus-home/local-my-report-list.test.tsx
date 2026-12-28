@@ -23,6 +23,7 @@ describe("student private report status filter", () => {
     expect(html).toContain("No external escalation was sent.");
     expect(html).not.toContain("<select");
   });
+  it("labels the ordinary lane separately when financial-harm reports have their own panel",()=>{const html=renderToStaticMarkup(<LocalMyReportList rows={[]} ordinaryOnly/>);expect(html).toContain("Publication reports and administrator complaints");expect(html).toContain("No publication reports or administrator complaints yet.");expect(html).not.toContain("No reports submitted yet.")});
   it("keeps the no-reports message and offers no false activity", () => {
     const html = renderToStaticMarkup(<LocalMyReportList rows={[]} />);
     expect(html).toContain("No reports submitted yet.");

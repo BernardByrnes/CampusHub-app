@@ -25,17 +25,17 @@ export function filterOwnReportReceipts<T extends Pick<Receipt, "status">>(recei
   );
 }
 
-export function LocalMyReportList({ rows }: Readonly<{ rows: readonly Receipt[] }>) {
+export function LocalMyReportList({ rows, ordinaryOnly=false }: Readonly<{ rows: readonly Receipt[]; ordinaryOnly?: boolean }>) {
   const hydrated = useSyncExternalStore(subscribe, client, server);
   const id = useId();
   const [filter, setFilter] = useState<ReceiptFilter>("all");
   const shown = filterOwnReportReceipts(rows, filter);
-  const empty = filter === "awaiting" ? "No reports are awaiting review." : "No reports have a recorded decision yet.";
+  const empty = filter === "awaiting" ? ordinaryOnly?"No ordinary reports are awaiting review.":"No reports are awaiting review." : ordinaryOnly?"No ordinary reports have a recorded decision yet.":"No reports have a recorded decision yet.";
 
   return (
     <section aria-labelledby={id + "-heading"} className="my-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-      <h2 id={id + "-heading"} className="text-xl font-semibold">Your reports</h2>
-      {rows.length === 0 ? <p role="status" className="mt-3 text-sm">No reports submitted yet.</p> : (
+      <h2 id={id + "-heading"} className="text-xl font-semibold">{ordinaryOnly?"Publication reports and administrator complaints":"Your reports"}</h2>
+      {rows.length === 0 ? <p role="status" className="mt-3 text-sm">{ordinaryOnly?"No publication reports or administrator complaints yet.":"No reports submitted yet."}</p> : (
         <>
           {hydrated && (
             <div className="mt-3 flex min-w-0 flex-wrap items-end gap-2">
