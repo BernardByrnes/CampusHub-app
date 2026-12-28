@@ -87,6 +87,13 @@ describe("transparency content governance", () => {
     expect(allCopy).toContain("not a final legal rights notice");
   });
 
+  it("describes the optional information and conditional fictional request without implying a live service",()=>{
+    expect(allCopy).toContain("browse public campus information as a guest");
+    expect(allCopy).toContain("Faculty, course, admission year and study schedule can be left blank");
+    expect(allCopy).toContain("Privacy & my data");
+    expect(allCopy).toContain("Submitting a request does not export, correct, delete or restrict data.");
+    expect(allCopy).toContain("If you are a guest or the link is not shown");
+  });
   it("does not make unsupported privacy, legal, or sponsor-data claims", () => {
     expect(allCopy).not.toMatch(/anonymous polls/i);
     expect(allCopy).not.toMatch(/completely anonymous/i);

@@ -9,16 +9,16 @@ function DisclosureSection({
 }: Readonly<{ section: TransparencySection }>) {
   return (
     <section
-      id={section.id}
+      id={section.id} tabIndex={-1}
       aria-labelledby={`${section.id}-title`}
-      className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+      className="scroll-mt-6 min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8 focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600">
         {section.eyebrow}
       </p>
       <h2
         id={`${section.id}-title`}
-        className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl"
+        className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 wrap-anywhere sm:text-3xl"
       >
         {section.title}
       </h2>
@@ -139,7 +139,7 @@ export function TransparencyPage({
           ))}
 
           <section
-            id={content.currentBuild.id}
+            id={content.currentBuild.id} tabIndex={-1}
             aria-labelledby={`${content.currentBuild.id}-title`}
             className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8"
           >
@@ -148,7 +148,7 @@ export function TransparencyPage({
             </p>
             <h2
               id={`${content.currentBuild.id}-title`}
-              className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl"
+              className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 wrap-anywhere sm:text-3xl"
             >
               {content.currentBuild.title}
             </h2>
@@ -172,16 +172,16 @@ export function TransparencyPage({
           </section>
 
           <section
-            id={content.tenantSpecific.id}
+            id={content.tenantSpecific.id} tabIndex={-1}
             aria-labelledby={`${content.tenantSpecific.id}-title`}
-            className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+            className="scroll-mt-6 min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600">
               {content.tenantSpecific.eyebrow}
             </p>
             <h2
               id={`${content.tenantSpecific.id}-title`}
-              className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl"
+              className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 wrap-anywhere sm:text-3xl"
             >
               {content.tenantSpecific.title}
             </h2>

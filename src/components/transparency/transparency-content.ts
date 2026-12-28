@@ -58,6 +58,7 @@ export const transparencyContent = {
       paragraphs: [
         "CampusHub brings campus information and participation into one trusted place. It is designed to help students find useful campus updates, understand who is allowed to act on them, and take part when a feature has completed its required review.",
         "It is not a student directory, an academic-results system, a general chat service, or an advertising technology platform.",
+          "Creating an account and choosing a university does not make you a verified student. Where the local onboarding demonstration is enabled, you can browse public campus information as a guest after confirming your email, then request membership when you are ready.",
       ],
     },
     {
@@ -67,10 +68,11 @@ export const transparencyContent = {
       paragraphs: [
         "Depending on the features your university enables, CampusHub may hold the following categories of information:",
         "Some categories are conditional or future work. Seeing a category on this list does not mean that it is active for every university or in this build.",
+          "For the fictional signup demonstration, your contact email, chosen university and account authentication are required to start. A later membership request asks which campus you study at. Faculty, course, admission year and study schedule can be left blank and do not prove affiliation.",
       ],
       bullets: [
         "Account and security information when the reviewed Auth features are enabled.",
-        "Tenant Membership and the campus, programme, year, or residence affiliation that applies to that Membership.",
+        "University membership and relevant campus, course, year or residence details, when needed for a supported feature.",
         "Verification evidence and its provenance where a reviewed verification process requires it.",
         "Participation information for features that are enabled and have completed their required review.",
         "Security and audit records needed to protect the service and record privileged actions.",
@@ -167,7 +169,8 @@ export const transparencyContent = {
       title: "Your data rights",
       paragraphs: [
         "Depending on where you live and how your university operates, you may have rights such as access, correction, deletion or closure where applicable, and the ability to ask questions or make a complaint.",
-        "Formal request workflows will be published before the first real CampusHub Pilot. This build does not offer a self-service export, correction, or deletion workflow, and this page is not a final legal rights notice.",
+        "Formal request workflows will be published before the first real CampusHub Pilot. There is no live self-service export or deletion workflow or live statutory rights service, and this page is not a final legal rights notice.",
+          "In a controlled fictional signed student demonstration, look for Privacy & my data on your own Campus Home if it is enabled. It lets you record a private request for access, correction, deletion or restriction, and view its receipt. Submitting a request does not export, correct, delete or restrict data. If you are a guest or the link is not shown, the demo request service is not available for that session.",
         "When a live deployment publishes a request path, use that path to ask what information is held about you, request a correction, or ask how a removal or complaint will be handled. Do not send passwords or secret credentials in a request.",
       ],
     },
