@@ -1,7 +1,8 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { isMembershipAudienceFacts, type MembershipAudienceFacts, type ProfileFieldProvenance } from "@/domain/membership/membership-audience";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { parseOpportunityDraftInput, parseOpportunityApplicationUrl } from "@/domain/opportunities/opportunities";
 import { isPublicationAudienceDefinition, parsePublicationAudienceProvenancePolicy, type PublicationAudienceDefinition, type PublicationAudienceGroup } from "@/domain/authorization/publication-audience";
@@ -402,17 +403,56 @@ function validCursor(cursor: OpportunityCandidateCursor, tenantId: string): bool
   return Number.isFinite(date.getTime()) && date.toISOString() === cursor.deadline.slice(0, 23) + "Z";
 }
 
+export type OpportunityDiscoverCandidateFilter=Readonly<{visibilities:readonly OpportunityRow["visibility"][];audienceFacts:MembershipAudienceFacts|null}>;
+function opportunityMatchingProvenance(value:ProfileFieldProvenance){
+  return value==="self_declared"?eq(opportunityAudienceCriteria.provenancePolicy,"allow_self_declared"):
+    value==="institution_verified"||value==="roster_derived"?sql`TRUE`:sql`FALSE`;
+}
+/** Necessary candidate reduction only; canonical per-item policy remains authoritative. */
+function discoverOpportunityAudienceFilter(tenantId:string,member:MembershipAudienceFacts|null){
+  const entire=eq(opportunities.audienceMode,"entire_tenant");
+  if(!isMembershipAudienceFacts(member)||member.tenantId!==tenantId)return entire;
+  const a=opportunityAudienceCriteria,matches:SQL[]=[];
+  const add=(match:SQL|undefined)=>{if(match)matches.push(match);};
+  if(member.campus.value!==null)add(and(eq(a.dimension,"campus"),eq(a.campusId,member.campus.value),opportunityMatchingProvenance(member.campus.provenance)));
+  if(member.academicDivision?.value!=null)add(and(eq(a.dimension,"academic_division"),eq(a.academicDivisionId,member.academicDivision.value),opportunityMatchingProvenance(member.academicDivision.provenance)));
+  if(member.programme?.value!=null)add(and(eq(a.dimension,"programme"),eq(a.programmeId,member.programme.value),opportunityMatchingProvenance(member.programme.provenance)));
+  if(member.academicYear?.value!=null)add(and(eq(a.dimension,"academic_year"),eq(a.academicYear,member.academicYear.value),opportunityMatchingProvenance(member.academicYear.provenance)));
+  const residence=member.residence;
+  if(residence.state==="non_resident")add(and(eq(a.dimension,"residence"),eq(a.residenceTarget,"non_resident"),opportunityMatchingProvenance(residence.provenance)));
+  if(residence.state==="resident")add(and(eq(a.dimension,"residence"),or(eq(a.residenceTarget,"any_resident"),
+    ...(residence.residenceId?[and(eq(a.residenceTarget,"specific_residence"),eq(a.residenceId,residence.residenceId))]:[])),opportunityMatchingProvenance(residence.provenance)));
+  if(matches.length===0)return entire;
+  const scope=sql`${a.tenantId}=${opportunities.tenantId} AND ${a.opportunityId}=${opportunities.id}`;
+  return or(entire,and(eq(opportunities.audienceMode,"targeted"),sql`EXISTS(SELECT 1 FROM ${a} WHERE ${scope})`,
+    sql`NOT EXISTS(SELECT ${a.dimension} FROM ${a} WHERE ${scope} GROUP BY ${a.dimension}
+      HAVING NOT coalesce(bool_or(${or(...matches)}),FALSE))`));
+}
+
+/** Resolve a boundary only after the service checked the same visible candidate.
+ * Recheck exact version and live deadline; do not serialize the raw time tuple. */
+export async function resolveActiveOpportunityBoundary(database:ReadDatabase,tenantId:string,id:string,version:number):Promise<OpportunityCandidateCursor|null>{
+  if(!isUuid(tenantId)||!isUuid(id)||!Number.isSafeInteger(version)||version<1)return null;
+  const rows=await database.select({id:opportunities.id,deadline:sql<string>`to_char(${opportunities.deadline} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`})
+    .from(opportunities).where(and(eq(opportunities.tenantId,tenantId),eq(opportunities.id,id),eq(opportunities.version,version),
+      eq(opportunities.lifecycle,"published"),sql`${opportunities.publishAt} <= statement_timestamp()`,sql`${opportunities.deadline} > statement_timestamp()`)).limit(1);
+  const row=rows[0],candidate=row?{tenantId,id:row.id,deadline:row.deadline}:null;
+  return rows.length===1&&candidate&&candidate.id===id&&validCursor(candidate,tenantId)?candidate:null;
+}
+
 /** Single-statement raw page. The cursor advances over scanned resources,
  * including rejected records; it is not a cursor over authorized projections. */
 export async function readActiveOpportunityCandidatePage(
-  database: ReadDatabase, tenantId: string, limit: number, after?: OpportunityCandidateCursor,
+  database: ReadDatabase, tenantId: string, limit: number, after?: OpportunityCandidateCursor, filter?:OpportunityDiscoverCandidateFilter,
 ): Promise<OpportunityCandidatePage> {
   if (!isUuid(tenantId) || !Number.isInteger(limit) || limit < 1 || limit > 50 ||
-      (after !== undefined && !validCursor(after, tenantId))) return { records: [], next: null };
+      (after !== undefined && !validCursor(after, tenantId)) || (filter!==undefined&&(!filter.visibilities.length||filter.visibilities.some(v=>!(["PUBLIC","MEMBERS","VERIFIED_MEMBERS"] as const).includes(v))))) return { records: [], next: null };
   const candidates = database.select({ id: opportunities.id }).from(opportunities)
     .where(and(eq(opportunities.tenantId, tenantId), eq(opportunities.lifecycle, "published"),
       sql`${opportunities.publishAt} <= statement_timestamp()`,
       sql`${opportunities.deadline} > statement_timestamp()`,
+      filter===undefined?undefined:inArray(opportunities.visibility,filter.visibilities),
+      filter===undefined?undefined:discoverOpportunityAudienceFilter(tenantId,filter.audienceFacts),
       after === undefined ? undefined : sql`(${opportunities.deadline}, ${opportunities.id}) > (${after.deadline}::timestamptz, ${after.id}::uuid)`))
     .orderBy(asc(opportunities.deadline), asc(opportunities.id)).limit(limit + 1);
   const rows = await database.select({

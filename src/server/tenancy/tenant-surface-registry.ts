@@ -3922,6 +3922,16 @@ export const tenantSurfaceRegistry = [
     operation: "readActiveOpportunityCandidatePage",
   },
   {
+    id: "opportunity.repository.resolve-visible-boundary",
+    category: "repository",
+    implementationPath: "src/server/repositories/opportunity-repository.ts",
+    surface: "resolveActiveOpportunityBoundary",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Exact Tenant, visible Opportunity id and version revalidated on active published deadline; internal microsecond cursor only, full read authority stays in application service.",
+    requiredNegativeTestIds: ["opportunity.read-candidate"],
+    operation: "resolveActiveOpportunityBoundary",
+  },
+  {
     id: "opportunity.repository.read-list",
     category: "repository",
     implementationPath: "src/server/repositories/opportunity-repository.ts",

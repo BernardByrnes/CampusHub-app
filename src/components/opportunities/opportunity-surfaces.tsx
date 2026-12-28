@@ -11,7 +11,7 @@ import { deadlineLabel, opportunityLabels as labels } from "./opportunity-list-f
 const linkStyle = "inline-flex min-h-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950";
 type CampusDisplay = Readonly<{ tenantSlug: string; tenantDisplayName: string; tenantTimezone: string }>;
 
-function CampusHeader({ campus, detail = false }: { campus: CampusDisplay; detail?: boolean }) {
+function CampusHeader({ campus, detail = false, backPageHref }: { campus: CampusDisplay; detail?: boolean;backPageHref?:string }) {
   const query = "?tenant=" + encodeURIComponent(campus.tenantSlug);
   return <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
     <div className="min-w-0">
@@ -20,13 +20,14 @@ function CampusHeader({ campus, detail = false }: { campus: CampusDisplay; detai
     </div>
     <div className="flex flex-wrap items-center gap-4">
       {detail ? <Link href={"/opportunities" + query} className={linkStyle}>All opportunities</Link> : null}
+      {detail&&backPageHref&&<Link href={backPageHref} prefetch={false} className={linkStyle}>Back to this list page</Link>}
       <StudentSessionActions />
     </div>
   </header>;
 }
 
-export function OpportunityCollectionPage({ campus, opportunities, complete, showLocalSave=false }: {
-  campus: CampusDisplay; opportunities: readonly OpportunityCollectionItem[]; complete: boolean; showLocalSave?:boolean;
+export function OpportunityCollectionPage({ campus, opportunities, complete, pagination,showLocalSave=false }: {
+  campus: CampusDisplay; opportunities: readonly OpportunityCollectionItem[]; complete: boolean; pagination?:Readonly<{afterId:string|null;nextAfterId:string|null}>;showLocalSave?:boolean;
 }) {
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-3xl">
@@ -35,15 +36,15 @@ export function OpportunityCollectionPage({ campus, opportunities, complete, sho
       <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Opportunities</h1>
       <p className="mt-3 leading-7 text-slate-700">Explore internships, scholarships, competitions and other opportunities available to you.</p>
       {!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
-      <OpportunityList key={campus.tenantSlug} items={opportunities} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} complete={complete} />
+      <OpportunityList key={campus.tenantSlug+":"+String(pagination?.afterId??"")} items={opportunities} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} complete={complete} pagination={pagination}/>
     </div>
   </main>;
 }
 
-export function OpportunityDetailPage({ campus, opportunity, saveControl, reportControl }: { campus: CampusDisplay; opportunity: OpportunityDetail; saveControl?: LocalSaveControl; reportControl?: ReactNode }) {
+export function OpportunityDetailPage({ campus, opportunity, saveControl, reportControl,backPageHref }: { campus: CampusDisplay; opportunity: OpportunityDetail; saveControl?: LocalSaveControl; reportControl?: ReactNode;backPageHref?:string }) {
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-3xl">
-      <CampusHeader campus={campus} detail />
+      <CampusHeader campus={campus} detail backPageHref={backPageHref}/>
       <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{labels[opportunity.type]}</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">{opportunity.title}</h1>
@@ -65,11 +66,12 @@ export function OpportunityDetailPage({ campus, opportunity, saveControl, report
   </main>;
 }
 
-export function OpportunitiesUnavailable({ error = false }: { error?: boolean }) {
+export function OpportunitiesUnavailable({ error = false,restartHref }: { error?: boolean;restartHref?:string }) {
   return <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
     <div className="mx-auto max-w-xl rounded-xl border border-slate-200 bg-white p-6">
       <h1 className="text-2xl font-semibold">Opportunities unavailable</h1>
       <p className="mt-3 leading-7 text-slate-700">{error ? "We could not load opportunities right now. Please try again." : "This opportunity or campus view is not available."}</p>
+      {restartHref&&<Link className={linkStyle+" mt-4 mr-4"} href={restartHref} prefetch={false}>Restart opportunity list</Link>}
       <Link className={linkStyle + " mt-4"} href="/">Campus Home</Link>
     </div>
   </main>;

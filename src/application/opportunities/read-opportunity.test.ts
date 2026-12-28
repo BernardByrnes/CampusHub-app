@@ -154,3 +154,38 @@ describe("authorized active Opportunity collection", () => {
     expect(readPage).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("visible Opportunity keyset pages",()=>{
+  const scope={tenantId,viewer,tenantFacts};
+  const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+  const visible=(n:number):OpportunityReadRecord=>({...candidate,opportunity:{...candidate.opportunity,id:id(n)},audience:{...candidate.audience,publicationId:id(n)}});
+  const cursor=(n:number)=>({tenantId,id:id(n),deadline:"2026-12-18T00:00:00.000001Z"});
+  const deps=()=>({findCandidate:vi.fn().mockResolvedValue(candidate),resolveBoundary:vi.fn(),readPage:vi.fn(),findMembershipAudienceFacts:vi.fn().mockResolvedValue(facts)});
+  it("only emits the last of 20 authorized items, not the raw scanned boundary or ineligible candidate",async()=>{
+    const d=deps(),items=Array.from({length:21},(_,i)=>visible(i+1));
+    const hidden={...visible(99),audience:{...visible(99).audience,groups:[{dimension:"campus" as const,provenancePolicy:"authoritative_only" as const,campusIds:[otherId]}]}};
+    d.readPage.mockResolvedValue({records:[hidden,...items],next:cursor(999)});
+    const result=await readActiveOpportunityCollection({...scope,page:{afterId:null}},d);
+    expect(result).toMatchObject({outcome:"FOUND",complete:true,nextAfterId:id(20)});
+    if(result.outcome==="FOUND")expect(result.opportunities.map(item=>item.id)).toEqual(items.slice(0,20).map(record=>record.opportunity.id));
+    expect(d.findMembershipAudienceFacts).toHaveBeenCalledExactlyOnceWith(tenantId,membershipId);
+    expect(d.readPage).toHaveBeenCalledExactlyOnceWith(tenantId,40,undefined,expect.objectContaining({audienceFacts:facts}));
+    expect(JSON.stringify(result)).not.toContain(id(999));expect(JSON.stringify(result)).not.toContain(id(99));
+  });
+  it("reauthorizes the anchor before resolving its exact current version and refuses unavailable anchors",async()=>{
+    const d=deps();d.findCandidate.mockResolvedValue(visible(7));d.resolveBoundary.mockResolvedValue(cursor(7));d.readPage.mockResolvedValue({records:[visible(8)],next:null});
+    expect(await readActiveOpportunityCollection({...scope,page:{afterId:id(7)}},d)).toMatchObject({outcome:"FOUND",complete:true,nextAfterId:null,opportunities:[{id:id(8)}]});
+    expect(d.resolveBoundary).toHaveBeenCalledWith(tenantId,id(7),1);
+    expect(d.readPage).toHaveBeenCalledWith(tenantId,40,cursor(7),expect.anything());
+    for(const unavailable of [null,{...visible(7),opportunity:{...visible(7).opportunity,tenantId:otherId}},{...visible(7),readAt:candidate.opportunity.deadline},{...visible(7),audience:{...visible(7).audience,groups:[{dimension:"campus",provenancePolicy:"authoritative_only",campusIds:[otherId]}]}}]){
+      const next=deps();next.findCandidate.mockResolvedValue(unavailable);
+      expect(await readActiveOpportunityCollection({...scope,page:{afterId:id(7)}},next)).toEqual({outcome:"NOT_FOUND"});
+      expect(next.resolveBoundary).not.toHaveBeenCalled();expect(next.readPage).not.toHaveBeenCalled();
+    }
+  });
+  it("labels an exhausted work budget without leaking any raw continuation",async()=>{
+    const d=deps();let i=100;d.readPage.mockImplementation(async()=>({records:[],next:cursor(i++)}));
+    expect(await readActiveOpportunityCollection({...scope,page:{afterId:null}},d)).toEqual({outcome:"FOUND",complete:false,nextAfterId:null,opportunities:[]});
+    expect(d.readPage).toHaveBeenCalledTimes(4);
+  });
+});

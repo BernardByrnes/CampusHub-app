@@ -1,12 +1,12 @@
 import "server-only";
 
-import { authorizeResourceRead, authorizeResourceReadBeforeAudience, isResourceReadViewer, type ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
+import { authorizeResourceRead, authorizeResourceReadBeforeAudience, isResourceReadViewer, RESOURCE_VISIBILITIES, type ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
 import { isResolvedTenantReadFacts, type ResolvedTenantReadFacts } from "@/domain/authorization/publication-read-contract";
 import { evaluatePublicationAudience, isPublicationAudienceDefinition } from "@/domain/authorization/publication-audience";
 import { isMembershipAudienceFacts, type MembershipAudienceFacts } from "@/domain/membership/membership-audience";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { opportunityDeadlineTreatment, parseOpportunityDraftInput, type OpportunityType } from "@/domain/opportunities/opportunities";
-import type { OpportunityReadRecord, OpportunityCandidatePage, OpportunityCandidateCursor } from "@/server/repositories/opportunity-repository";
+import type { OpportunityReadRecord, OpportunityCandidatePage, OpportunityCandidateCursor, OpportunityDiscoverCandidateFilter } from "@/server/repositories/opportunity-repository";
 
 export type OpportunityDetail = Readonly<{
   id: string;
@@ -98,20 +98,70 @@ export async function readOpportunityDetail(input: ReadInput, dependencies: Depe
 }
 
 export type OpportunityCollectionItem = Pick<OpportunityDetail, "id" | "type" | "title" | "providerName" | "deadline" | "state">;
-type CollectionDependencies = Pick<Dependencies, "findMembershipAudienceFacts"> & Readonly<{
-  readPage(tenantId: string, limit: number, after?: OpportunityCandidateCursor): Promise<OpportunityCandidatePage>;
+type CollectionDependencies = Pick<Dependencies, "findMembershipAudienceFacts"> & Partial<Pick<Dependencies,"findCandidate">> & Readonly<{
+  readPage(tenantId: string, limit: number, after?: OpportunityCandidateCursor,filter?:OpportunityDiscoverCandidateFilter): Promise<OpportunityCandidatePage>;
+  resolveBoundary?(tenantId:string,id:string,version:number):Promise<OpportunityCandidateCursor|null>;
 }>;
 type CollectionResult = Readonly<{
   outcome: "FOUND";
   opportunities: readonly OpportunityCollectionItem[];
   complete: boolean;
+  nextAfterId?: string|null;
 }> | Readonly<{ outcome: "NOT_FOUND" }>;
 
-/** Bounded server-side collection, not a public pagination contract. Scan past
+function validInternalOpportunityCursor(value:OpportunityCandidateCursor,tenantId:string):boolean{
+  return value.tenantId===tenantId&&isUuid(value.id)&&typeof value.deadline==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value.deadline)&&
+    Number.isFinite(new Date(value.deadline).getTime())&&new Date(value.deadline).toISOString()===value.deadline.slice(0,23)+"Z";
+}
+
+/** Bounded server-side collection, raw internal cursor never public. Scan past
  * ineligible candidates. An exhausted budget is explicit, not a false empty
  * collection. Raw candidate boundaries never leave the service. */
-export async function readActiveOpportunityCollection(input: ReadScope, dependencies: CollectionDependencies): Promise<CollectionResult> {
+export async function readActiveOpportunityCollection(input: ReadScope&Readonly<{page?:Readonly<{afterId:string|null}>}>, dependencies: CollectionDependencies): Promise<CollectionResult> {
   if (!validScope(input)) return notFound;
+  if(input.page!==undefined){
+    if(input.viewer.kind!=="membership"||(input.page.afterId!==null&&!isUuid(input.page.afterId))||!dependencies.findCandidate||!dependencies.resolveBoundary)return notFound;
+    const tenantId=input.tenantId,viewer=input.viewer;
+    const visibilities=RESOURCE_VISIBILITIES.filter(visibility=>authorizeResourceReadBeforeAudience({viewer,resource:{resourceId:tenantId,tenantId,tenantStatus:input.tenantFacts.tenantStatus,visibility,readable:true,publicSurfacePermitted:input.tenantFacts.publicSurfacePermitted,onLeaveReadEnabled:input.tenantFacts.onLeaveReadEnabled,alumniPublicReadEnabled:input.tenantFacts.alumniPublicReadEnabled,archiveNoticeState:input.tenantFacts.archiveNoticeState}}).allowed);
+    if(!visibilities.length)return notFound;
+    const observed=await dependencies.findMembershipAudienceFacts(tenantId,viewer.context.membershipId);
+    const facts=isMembershipAudienceFacts(observed)&&observed.tenantId===tenantId&&observed.membershipId===viewer.context.membershipId?observed:null;
+    const findFacts:Dependencies["findMembershipAudienceFacts"]=async()=>facts;
+    let after:OpportunityCandidateCursor|undefined;
+    if(input.page.afterId!==null){
+      const id=input.page.afterId,record=await dependencies.findCandidate(tenantId,id);
+      if(!record)return notFound;
+      const anchor=await authorizeCandidate({...input,opportunityId:id},record,findFacts);
+      if(anchor.outcome!=="FOUND"||anchor.opportunity.state!=="active")return notFound;
+      const cursor=await dependencies.resolveBoundary(tenantId,id,record.opportunity.version);
+      if(!cursor||!validInternalOpportunityCursor(cursor,tenantId)||cursor.id!==id)return notFound;
+      after=cursor;
+    }
+    const items:OpportunityCollectionItem[]=[],seen=new Set<string>(),boundaries=new Set<string>();
+    if(after){seen.add(after.id);boundaries.add(after.id);}
+    let exhausted=false;
+    // Bounded healthy audience selection occurs in PostgreSQL. Continue only
+    // over internal scan cursors; no hidden identifier can become a public link.
+    for(let i=0;i<4;i++){
+      const batch=await dependencies.readPage(tenantId,40,after,{visibilities,audienceFacts:facts});
+      if(batch.records.length>40)return notFound;
+      for(const record of batch.records){
+        const id=record.opportunity.id;
+        if(!isUuid(id)||record.opportunity.tenantId!==tenantId||seen.has(id))return notFound;
+        seen.add(id);
+        const result=await authorizeCandidate({...input,opportunityId:id},record,findFacts);
+        if(result.outcome!=="FOUND"||result.opportunity.state!=="active")continue;
+        const {type,title,providerName,deadline,state}=result.opportunity;
+        items.push({id,type,title,providerName,deadline,state});if(items.length===21)break;
+      }
+      if(items.length===21)break;
+      if(batch.next===null){exhausted=true;break;}
+      if(!validInternalOpportunityCursor(batch.next,tenantId)||boundaries.has(batch.next.id))return notFound;
+      boundaries.add(batch.next.id);after=batch.next;
+    }
+    const visible=items.slice(0,20),lookahead=items.length===21;
+    return {outcome:"FOUND",opportunities:visible,complete:lookahead||exhausted,nextAfterId:lookahead?visible.at(-1)!.id:null};
+  }
   const { tenantId } = input;
   const opportunities: OpportunityCollectionItem[] = [];
   const seen = new Set<string>();

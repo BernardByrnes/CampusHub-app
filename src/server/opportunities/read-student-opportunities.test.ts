@@ -76,3 +76,14 @@ describe("student Opportunity runtime composition", () => {
     expect(await readStudentOpportunities({}, deps)).toEqual({ status: "UNAVAILABLE" });
   });
 });
+
+it("binds page scope after authentication and refuses malformed or unresolved visible anchors",async()=>{
+  const deps=setup();
+  expect(await readStudentOpportunities({page:{afterId:[opportunityId]}},deps)).toMatchObject({status:"INVALID_PAGE",tenantSlug:"campus-a"});
+  expect(deps.createReaders).not.toHaveBeenCalled();
+  deps.collection.mockResolvedValueOnce({outcome:"FOUND",opportunities:[],complete:true,nextAfterId:null});
+  expect(await readStudentOpportunities({page:{afterId:opportunityId}},deps)).toMatchObject({status:"COLLECTION",pagination:{afterId:opportunityId,nextAfterId:null}});
+  expect(deps.collection).toHaveBeenCalledWith(expect.objectContaining({tenantId,page:{afterId:opportunityId}}));
+  deps.collection.mockResolvedValueOnce({outcome:"NOT_FOUND"});
+  expect(await readStudentOpportunities({page:{afterId:opportunityId}},deps)).toMatchObject({status:"INVALID_PAGE"});
+});

@@ -1,3 +1,4 @@
+import { isUuid } from "@/domain/identifiers/uuid";
 import { OPPORTUNITY_TYPES, type OpportunityType } from "@/domain/opportunities/opportunity-vocabulary";
 
 export const opportunityLabels: Record<OpportunityType,string> = {
@@ -36,4 +37,11 @@ export function deadlineLabel(deadline:Date,timeZone:string){
     timeZone,day:"numeric",month:"short",year:"numeric",
     hour:"2-digit",minute:"2-digit",timeZoneName:"short",
   }).format(deadline);
+}
+
+export function opportunityListHref(tenantSlug:string,type?:unknown,after?:unknown):string{
+  const params=new URLSearchParams({tenant:tenantSlug});
+  if(typeof type==="string"&&OPPORTUNITY_TYPES.some(value=>value===type))params.set("type",type);
+  if(isUuid(after))params.set("after",after.toLowerCase());
+  return "/opportunities?"+params.toString();
 }

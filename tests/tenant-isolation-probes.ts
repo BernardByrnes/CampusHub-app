@@ -2760,12 +2760,15 @@ async function opportunityVettingReadCurrentProbe(): Promise<void> {
 }
 
 async function opportunityReadCandidateProbe(): Promise<void> {
-  const { findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage } = await import("@/server/repositories/opportunity-repository");
+  const { findOpportunityReadCandidate, listActiveOpportunityReadCandidates, readActiveOpportunityCandidatePage, resolveActiveOpportunityBoundary } = await import("@/server/repositories/opportunity-repository");
   const tenant = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const select = vi.fn();
   const database = { select } as never;
   expect(await findOpportunityReadCandidate(database, "invalid", tenant)).toBeNull();
   expect(await findOpportunityReadCandidate(database, tenant, "invalid")).toBeNull();
+  expect(await resolveActiveOpportunityBoundary(database,"invalid",tenant,1)).toBeNull();
+  expect(await resolveActiveOpportunityBoundary(database,tenant,"invalid",1)).toBeNull();
+  expect(await resolveActiveOpportunityBoundary(database,tenant,tenant,0)).toBeNull();
   expect(await listActiveOpportunityReadCandidates(database, "invalid", 10)).toEqual([]);
   for (const limit of [0, 51, 1.5, NaN]) expect(await listActiveOpportunityReadCandidates(database, tenant, limit)).toEqual([]);
   for (const cursor of [
@@ -2774,6 +2777,12 @@ async function opportunityReadCandidateProbe(): Promise<void> {
     { tenantId: tenant, id: "invalid", deadline: "2030-01-01T00:00:00.000000Z" },
   ]) expect(await readActiveOpportunityCandidatePage(database, tenant, 1, cursor)).toEqual({ records: [], next: null });
   expect(select).not.toHaveBeenCalled();
+  const id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",deadline="2030-01-01T00:00:00.000001Z",where=vi.fn();
+  const rows=vi.fn(async()=>[{id,deadline}]);const scoped={select:()=>({from:()=>({where:(value:unknown)=>{where(value);return {limit:rows};}})})} as never;
+  expect(await resolveActiveOpportunityBoundary(scoped,tenant,id,3)).toEqual({tenantId:tenant,id,deadline});
+  const query=new PgDialect().sqlToQuery(where.mock.calls[0]![0] as never);
+  expect(query.params).toEqual([tenant,id,3,"published"]);expect(query.sql).toContain("statement_timestamp()");
+  expect(rows).toHaveBeenCalledWith(1);
 }
 
 async function opportunityAuthorizedReadProbe(): Promise<void> {

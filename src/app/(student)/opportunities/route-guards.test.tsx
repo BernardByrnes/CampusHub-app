@@ -28,7 +28,7 @@ describe("student Opportunity routes", () => {
   it("passes malformed tenant query as a denying hint", async () => {
     read.mockResolvedValue({ status: "DENIED" });
     expect(renderToStaticMarkup(await ListRoute({ searchParams: Promise.resolve({ tenant: ["a", "b"] }) }))).toContain("Opportunities unavailable");
-    expect(read).toHaveBeenCalledWith({ expectedTenantSlug: "" });
+    expect(read).toHaveBeenCalledWith({ expectedTenantSlug: "",page:{afterId:null} });
   });
   it("renders authorized summaries and an explicit incomplete message", async () => {
     read.mockResolvedValue({ status: "COLLECTION", ...campus, opportunities: [item], complete: false });
@@ -46,14 +46,14 @@ describe("student Opportunity routes", () => {
     const html = renderToStaticMarkup(await ListRoute({ searchParams: Promise.resolve({ tenant: "campus-a", type: "scholarship" }) }));
     expect(html).toContain("Study support");
     expect(html).not.toContain("Engineering placement");
-    expect(read).toHaveBeenCalledWith({ expectedTenantSlug: "campus-a" });
+    expect(read).toHaveBeenCalledWith({ expectedTenantSlug: "campus-a",page:{afterId:null} });
   });
   it.each(["type=unknown", "type=scholarship&type=internship"])("falls back to authorized loaded results for malformed type: %s", async query => {
     search.mockReturnValue(new URLSearchParams(query));
     read.mockResolvedValue({ status: "COLLECTION", ...campus, opportunities: [item], complete: true });
     const html = renderToStaticMarkup(await ListRoute({ searchParams: Promise.resolve({ tenant: "campus-a" }) }));
     expect(html).toContain("Engineering placement");
-    expect(read).toHaveBeenCalledWith({ expectedTenantSlug: "campus-a" });
+    expect(read).toHaveBeenCalledWith({ expectedTenantSlug: "campus-a",page:{afterId:null} });
   });
   it("renders the external destination warning and active application link", async () => {
     read.mockResolvedValue({ status: "DETAIL", ...campus, opportunity: detail });
@@ -76,4 +76,16 @@ describe("student Opportunity routes", () => {
     expect(html).toContain("This opportunity or campus view is not available.");
     expect(html).not.toContain(item.title);
   });
+});
+
+it("carries only authorized list page links and safe detail return hints",async()=>{
+  const anchor="cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  read.mockResolvedValue({status:"COLLECTION",...campus,opportunities:[item],complete:true,pagination:{afterId:anchor,nextAfterId:id}});
+  const html=renderToStaticMarkup(await ListRoute({searchParams:Promise.resolve({tenant:"campus-a",after:anchor})}));
+  expect(read).toHaveBeenCalledWith({expectedTenantSlug:"campus-a",page:{afterId:anchor}});
+  expect(html).toContain("More opportunities");expect(html).toContain("First page");expect(html).toContain("after="+id);expect(html).toContain("/opportunities/"+id+"?tenant=campus-a&amp;after="+anchor);
+  read.mockResolvedValue({status:"DETAIL",...campus,opportunity:detail});
+  expect(renderToStaticMarkup(await DetailRoute({params,searchParams:Promise.resolve({tenant:"campus-a",after:anchor,type:"internship"})}))).toContain("/opportunities?tenant=campus-a&amp;type=internship&amp;after="+anchor);
+  read.mockResolvedValue({status:"INVALID_PAGE",...campus});
+  expect(renderToStaticMarkup(await ListRoute({searchParams:Promise.resolve({tenant:"campus-a",after:["a","b"]})}))).toContain("Restart opportunity list");
 });
