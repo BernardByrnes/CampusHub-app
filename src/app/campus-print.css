@@ -21,7 +21,7 @@ main .hub-nav > a[href="/play"] {
 }
 main .hub-nav > a[href="/play"]:hover { color: #151622; background: #f3e65f; }
 main .hub-nav > a[href="/play"]::before, .feed-layout li[data-kind]::before, .feed-intro::after,
-.events-screen h1::after, .poll-screen h1::after, .event-ticket header::after,
+.events-screen h1::after, .event-ticket header::after,
 [data-quiz=ready] > div.bg-emerald-50::before, .membership-screen h1::after, .guest-screen section[aria-label]::before {
   display: block; content: ""; width: var(--size,4rem); aspect-ratio: 1; height: auto; flex: none;
   background: url(/stickers.webp) var(--pos,50% 0%) / 300% 200% no-repeat; mask: none;
@@ -193,4 +193,20 @@ main :is(.cover,.feed-intro) a:focus-visible { outline-color: var(--lemon); }
     forced-color-adjust: none;
     background: ButtonText;
   }
+}
+
+/* Match text-relative space to its actual inline capacity. Decorations and
+   redundant nested insets must yield before labels or controls break. */
+@container app (width < 22rem) {
+  .event-ticket header > p:nth-last-child(2) { margin-inline-end: 0; }
+}
+@container app (width < 19rem) {
+  main:has(> .event-ticket), main.events-screen { padding-inline: 10px; }
+  .event-ticket, .events-screen article, .events-screen > div > form { padding-inline: 12px; }
+  .event-ticket dl > div, .event-ticket section[aria-labelledby=event-response-title] { padding-inline: 12px; }
+  .event-ticket button[name=requestedState] { padding-inline: .4em; }
+  .event-ticket header > p:nth-last-child(2) { max-inline-size: 100%; }
+  .events-screen h1::after, .poll-screen h1::after { display: none; }
+  .events-screen .nav-primary a { padding-inline: 8px; gap: .35em; }
+  .events-screen .nav-primary a::before { --icon-size: 1rem; }
 }
