@@ -7,6 +7,7 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { isIsolatedEventEngineeringWorkspace } from "@/server/events/event-engineering-workspace";
 import { PublicationWorkspaceContext } from "@/components/publisher/publication-management-page";
+import { EventDraftList } from "@/components/publisher/event-draft-list";
 import { EventDraftForm,type EventEditorState } from "@/components/publisher/event-draft-form";
 import { parsePublisherEventDraftForm } from "@/components/publisher/event-draft-fields";
 import { EventPublishForm,type EventPublishState } from "@/components/publisher/event-publish-form";
@@ -178,16 +179,17 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
         {attributionDraft&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-sm font-medium wrap-anywhere">Existing organiser · {attributionDraft.draft.title}</p><Link href={route+"?attribution=1"} prefetch={false} className={linkClass}>Set event organiser</Link></div>}
         <section aria-labelledby="draft-list">
-        <div className="mb-4 flex items-center justify-between gap-3"><h2 id="draft-list" className="text-xl font-semibold">Drafts</h2><span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium text-slate-700">{result.drafts.length}{result.nextAfterId?"+":""} shown</span></div>
-        {result.drafts.length===0?<p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-600">{afterId?"No older drafts on this page.":"No ordinary event drafts yet. Create an event to get started."}</p>:
-          <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
-            {result.drafts.map(draft=><li key={draft.id} className="flex flex-wrap items-center justify-between gap-4 p-5 sm:flex-nowrap">
-              <div className="min-w-0 flex-1"><p className="text-xs font-medium text-slate-600">Draft · Version {draft.version}</p>
-                <h3 className="mt-1 wrap-anywhere text-lg font-semibold">{draft.title}</h3>
-                <p className="mt-1 wrap-anywhere text-sm text-slate-600">{draft.campusLabel} · {draft.startsAt.toISOString().slice(0,16).replace("T"," ")} UTC</p>
-              </div><div className="flex min-w-0 flex-wrap gap-2"><Link href={route+"?draft="+encodeURIComponent(draft.id)} prefetch={false} className={linkClass} aria-label={"Edit "+draft.title}>Edit draft</Link>
-                  {localPublish&&result.publishId===draft.id&&<Link href={route+"?publish="+encodeURIComponent(draft.id)} prefetch={false} className={linkClass}>Review to publish</Link>}</div>
-            </li>)}</ul>}
+        <EventDraftList
+          drafts={result.drafts.map(draft=>({
+            id:draft.id,title:draft.title,version:draft.version,campusLabel:draft.campusLabel,
+            startsUtc:draft.startsAt.toISOString().slice(0,16).replace("T"," ")+" UTC",
+            editHref:route+"?draft="+encodeURIComponent(draft.id),
+            reviewHref:localPublish&&result.publishId===draft.id?route+"?publish="+encodeURIComponent(draft.id):null,
+          }))}
+          hasOlderDrafts={Boolean(result.nextAfterId)}
+          emptyMessage={afterId?"No older drafts on this page.":"No ordinary event drafts yet. Create an event to get started."}
+          linkClass={linkClass}
+        />
         {(afterId||result.nextAfterId)&&<nav aria-label="Draft pages" className="mt-4 flex flex-wrap gap-3">
           {afterId&&<Link href={route} prefetch={false} className={linkClass}>Latest drafts</Link>}
           {result.nextAfterId&&<Link href={route+"?after="+encodeURIComponent(result.nextAfterId)} prefetch={false} className={linkClass}>Older drafts</Link>}
