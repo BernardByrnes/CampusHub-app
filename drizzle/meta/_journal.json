@@ -218,6 +218,13 @@
       "when": 1798203956969,
       "tag": "0030_sponsorship_authority_audit_review_candidate",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798417758965,
+      "tag": "0031_quiz_source_isolation_review_candidate",
+      "breakpoints": true
     }
   ]
 }
