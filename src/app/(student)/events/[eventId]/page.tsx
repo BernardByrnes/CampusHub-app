@@ -15,7 +15,7 @@ import {
   type EventDetailParticipation,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
 import { parseNotificationListView } from "@/components/notifications/notification-list-filter";
 

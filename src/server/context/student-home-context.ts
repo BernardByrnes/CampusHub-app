@@ -6,7 +6,7 @@ import type { CampusHomeRequest } from "@/application/content/campus-home";
 import type { RequestContextResolver } from "@/server/context/request-context";
 import { isValidTenantSlug, type Tenant } from "@/domain/tenancy/tenant";
 import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 import { createRequestContextResolver } from "@/server/context/create-request-context-resolver";
 import { DrizzleTenantRepository } from "@/server/repositories/tenant-repository";
 

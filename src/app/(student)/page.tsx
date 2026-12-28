@@ -29,7 +29,7 @@ import {
 } from "@/components/campus-home/home-states";
 import { signOutAction } from "@/server/auth/actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 
 type StudentHomePageProps = Readonly<{
   searchParams?: Promise<

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { authContent } from "@/components/auth/auth-content";
 import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 import { serializeLocalMfa } from "@/server/auth/local-mfa-fixture";
 import { getServerEnv } from "@/server/config/env";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";

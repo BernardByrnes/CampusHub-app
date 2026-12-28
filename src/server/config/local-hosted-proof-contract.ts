@@ -1,3 +1,5 @@
+import "server-only";
+
 // This proof admits only an owned local production-mode rehearsal. It is NOT
 // a Netlify/remote admission rule. No environment switch can activate remote auth.
 export type LocalHostedTestContract = Readonly<{

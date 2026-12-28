@@ -10,7 +10,7 @@ import { authContent } from "@/components/auth/auth-content";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import {LocalRegistrationSignIn} from "@/components/auth/local-registration-sign-in";
 import { getAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 
 export const dynamic = "force-dynamic";
 

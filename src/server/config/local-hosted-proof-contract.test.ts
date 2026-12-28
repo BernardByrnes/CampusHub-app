@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readLocalHostedTestContract } from "./local-hosted-test-contract";
+import { readLocalHostedTestContract } from "./local-hosted-proof-contract";
 const run="abcdef0123456789";
 const base=()=>({NODE_ENV:"production",CAMPUSHUB_AUTH_ENGINEERING_MODE:"false",CAMPUSHUB_HOSTED_TEST_MODE:"local-proof",
  CAMPUSHUB_AUTH_URL:"https://127.0.0.1:41799",CAMPUSHUB_AUTH_SECRET:"a".repeat(64),

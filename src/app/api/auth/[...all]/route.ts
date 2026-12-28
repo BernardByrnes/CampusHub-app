@@ -1,7 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 
 import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 import {readLocalRegistrationBody,rebuildLocalRegistrationBody} from "@/server/auth/local-registration-body";
 import {registrationEmail,registrationPassword} from "@/domain/auth/local-registration";
 import {localRegistrationConfigured,localRegistrationFixture,serializeLocalRegistration} from "@/server/auth/local-registration-fixture";

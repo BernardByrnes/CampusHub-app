@@ -1,6 +1,6 @@
 import "server-only";
 import type { Pool } from "pg";
-import type { LocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import type { LocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 
 // Actual catalog and fixture identity are checked through the restricted
 // login; no role creation, migration, write, or real-provider credential.

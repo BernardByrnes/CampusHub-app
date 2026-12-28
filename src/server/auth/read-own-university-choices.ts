@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 import { db } from "@/server/db/client";
 import { memberships, tenants } from "@/server/db/schema";
 import {localRosterClaimConfigured} from "@/server/membership/local-roster-claim-mode";

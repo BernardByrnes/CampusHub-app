@@ -9,8 +9,8 @@ import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import {localRegistrationConfigured,localRegistrationFixture} from "./local-registration-fixture";
 import { getServerEnv } from "@/server/config/env";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
-import { verifyLocalHostedTestDatabase } from "./local-hosted-test-database";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { verifyLocalHostedTestDatabase } from "./local-hosted-proof-database";
 import { db, pool, type CampusHubDatabase } from "@/server/db/client";
 import {
   authAccounts,
