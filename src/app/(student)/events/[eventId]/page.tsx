@@ -15,6 +15,7 @@ import {
   type EventDetailParticipation,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
 import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
 import { parseNotificationListView } from "@/components/notifications/notification-list-filter";
 
@@ -44,7 +45,7 @@ const eventDetailMetadata: Metadata = {
 
 const resolveEventDetailContext = cache(
   (expectedTenantSlug: string | undefined) =>
-    resolveStudentHomeContext({ mode: "current", expectedTenantSlug }),
+    (readLocalHostedTestContract(process.env) ? resolveStudentHomeContext({ mode: "current", expectedTenantSlug }, undefined, { localHostedReadOnly:true }) : resolveStudentHomeContext({ mode: "current", expectedTenantSlug })),
 );
 
 const loadEventDetail = cache(
@@ -171,6 +172,7 @@ export default async function StudentEventDetailRoute({
 
   return (
     <EventDetailPage
+      localReadOnlyProof={readLocalHostedTestContract(process.env)!==null}
       event={result.event}
       now={now}
       tenantSlug={access.tenantSlug}

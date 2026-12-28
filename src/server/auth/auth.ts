@@ -9,7 +9,9 @@ import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import {localRegistrationConfigured,localRegistrationFixture} from "./local-registration-fixture";
 import { getServerEnv } from "@/server/config/env";
-import { db, type CampusHubDatabase } from "@/server/db/client";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+import { verifyLocalHostedTestDatabase } from "./local-hosted-test-database";
+import { db, pool, type CampusHubDatabase } from "@/server/db/client";
 import {
   authAccounts,
   authSessions,
@@ -20,7 +22,7 @@ import {
 
 const AUTH_SESSION_MAX_AGE_SECONDS = 3600;
 
-function createAuth(baseURL: string, secret: string, registration=false) {
+function createAuth(baseURL: string, secret: string, registration=false, cookiePrefix="campushub-auth") {
   const useSecureCookies = new URL(baseURL).protocol === "https:";
   return betterAuth({
     appName: "CampusHub",
@@ -88,7 +90,7 @@ function createAuth(baseURL: string, secret: string, registration=false) {
     },
     advanced: {
       ipAddress: { ipAddressHeaders: [] },
-      cookiePrefix: "campushub-auth",
+      cookiePrefix,
       useSecureCookies,
       defaultCookieAttributes: {
         httpOnly: true,
@@ -106,6 +108,7 @@ function createAuth(baseURL: string, secret: string, registration=false) {
 type AuthInstance = ReturnType<typeof createAuth>;
 
 let authInstance: AuthInstance | undefined;
+let localHostedTestInstance: AuthInstance | undefined;
 
 /**
  * Authentication is available only in an explicitly enabled local/test
@@ -137,6 +140,18 @@ export function getAuth(): AuthInstance | null {
   return authInstance;
 }
 
+
+// Separate proof-only student auth. Existing getAuth() remains closed in
+// production; privileged and mutation paths cannot consume this session.
+export async function getLocalHostedStudentAuth(requestHeaders: Headers): Promise<AuthInstance | null> {
+  const contract=readLocalHostedTestContract(process.env);
+  if (!contract || requestHeaders.get("host")!==new URL(contract.origin).host) return null;
+  if (!await verifyLocalHostedTestDatabase(pool,contract)) return null;
+  const secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;
+  if (!secret) return null;
+  localHostedTestInstance ??= createAuth(contract.origin,secret,true,"campushub-hosted-proof");
+  return localHostedTestInstance;
+}
 
 /**
  * Read-only MFA login preflight for the current server-authenticated session.

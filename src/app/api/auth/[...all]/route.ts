@@ -1,6 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 
-import { getAuth } from "@/server/auth/auth";
+import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
 import {readLocalRegistrationBody,rebuildLocalRegistrationBody} from "@/server/auth/local-registration-body";
 import {registrationEmail,registrationPassword} from "@/domain/auth/local-registration";
 import {localRegistrationConfigured,localRegistrationFixture,serializeLocalRegistration} from "@/server/auth/local-registration-fixture";
@@ -71,6 +72,7 @@ async function projectProviderResponse(response: Response, isTotp: boolean, regi
 
 /** Controlled engineering sign-in and TOTP challenge only; no enrollment/reset routes. */
 export async function POST(request: Request): Promise<Response> {
+  if (process.env.CAMPUSHUB_HOSTED_TEST_MODE) return dispatchHostedStudentSignIn(request);
   const fixture = localMfaFixture(),registration=localRegistrationFixture();
   if(localRegistrationConfigured()){
     if(!registration)return jsonResponse({message:"Authentication is unavailable"},503);
@@ -86,6 +88,24 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return jsonResponse({ message: "Authentication is unavailable" }, 503);
   }
+}
+
+async function dispatchHostedStudentSignIn(request: Request): Promise<Response> {
+  try {
+    const contract=readLocalHostedTestContract(process.env);
+    if (!contract) return jsonResponse({message:"Authentication is unavailable"},503);
+    if (new URL(request.url).pathname!=="/api/auth/sign-in/email") return jsonResponse({message:"Not found"},404);
+    if (request.headers.get("origin")!==contract.origin) return jsonResponse({message:"Authentication request failed"},403);
+    const body:unknown=await readLocalRegistrationBody(request);
+    if (!record(body) || Object.keys(body).length!==3 || body.rememberMe!==false ||
+        !registrationPassword(body.password) ||
+        !["alpha-"+contract.run+"@example.invalid","beta-"+contract.run+"@example.invalid"].includes(typeof body.email==="string"?body.email:""))
+      return jsonResponse({message:"Authentication request failed"},401);
+    const auth=await getLocalHostedStudentAuth(request.headers);
+    if (!auth) return jsonResponse({message:"Authentication is unavailable"},503);
+    const narrowed=rebuildLocalRegistrationBody(request,{email:body.email,password:body.password,rememberMe:false});
+    return await projectProviderResponse(await toNextJsHandler(auth).POST(narrowed),false,true);
+  } catch { return jsonResponse({message:"Authentication is unavailable"},503); }
 }
 
 async function dispatchAuthPost(request: Request, localMfa: boolean, registration=false): Promise<Response> {

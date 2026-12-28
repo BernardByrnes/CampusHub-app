@@ -9,6 +9,7 @@ import {
   EventsUnavailableState,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
 import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
 
 export const metadata: Metadata = {
@@ -39,10 +40,8 @@ export default async function StudentEventsRoute({
 }: EventsPageProps) {
   await connection();
   const params = await searchParams;
-  const access = await resolveStudentHomeContext({
-    mode: "current",
-    expectedTenantSlug: tenantHintFromSearchParams(params),
-  });
+  const request = {mode:"current" as const,expectedTenantSlug:tenantHintFromSearchParams(params)};
+  const access = await (readLocalHostedTestContract(process.env) ? resolveStudentHomeContext(request,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(request));
 
   if (access.status === "AUTH_REQUIRED") {
     redirect("/sign-in");

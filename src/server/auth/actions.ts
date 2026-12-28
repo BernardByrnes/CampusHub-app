@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { authContent } from "@/components/auth/auth-content";
-import { getAuth } from "@/server/auth/auth";
+import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
 import { serializeLocalMfa } from "@/server/auth/local-mfa-fixture";
 import { getServerEnv } from "@/server/config/env";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
@@ -38,10 +39,8 @@ export async function selectUniversityAction(
     return authContent.universitySelection.errorMessage;
   }
 
-  const result = await resolveStudentHomeContext({
-    mode: "selection",
-    tenantSlug,
-  });
+  const input = {mode:"selection" as const,tenantSlug};
+  const result = await (readLocalHostedTestContract(process.env) ? resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(input));
   if (result.status === "UNAVAILABLE") {
     return authContent.universitySelection.retryMessage;
   }
@@ -60,7 +59,7 @@ export async function selectUniversityAction(
 }
 
 export async function signOutAction(): Promise<void> {
-  const auth = getAuth();
+  const auth = getAuth() ?? (readLocalHostedTestContract(process.env) ? await getLocalHostedStudentAuth(await headers()) : null);
   if (auth === null) {
     redirect("/sign-in");
   }

@@ -34,6 +34,7 @@ export function CampusHomePage({
   showLocalProfile = false,
   showLocalReports = false,
   showLocalPrivacy = false,
+  localReadOnlyProof = false,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -53,6 +54,7 @@ export function CampusHomePage({
   showLocalProfile?: boolean;
   showLocalReports?: boolean;
   showLocalPrivacy?: boolean;
+  localReadOnlyProof?: boolean;
 }>) {
   return (
     <main className="home-screen min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -96,8 +98,10 @@ export function CampusHomePage({
           isCampusHomeLinkCurrent={!browseUpdates && returnCursor === undefined}
           showLocalPlay={showLocalPlay}
           showLocalSave={showLocalSave}
+          localReadOnlyProof={localReadOnlyProof}
         />
 
+        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">Fictional local hosted-test proof. Campus Home and Events are read-only in this rehearsal.</p>}
         <div className={browseUpdates || returnCursor !== undefined ? "feed-intro" : "cover"}>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
             {campusHomeContent.campus.eyebrow}

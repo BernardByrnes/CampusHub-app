@@ -29,6 +29,7 @@ import {
 } from "@/components/campus-home/home-states";
 import { signOutAction } from "@/server/auth/actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
 
 type StudentHomePageProps = Readonly<{
   searchParams?: Promise<
@@ -52,12 +53,10 @@ function tenantHintFromSearchParams(
   return typeof value === "string" ? value : "";
 }
 
-const resolveCampusHomeContext = cache((expectedTenantSlug: string | undefined) =>
-  resolveStudentHomeContext({
-    mode: "current",
-    expectedTenantSlug,
-  }),
-);
+const resolveCampusHomeContext = cache((expectedTenantSlug: string | undefined) => {
+  const input = {mode:"current" as const,expectedTenantSlug};
+  return readLocalHostedTestContract(process.env) ? resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(input);
+});
 
 // Provisional V1.4 local display cap, not a new ranking/visibility policy.
 // The existing authorized collection reader owns every cursor boundary.
@@ -222,6 +221,7 @@ export default async function StudentHomePage({
     return <CampusHomeErrorState recoveryTenantSlug={access.tenantSlug} />;
   }
 
+  const localReadOnlyProof=readLocalHostedTestContract(process.env)!==null;
   const browse = browseCampusUpdates(query?.view);
   const publicationQuery = browse ? normalizeCampusUpdatesQuery(query?.q) : "";
   const result = await loadCampusHomeFeed(access.request, cursor ?? null, browse);
@@ -263,7 +263,7 @@ export default async function StudentHomePage({
       returnCursor={cursor ?? undefined}
       browseUpdates={browse}
       publicationQuery={publicationQuery}
-      highlights={!browse && cursor === undefined ? await loadHomeHighlights(access.tenantSlug, access.request, result) : []}
+      highlights={!browse && cursor === undefined ? (await loadHomeHighlights(access.tenantSlug, access.request, result)).filter(item=>!localReadOnlyProof||item.kind==="event") : []}
     />
   );
 }

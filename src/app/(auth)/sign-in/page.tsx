@@ -10,6 +10,9 @@ import { authContent } from "@/components/auth/auth-content";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import {LocalRegistrationSignIn} from "@/components/auth/local-registration-sign-in";
 import { getAuth } from "@/server/auth/auth";
+import { readLocalHostedTestContract } from "@/server/config/local-hosted-test-contract";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: `${authContent.signIn.heading} | CampusHub`,
@@ -28,7 +31,8 @@ function TransparencyLink() {
 }
 
 export default function SignInPage() {
-  if (getAuth() === null) {
+  const localReadOnlyProof=readLocalHostedTestContract(process.env)!==null;
+  if (getAuth() === null && !localReadOnlyProof) {
     return (
       <main className="auth-screen mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 px-6 py-16">
         <p className="brand-line"><Brand /></p>
