@@ -1941,8 +1941,9 @@ describe("Student Event presentation", () => {
     expect(retryLink).toBeDefined();
     expect(retryLink).toContain(`href="/events/${eventId}?tenant=campus-a"`);
     expect(html).not.toContain("name=\"requestedState\"");
-    expect(html.match(/<button\b/g) ?? []).toHaveLength(1);
+    expect(html.match(/<button\b/g) ?? []).toHaveLength(2);
     expect(html).toContain(">Sign out</button>");
+    expect(html).toContain("Download calendar file (.ics)");
   });
 
   it("reloads a closed Event after an unconfirmed RSVP without showing retry guidance", () => {
@@ -1980,8 +1981,9 @@ describe("Student Event presentation", () => {
     expect(html).not.toContain("Retrying your response…");
     expect(html).not.toContain("Your response: Going.");
     expect(html).not.toContain('name="requestedState"');
-    expect(html.match(/<button\b/g) ?? []).toHaveLength(1);
+    expect(html.match(/<button\b/g) ?? []).toHaveLength(2);
     expect(html).toContain(">Sign out</button>");
+    expect(html).toContain("Download calendar file (.ics)");
   });
 
   it("keeps the empty response and closed-event copy visible when no response exists", () => {
@@ -2150,4 +2152,15 @@ it("bounds ordinary event search display hints and preserves complete characters
   expect(normalizeEventListSearch("  " + "🎓".repeat(81) + "  ")).toBe("🎓".repeat(80));
   expect(normalizeEventListSearch(["one", "two"])).toBe("");
   expect(normalizeEventListSearch("   ")).toBe("");
+});
+
+it("exposes an ordinary future calendar download without expanding the hosted proof boundary",()=>{
+  const props={event:event(),now:beforeStart,tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"Africa/Kampala",participation:{status:"UNAVAILABLE" as const}};
+  const html=renderToStaticMarkup(createElement(EventDetailPage,props));
+  expect(html).toContain("Download calendar file (.ics)");expect(html).toContain("not an RSVP");
+  expect(html).toContain("Changes are not synced");
+  for(const extra of [{localReadOnlyProof:true},{remoteHostedProof:true,localReadOnlyProof:true},{event:event({lifecycle:"cancelled"})},{event:event({lifecycle:"postponed"})},{event:event({past:true})},{now:new Date("2026-12-02T10:00:00Z")}]){
+    expect(renderToStaticMarkup(createElement(EventDetailPage,{...props,...extra}))).not.toContain("Download calendar file (.ics)");
+  }
+  expect(renderToStaticMarkup(createElement(EventUnavailableState,{tenantSlug:"campus-a"}))).not.toContain("Download calendar file (.ics)");
 });

@@ -12,6 +12,8 @@ import type { ListedOwnEventResponses } from "@/application/events/manage-event-
 import { EventParticipationControls } from "./event-participation-controls";
 import { studentEventsContent } from "./student-events-content";
 import { EventMonthPlanner } from "./event-month-planner";
+import { eventCalendarFile } from "./event-calendar-file";
+import { EventCalendarDownload } from "./event-calendar-download";
 import { EVENT_SEARCH_LIMIT, eventListHref, matchListedEvents, normalizeEventListSearch, normalizeEventMonth, type EventListView } from "./event-list-search";
 
 type EventParticipationControlsProps = Parameters<typeof EventParticipationControls>[0];
@@ -372,6 +374,7 @@ export function EventDetailPage({
     event.lifecycle === "published" &&
     now.getTime() < event.startsAt.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
+  const calendarFile = localReadOnlyProof ? null : eventCalendarFile(event,now);
   const query = normalizeEventListSearch(searchQuery);
   const returnView = searchView === "week" || searchView === "month" || searchView === "responses" || ((query||searchAfterId) && searchView)
     ? searchView
@@ -451,6 +454,7 @@ export function EventDetailPage({
           </div>
         </section>
 
+        {calendarFile!==null&&<EventCalendarDownload file={calendarFile}/>}
         {localReadOnlyProof ? <section aria-label="Read-only test" className="mt-8 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event responses are not enabled in this rehearsal.</section> : participation instanceof Promise ? (
           <Suspense
             fallback={(
