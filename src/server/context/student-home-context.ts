@@ -5,8 +5,8 @@ import { cookies, headers } from "next/headers";
 import type { CampusHomeRequest } from "@/application/content/campus-home";
 import type { RequestContextResolver } from "@/server/context/request-context";
 import { isValidTenantSlug, type Tenant } from "@/domain/tenancy/tenant";
-import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { getAuth, getLocalHostedStudentAuth, getRemoteHostedStudentAuth } from "@/server/auth/auth";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { createRequestContextResolver } from "@/server/context/create-request-context-resolver";
 import { DrizzleTenantRepository } from "@/server/repositories/tenant-repository";
 
@@ -43,7 +43,8 @@ export type StudentHomeContextDependencies = Readonly<{
 function createProductionDependencies(localHostedReadOnly = false): StudentHomeContextDependencies {
   return {
     async readIdentity() {
-      const auth = getAuth() ?? (localHostedReadOnly && readLocalHostedTestContract(process.env) ? await getLocalHostedStudentAuth(await headers()) : null);
+      const hosted=localHostedReadOnly?readHostedStudentProofContract(process.env):null;
+      const auth=getAuth()??(hosted?(hosted.mode==="remote"?await getRemoteHostedStudentAuth(await headers()):await getLocalHostedStudentAuth(await headers())):null);
       if (auth === null) {
         return null;
       }

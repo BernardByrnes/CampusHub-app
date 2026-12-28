@@ -35,6 +35,7 @@ export function CampusHomePage({
   showLocalReports = false,
   showLocalPrivacy = false,
   localReadOnlyProof = false,
+  remoteHostedProof = false,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -55,6 +56,7 @@ export function CampusHomePage({
   showLocalReports?: boolean;
   showLocalPrivacy?: boolean;
   localReadOnlyProof?: boolean;
+  remoteHostedProof?: boolean;
 }>) {
   return (
     <main className="home-screen min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -101,7 +103,7 @@ export function CampusHomePage({
           localReadOnlyProof={localReadOnlyProof}
         />
 
-        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">Fictional local hosted-test proof. Campus Home and Events are read-only in this rehearsal.</p>}
+        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Campus Home and Events are read-only in this rehearsal.</p>}
         <div className={browseUpdates || returnCursor !== undefined ? "feed-intro" : "cover"}>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
             {campusHomeContent.campus.eyebrow}

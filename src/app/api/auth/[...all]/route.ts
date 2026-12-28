@@ -1,7 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 
-import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { getAuth, getLocalHostedStudentAuth, getRemoteHostedStudentAuth } from "@/server/auth/auth";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import {readLocalRegistrationBody,rebuildLocalRegistrationBody} from "@/server/auth/local-registration-body";
 import {registrationEmail,registrationPassword} from "@/domain/auth/local-registration";
 import {localRegistrationConfigured,localRegistrationFixture,serializeLocalRegistration} from "@/server/auth/local-registration-fixture";
@@ -92,7 +92,7 @@ export async function POST(request: Request): Promise<Response> {
 
 async function dispatchHostedStudentSignIn(request: Request): Promise<Response> {
   try {
-    const contract=readLocalHostedTestContract(process.env);
+    const contract=readHostedStudentProofContract(process.env);
     if (!contract) return jsonResponse({message:"Authentication is unavailable"},503);
     if (new URL(request.url).pathname!=="/api/auth/sign-in/email") return jsonResponse({message:"Not found"},404);
     if (request.headers.get("origin")!==contract.origin) return jsonResponse({message:"Authentication request failed"},403);
@@ -101,7 +101,7 @@ async function dispatchHostedStudentSignIn(request: Request): Promise<Response> 
         !registrationPassword(body.password) ||
         !["alpha-"+contract.run+"@example.invalid","beta-"+contract.run+"@example.invalid"].includes(typeof body.email==="string"?body.email:""))
       return jsonResponse({message:"Authentication request failed"},401);
-    const auth=await getLocalHostedStudentAuth(request.headers);
+    const auth=await (contract.mode==="remote"?getRemoteHostedStudentAuth(request.headers):getLocalHostedStudentAuth(request.headers));
     if (!auth) return jsonResponse({message:"Authentication is unavailable"},503);
     const narrowed=rebuildLocalRegistrationBody(request,{email:body.email,password:body.password,rememberMe:false});
     return await projectProviderResponse(await toNextJsHandler(auth).POST(narrowed),false,true);

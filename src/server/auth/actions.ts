@@ -5,8 +5,8 @@ import { redirect } from "next/navigation";
 
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { authContent } from "@/components/auth/auth-content";
-import { getAuth, getLocalHostedStudentAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { getAuth, getLocalHostedStudentAuth, getRemoteHostedStudentAuth } from "@/server/auth/auth";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { serializeLocalMfa } from "@/server/auth/local-mfa-fixture";
 import { getServerEnv } from "@/server/config/env";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
@@ -42,7 +42,7 @@ export async function selectUniversityAction(
   }
 
   const input = {mode:"selection" as const,tenantSlug};
-  const localProof=readLocalHostedTestContract(process.env)!==null;
+  const localProof=readHostedStudentProofContract(process.env)!==null;
   const result = await (localProof ? resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(input));
   if (result.status === "UNAVAILABLE") {
     return authContent.universitySelection.retryMessage;
@@ -66,7 +66,8 @@ export async function selectUniversityAction(
 }
 
 export async function signOutAction(): Promise<void> {
-  const auth = getAuth() ?? (readLocalHostedTestContract(process.env) ? await getLocalHostedStudentAuth(await headers()) : null);
+  const hosted=readHostedStudentProofContract(process.env);
+    const auth=getAuth()??(hosted?(hosted.mode==="remote"?await getRemoteHostedStudentAuth(await headers()):await getLocalHostedStudentAuth(await headers())):null);
   if (auth === null) {
     redirect("/sign-in");
   }

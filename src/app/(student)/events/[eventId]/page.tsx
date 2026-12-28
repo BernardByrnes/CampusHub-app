@@ -15,7 +15,7 @@ import {
   type EventDetailParticipation,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
 import { parseNotificationListView } from "@/components/notifications/notification-list-filter";
 
@@ -45,7 +45,7 @@ const eventDetailMetadata: Metadata = {
 
 const resolveEventDetailContext = cache(
   (expectedTenantSlug: string | undefined) =>
-    (readLocalHostedTestContract(process.env) ? resolveStudentHomeContext({ mode: "current", expectedTenantSlug }, undefined, { localHostedReadOnly:true }) : resolveStudentHomeContext({ mode: "current", expectedTenantSlug })),
+    (readHostedStudentProofContract(process.env) ? resolveStudentHomeContext({ mode: "current", expectedTenantSlug }, undefined, { localHostedReadOnly:true }) : resolveStudentHomeContext({ mode: "current", expectedTenantSlug })),
 );
 
 const loadEventDetail = cache(
@@ -160,7 +160,8 @@ export default async function StudentEventDetailRoute({
     return <EventUnavailableState tenantSlug={access.tenantSlug} />;
   }
 
-  const localReadOnlyProof = readLocalHostedTestContract(process.env) !== null;
+  const hostedProof=readHostedStudentProofContract(process.env);
+  const localReadOnlyProof=hostedProof!==null;
   const participation: EventDetailParticipation | Promise<EventDetailParticipation> = localReadOnlyProof
     ? { status: "UNAVAILABLE" }
     : loadOwnEventParticipation(access.request.context, result.event.id);
@@ -173,6 +174,7 @@ export default async function StudentEventDetailRoute({
   return (
     <EventDetailPage
       localReadOnlyProof={localReadOnlyProof}
+      remoteHostedProof={hostedProof?.mode==='remote'}
       event={result.event}
       now={now}
       tenantSlug={access.tenantSlug}

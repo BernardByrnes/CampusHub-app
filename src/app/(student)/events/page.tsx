@@ -9,7 +9,7 @@ import {
   EventsUnavailableState,
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { normalizeEventListSearch, normalizeEventMonth } from "@/components/events/event-list-search";
 
 export const metadata: Metadata = {
@@ -41,7 +41,7 @@ export default async function StudentEventsRoute({
   await connection();
   const params = await searchParams;
   const request = {mode:"current" as const,expectedTenantSlug:tenantHintFromSearchParams(params)};
-  const access = await (readLocalHostedTestContract(process.env) ? resolveStudentHomeContext(request,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(request));
+  const access = await (readHostedStudentProofContract(process.env) ? resolveStudentHomeContext(request,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(request));
 
   if (access.status === "AUTH_REQUIRED") {
     redirect("/sign-in");
@@ -57,7 +57,8 @@ export default async function StudentEventsRoute({
     );
   }
 
-  const localReadOnlyProof = readLocalHostedTestContract(process.env) !== null;
+  const hostedProof=readHostedStudentProofContract(process.env);
+  const localReadOnlyProof=hostedProof!==null;
   const view = params?.view === "past" || params?.view === "week" || params?.view === "month" || (!localReadOnlyProof && params?.view === "responses") ? params.view : "upcoming";
   const searchQuery = normalizeEventListSearch(params?.q);
   const now = new Date();
@@ -100,6 +101,7 @@ export default async function StudentEventsRoute({
   return (
     <EventsPage
       localReadOnlyProof={localReadOnlyProof}
+      remoteHostedProof={hostedProof?.mode==='remote'}
       items={result.items}
       view={view}
       {...(ownResponses ? {ownResponses} : {})}

@@ -10,7 +10,7 @@ import { authContent } from "@/components/auth/auth-content";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import {LocalRegistrationSignIn} from "@/components/auth/local-registration-sign-in";
 import { getAuth } from "@/server/auth/auth";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,8 @@ function TransparencyLink() {
 }
 
 export default function SignInPage() {
-  const localReadOnlyProof=readLocalHostedTestContract(process.env)!==null;
+  const hostedProof=readHostedStudentProofContract(process.env);
+  const localReadOnlyProof=hostedProof!==null;
   if (getAuth() === null && !localReadOnlyProof) {
     return (
       <main className="auth-screen mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 px-6 py-16">
@@ -56,7 +57,7 @@ export default function SignInPage() {
       <p className="mt-3 text-base leading-7 text-slate-700">
         {authContent.signIn.instruction}
       </p>
-      {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">Fictional local hosted-test proof. Use only the prepared fictional student accounts; no new registration or real student records.</p>}
+      {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{hostedProof?.mode==='remote'?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Use only the prepared fictional student accounts; no new registration or real student records.</p>}
       <div className="mt-8">
         {localRegistrationFixture()||localGovernanceFixture()||localOpportunityFixture()?<LocalRegistrationSignIn/>:<SignInForm/>}
           {localRegistrationFixture()&&<div className="mt-4 grid gap-2"><Link href="/registration" prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 font-semibold">Create a fictional account</Link><Link href="/registration?mode=reset_request" prefetch={false} className="inline-flex min-h-11 items-center font-semibold underline">Recover password</Link></div>}

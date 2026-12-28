@@ -29,7 +29,7 @@ import {
 } from "@/components/campus-home/home-states";
 import { signOutAction } from "@/server/auth/actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
-import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 
 type StudentHomePageProps = Readonly<{
   searchParams?: Promise<
@@ -55,7 +55,7 @@ function tenantHintFromSearchParams(
 
 const resolveCampusHomeContext = cache((expectedTenantSlug: string | undefined) => {
   const input = {mode:"current" as const,expectedTenantSlug};
-  return readLocalHostedTestContract(process.env) ? resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(input);
+  return readHostedStudentProofContract(process.env) ? resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(input);
 });
 
 // Provisional V1.4 local display cap, not a new ranking/visibility policy.
@@ -223,7 +223,8 @@ export default async function StudentHomePage({
     return <CampusHomeErrorState recoveryTenantSlug={access.tenantSlug} />;
   }
 
-  const localReadOnlyProof=readLocalHostedTestContract(process.env)!==null;
+  const hostedProof=readHostedStudentProofContract(process.env);
+  const localReadOnlyProof=hostedProof!==null;
   const browse = browseCampusUpdates(query?.view);
   const publicationQuery = browse ? normalizeCampusUpdatesQuery(query?.q) : "";
   const result = await loadCampusHomeFeed(access.request, cursor ?? null, browse);
@@ -249,6 +250,7 @@ export default async function StudentHomePage({
   return (
     <CampusHomePage
       localReadOnlyProof={localReadOnlyProof}
+      remoteHostedProof={hostedProof?.mode==='remote'}
       tenantSlug={access.tenantSlug}
       tenantDisplayName={result.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}

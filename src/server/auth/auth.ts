@@ -9,6 +9,9 @@ import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import {localRegistrationConfigured,localRegistrationFixture} from "./local-registration-fixture";
 import { getServerEnv } from "@/server/config/env";
+import { readRemoteHostedTestContract } from "@/server/config/remote-hosted-proof-contract";
+import { reviewedRemoteHostedBuild } from "@/server/config/remote-hosted-build-identity";
+import { verifyRemoteHostedTestDatabase } from "./remote-hosted-proof-database";
 import { readLocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 import { verifyLocalHostedTestDatabase } from "./local-hosted-proof-database";
 import { db, pool, type CampusHubDatabase } from "@/server/db/client";
@@ -109,6 +112,7 @@ type AuthInstance = ReturnType<typeof createAuth>;
 
 let authInstance: AuthInstance | undefined;
 let localHostedTestInstance: AuthInstance | undefined;
+let remoteHostedTestInstance: AuthInstance | undefined;
 
 /**
  * Authentication is available only in an explicitly enabled local/test
@@ -151,6 +155,17 @@ export async function getLocalHostedStudentAuth(requestHeaders: Headers): Promis
   if (!secret) return null;
   localHostedTestInstance ??= createAuth(contract.origin,secret,true,"campushub-hosted-proof");
   return localHostedTestInstance;
+}
+
+// Separate reviewed remote provider, never reachable in the unqualified build.
+// Existing getAuth and local-only provider are unchanged.
+export async function getRemoteHostedStudentAuth(requestHeaders:Headers):Promise<AuthInstance|null>{
+ const contract=readRemoteHostedTestContract(process.env,reviewedRemoteHostedBuild());
+ if(!contract||requestHeaders.get("host")!==new URL(contract.origin).host)return null;
+ if(!await verifyRemoteHostedTestDatabase(pool,contract))return null;
+ const secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;if(!secret)return null;
+ remoteHostedTestInstance??=createAuth(contract.origin,secret,true,"campushub-remote-fictional");
+ return remoteHostedTestInstance;
 }
 
 /**

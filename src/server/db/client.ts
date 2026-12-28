@@ -3,6 +3,8 @@ import "server-only";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
+import { readRemoteHostedPoolConfig } from "@/server/config/remote-hosted-proof-contract";
+import { reviewedRemoteHostedBuild } from "@/server/config/remote-hosted-build-identity";
 import { getServerEnv } from "@/server/config/env";
 import * as schema from "@/server/db/schema";
 
@@ -19,7 +21,10 @@ const globalForDatabase = globalThis as typeof globalThis & {
 
 function createDatabase(): DatabaseContainer {
   const environment = getServerEnv();
-  const pool = new Pool({ connectionString: environment.DATABASE_URL });
+  const remote=process.env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-proof";
+  const remoteConfig=remote?readRemoteHostedPoolConfig(process.env,reviewedRemoteHostedBuild()):null;
+  if(remote&&!remoteConfig)throw new Error("Hosted database configuration is not admitted");
+  const pool = new Pool(remoteConfig??{ connectionString: environment.DATABASE_URL });
 
   return {
     pool,

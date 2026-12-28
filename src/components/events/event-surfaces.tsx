@@ -94,6 +94,7 @@ export function EventsPage({
   requestedMonth = "",
   ownResponses,
   localReadOnlyProof = false,
+  remoteHostedProof = false,
   now,
   tenantSlug,
   tenantDisplayName,
@@ -105,6 +106,7 @@ export function EventsPage({
   requestedMonth?: string;
   ownResponses?: ListedOwnEventResponses;
   localReadOnlyProof?: boolean;
+  remoteHostedProof?: boolean;
   now: Date;
   tenantSlug: string;
   tenantDisplayName: string;
@@ -178,7 +180,7 @@ export function EventsPage({
         </header>
 
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" localReadOnlyProof={localReadOnlyProof} />
-        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">Fictional local hosted-test proof. Event listings are read-only.</p>}
+        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p>}
         <h1 className="text-4xl font-semibold tracking-tight"><Icon name="events" />{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">
           {personal ? listContent.responsesIntroduction : view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : view === "month" ? listContent.monthIntroduction : listContent.introduction}
@@ -330,6 +332,7 @@ export function EventDetailPage({
   tenantTimezone,
   participation,
   localReadOnlyProof = false,
+  remoteHostedProof = false,
   searchQuery = "",
   searchView,
   searchMonth = "",
@@ -343,6 +346,7 @@ export function EventDetailPage({
   tenantTimezone: string;
   participation: EventDetailParticipation | Promise<EventDetailParticipation>;
   localReadOnlyProof?: boolean;
+  remoteHostedProof?: boolean;
   searchQuery?: string;
   searchView?: EventListView;
   searchMonth?: string;
@@ -436,7 +440,7 @@ export function EventDetailPage({
           </div>
         </section>
 
-        {localReadOnlyProof ? <section aria-label="Read-only test" className="mt-8 rounded-lg bg-amber-50 p-3">Fictional local hosted-test proof. Event responses are not enabled in this rehearsal.</section> : participation instanceof Promise ? (
+        {localReadOnlyProof ? <section aria-label="Read-only test" className="mt-8 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event responses are not enabled in this rehearsal.</section> : participation instanceof Promise ? (
           <Suspense
             fallback={(
               <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">
