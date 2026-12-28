@@ -925,6 +925,7 @@ describe("Student Events private own responses view",()=>{
     expect(state.ownParticipationCalls).toEqual([{trustedContext:tenantContext,eventId}]);
     expect(html).toContain("Your recorded response: Going");
     expect(html).toContain("1 confirmed response shown");
+    expect(html).toContain("Events no longer listed are not included.");
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('href="/events/'+eventId+'?tenant=campus-a&amp;view=responses"');
     expect(html).not.toContain("No recorded responses in the loaded events.");
@@ -952,12 +953,12 @@ describe("Student Events private own responses view",()=>{
     expect(empty).not.toContain("Some response statuses could not be checked.");
     expect(empty).not.toContain(eventProjection.title);
   });
-  it("keeps the recorded response separate from a cancelled event's current status",async()=>{
-    state.access=readyAccess();state.listResult={outcome:"OK",items:[{...eventProjection,lifecycle:"cancelled"}]};state.ownParticipationResult={ok:true,state:"interested",participationVersion:1};
+  it("keeps the recorded response separate from a postponed event's current status",async()=>{
+    state.access=readyAccess();state.listResult={outcome:"OK",items:[{...eventProjection,lifecycle:"postponed"}]};state.ownParticipationResult={ok:true,state:"interested",participationVersion:1};
     const {default:route}=await import("./page");
     const html=markup(await route({searchParams:Promise.resolve({view:"responses"})}));
     expect(html).toContain("Your recorded response: Interested");
-    expect(html).toContain("Cancelled");
+    expect(html).toContain("Postponed");
     expect(html).toContain(eventProjection.title);
   });
   it("retains the personal view on detail Back even with an empty search",async()=>{

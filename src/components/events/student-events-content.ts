@@ -118,7 +118,7 @@ export const studentEventsContent = {
     pastIntroduction: "Recent completed events published for your campus, newest dates first.",
     weekIntroduction: "Listed events that start today or in the next six days, in campus time.",
     monthIntroduction: "Plan around start dates in the loaded upcoming and in-progress list. This is not a complete campus calendar.",
-    responsesIntroduction: "Your recorded responses in the loaded upcoming and in-progress events for this university. This is not a complete RSVP history. Changed or cancelled events keep their actual event status.",
+    responsesIntroduction: "Your recorded responses in the loaded upcoming and in-progress events for this university. This is not a complete RSVP history. Postponed events keep their actual event status. Events no longer listed are not included.",
     responsesTab: "My responses",
     responsesEmpty: "No recorded responses in the loaded events.",
     responsesSearchEmpty: "No confirmed responses in the loaded events match your search.",
