@@ -5,6 +5,7 @@ import { encodePublicationCursor } from "@/domain/content/publication-collection
 import { signOutAction } from "@/server/auth/actions";
 
 const state = vi.hoisted(() => ({
+  localReadOnlyProof: false,
   access: null as unknown,
   contextRequests: [] as unknown[],
   feedServicesCreated: 0,
@@ -25,6 +26,8 @@ vi.mock("next/navigation", () => ({
     throw new Error("REDIRECT:" + destination);
   },
 }));
+
+vi.mock("@/server/config/local-hosted-proof-contract", () => ({ readLocalHostedTestContract: () => state.localReadOnlyProof ? {} : null }));
 
 vi.mock("@/server/context/student-home-context", () => ({
   resolveStudentHomeContext: async (input: unknown) => {
@@ -124,6 +127,7 @@ function markup(output: unknown): string {
 }
 
 function resetState(): void {
+  state.localReadOnlyProof = false;
   state.access = { status: "DENIED" };
   state.contextRequests.length = 0;
   state.feedServicesCreated = 0;
@@ -144,6 +148,19 @@ describe("Student Campus Home route cursor guards", () => {
   beforeEach(() => {
     vi.resetModules();
     resetState();
+  });
+
+  it("wires the strictly local hosted proof to read-only Home without optional sports or opportunity reads", async () => {
+    state.localReadOnlyProof = true;
+    state.access = readyAccess();
+    const { default: route } = await import("./page");
+    const html = markup(await route({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("Campus Home and Events are read-only");
+    expect(html).not.toContain(">Fixtures<");
+    expect(html).not.toContain(">Opportunities<");
+    expect(state.opportunityReads).not.toHaveBeenCalled();
+    expect(state.fixtureReads).not.toHaveBeenCalled();
+    expect(state.resultReads).not.toHaveBeenCalled();
   });
 
   it.each([

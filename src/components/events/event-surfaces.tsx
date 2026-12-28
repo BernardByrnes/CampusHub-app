@@ -200,9 +200,9 @@ export function EventsPage({
               </Link>
             ))}
           </nav>
-          <nav aria-label="Personal event participation" className="mt-3 flex min-w-0 flex-wrap">
+          {!localReadOnlyProof && <nav aria-label="Personal event participation" className="mt-3 flex min-w-0 flex-wrap">
             <a href={eventListHref(tenantSlug,"responses",query)} aria-current={personal?"page":undefined} className={"inline-flex min-h-11 min-w-0 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 "+(personal?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}>{listContent.responsesTab}</a>
-          </nav>
+          </nav>}
         </div>
         <form key={JSON.stringify([tenantSlug, view, month, query])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
           <input type="hidden" name="tenant" value={tenantSlug} />

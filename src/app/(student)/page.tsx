@@ -147,12 +147,14 @@ async function loadHomeHighlights(
   tenantSlug: string,
   trustedRequest: CampusHomeRequest,
   feed: Extract<CampusHomeFeedResult, { outcome: "READY" }>,
+  localReadOnlyProof = false,
 ): Promise<readonly CampusHomeHighlight[]> {
   const now = new Date();
   const event = Array.isArray(feed.events) ? feed.events.find((item) =>
     item && !item.past && (item.lifecycle === "published" || item.lifecycle === "postponed") &&
     isUuid(item.id) && nonEmpty(item.title) && futureDate(item.startsAt, now),
   ) : undefined;
+  if (localReadOnlyProof) return event ? [{ kind: "event", id: event.id, title: event.title, at: event.startsAt }] : [];
   const [opportunity, sports] = await Promise.all([
     readOpportunityHighlight(tenantSlug, trustedRequest, now),
     readSportsHighlight(trustedRequest, now),
@@ -246,6 +248,7 @@ export default async function StudentHomePage({
   const affiliation=localAffiliationFixture(),ownAffiliation=affiliation?.integrated&&affiliation.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
   return (
     <CampusHomePage
+      localReadOnlyProof={localReadOnlyProof}
       tenantSlug={access.tenantSlug}
       tenantDisplayName={result.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
@@ -263,7 +266,7 @@ export default async function StudentHomePage({
       returnCursor={cursor ?? undefined}
       browseUpdates={browse}
       publicationQuery={publicationQuery}
-      highlights={!browse && cursor === undefined ? (await loadHomeHighlights(access.tenantSlug, access.request, result)).filter(item=>!localReadOnlyProof||item.kind==="event") : []}
+      highlights={!browse && cursor === undefined ? await loadHomeHighlights(access.tenantSlug, access.request, result, localReadOnlyProof) : []}
     />
   );
 }

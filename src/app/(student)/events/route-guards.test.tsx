@@ -8,6 +8,7 @@ vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 import type { EventDetailParticipation } from "@/components/events/event-surfaces";
 
 const state = vi.hoisted(() => ({
+  localReadOnlyProof: false,
   access: null as unknown,
   contextRequests: [] as unknown[],
   eventServicesModuleEvaluated: false,
@@ -34,6 +35,8 @@ vi.mock("next/navigation", () => ({
     throw new Error("REDIRECT:" + destination);
   },
 }));
+
+vi.mock("@/server/config/local-hosted-proof-contract", () => ({ readLocalHostedTestContract: () => state.localReadOnlyProof ? {} : null }));
 
 vi.mock("@/server/context/student-home-context", () => ({
   resolveStudentHomeContext: async (input: unknown) => {
@@ -169,6 +172,7 @@ function expectCampusHomeLink(html: string): void {
 }
 
 function resetState(): void {
+  state.localReadOnlyProof = false;
   state.access = { status: "DENIED" };
   state.contextRequests.length = 0;
   state.eventServicesModuleEvaluated = false;
@@ -190,6 +194,22 @@ describe("Student Event route trusted-context guards", () => {
   beforeEach(() => {
     vi.resetModules();
     resetState();
+  });
+
+  it("renders only admitted local proof Events and does not read own participation", async () => {
+    state.localReadOnlyProof = true;
+    state.access = readyAccess();
+    state.listResult = { outcome: "OK", items: [eventProjection] };
+    state.detailResult = { outcome: "FOUND", event: { ...eventProjection, rsvpEnabled: true } };
+    const { default: listRoute } = await import("./page");
+    const list = await listRoute({ searchParams: Promise.resolve({ view: "responses" }) });
+    expect(list.props).toMatchObject({ localReadOnlyProof: true, view: "upcoming" });
+    expect(markup(list)).toContain("Event listings are read-only.");
+    expect(markup(list)).not.toContain("Personal event participation");
+    const { default: detailRoute } = await import("./[eventId]/page");
+    const detail = await detailRoute({ params: Promise.resolve({ eventId }), searchParams: Promise.resolve({ view: "responses" }) });
+    expect(markup(detail)).toContain("Event responses are not enabled");
+    expect(state.ownParticipationCalls).toEqual([]);
   });
 
   it.each([

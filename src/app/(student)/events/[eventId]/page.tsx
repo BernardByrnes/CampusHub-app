@@ -160,19 +160,19 @@ export default async function StudentEventDetailRoute({
     return <EventUnavailableState tenantSlug={access.tenantSlug} />;
   }
 
-  const participation = loadOwnEventParticipation(
-    access.request.context,
-    result.event.id,
-  );
+  const localReadOnlyProof = readLocalHostedTestContract(process.env) !== null;
+  const participation: EventDetailParticipation | Promise<EventDetailParticipation> = localReadOnlyProof
+    ? { status: "UNAVAILABLE" }
+    : loadOwnEventParticipation(access.request.context, result.event.id);
 
   const searchQuery = normalizeEventListSearch(query?.q);
-  const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" || query?.view === "month" || query?.view === "responses" ? query.view : undefined;
-  const returnToNotifications = query?.from === "notifications" &&
+  const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" || query?.view === "month" || (!localReadOnlyProof && query?.view === "responses") ? query.view : undefined;
+  const returnToNotifications = !localReadOnlyProof && query?.from === "notifications" &&
     (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null;
 
   return (
     <EventDetailPage
-      localReadOnlyProof={readLocalHostedTestContract(process.env)!==null}
+      localReadOnlyProof={localReadOnlyProof}
       event={result.event}
       now={now}
       tenantSlug={access.tenantSlug}

@@ -57,7 +57,8 @@ export default async function StudentEventsRoute({
     );
   }
 
-  const view = params?.view === "past" || params?.view === "week" || params?.view === "month" || params?.view === "responses" ? params.view : "upcoming";
+  const localReadOnlyProof = readLocalHostedTestContract(process.env) !== null;
+  const view = params?.view === "past" || params?.view === "week" || params?.view === "month" || (!localReadOnlyProof && params?.view === "responses") ? params.view : "upcoming";
   const searchQuery = normalizeEventListSearch(params?.q);
   const now = new Date();
   let result: EventCollectionResult | null = null;
@@ -98,6 +99,7 @@ export default async function StudentEventsRoute({
   }
   return (
     <EventsPage
+      localReadOnlyProof={localReadOnlyProof}
       items={result.items}
       view={view}
       {...(ownResponses ? {ownResponses} : {})}
