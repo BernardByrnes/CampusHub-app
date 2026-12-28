@@ -1,4 +1,8 @@
 import "server-only";
+import { createHmac } from "node:crypto";
+import { headers } from "next/headers";
+import { getAuth } from "@/server/auth/auth";
+import { getServerEnv } from "@/server/config/env";
 import { and,eq } from "drizzle-orm";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
@@ -30,8 +34,21 @@ export async function readLocalOwnProfile(tenantSlug:string){
       .where(and(eq(campuses.tenantId,current.tenantId),eq(campuses.id,facts.campus.value),eq(campuses.status,"active"))).limit(2);
     if(location.length!==1||!location[0]?.label.trim())return null;
     const year=facts.academicYear;
+    // A presentation-only, per-signed-session namespace. Uses the already
+    // verified own Membership and a fresh same-subject session read. Never
+    // sends the raw session ID, membership ID, auth secret or token to UI.
+    let presetScope:string|undefined;
+    try{
+      const auth=getAuth(),secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;
+      if(auth&&secret){
+        const session=await auth.api.getSession({headers:await headers(),query:{disableCookieCache:true}});
+        if(session?.user.id===current.identitySubjectId&&typeof session.session.id==="string"&&session.session.id.length>0&&session.session.id.length<=256){
+          presetScope=createHmac("sha256",secret).update("campushub:private-profile-preset:v1:"+JSON.stringify([current.tenantId,current.membershipId,session.session.id])).digest("hex");
+        }
+      }
+    }catch{/* the optional private appearance stays unavailable; profile facts remain unchanged */}
     return {
-      tenantSlug,university:access.request.tenantDisplayName,
+      tenantSlug,university:access.request.tenantDisplayName,...(presetScope?{presetScope}:{}),
       membershipState:"Current membership · Verified status",
       assurance:profileAssuranceText(membership.assuranceLevel),
       campus:{value:location[0].label,provenance:profileProvenanceText(facts.campus.provenance)},

@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { headers } from "next/headers";
 import {readLocalProfileYearEditor} from "@/server/membership/local-profile-year-correction";
 import {ProfileYearEditor} from "@/components/profile/profile-year-editor";
+import {PrivateProfilePreset} from "@/components/profile/private-profile-preset";
 import { notFound,redirect } from "next/navigation";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
@@ -38,6 +39,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
       <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Your profile</h1>
       <p className="mt-3 text-slate-700">A summary of your membership at this university and where the existing details came from.</p>
       <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional details only. {fixture?.correctionEnabled?"Only your own stated academic year may be changed here.":"This view is read-only."}</p>
+      {profile.presetScope&&<PrivateProfilePreset key={profile.presetScope} scope={profile.presetScope}/>}
       <section aria-labelledby="membership-heading" className="mt-7 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <h2 id="membership-heading" className="text-xl font-semibold">Membership</h2>
         <dl className="mt-4 space-y-5">
