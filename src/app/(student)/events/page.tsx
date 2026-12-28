@@ -58,7 +58,7 @@ export default async function StudentEventsRoute({
     );
   }
 
-  const view = params?.view === "past" || params?.view === "week" || params?.view === "month" ? params.view : "upcoming";
+  const view = params?.view === "past" || params?.view === "week" || params?.view === "month" || params?.view === "responses" ? params.view : "upcoming";
   const searchQuery = normalizeEventListSearch(params?.q);
   const now = new Date();
   let result: EventCollectionResult | null = null;
@@ -87,10 +87,21 @@ export default async function StudentEventsRoute({
     return <EventsUnavailableState />;
   }
 
+  // This private projection is on demand only. There is no extra read in
+  // the ordinary time views; failures must not become an empty response list.
+  let ownResponses: import("@/application/events/manage-event-rsvp").ListedOwnEventResponses | undefined;
+  if(view==="responses") {
+    try {
+      const {readListedOwnResponses}=await import("@/application/events/manage-event-rsvp");
+      const {createEventRsvpServices}=await import("@/server/events/create-event-rsvp-services");
+      ownResponses=await readListedOwnResponses(result.items,access.request.context,createEventRsvpServices().participation);
+    } catch { ownResponses={complete:false,states:{}}; }
+  }
   return (
     <EventsPage
       items={result.items}
       view={view}
+      {...(ownResponses ? {ownResponses} : {})}
       {...(view === "month" ? { requestedMonth: normalizeEventMonth(params?.month) } : {})}
       {...(searchQuery ? { searchQuery } : {})}
       now={now}

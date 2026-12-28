@@ -913,3 +913,58 @@ describe("Student Events month planner", () => {
     expect(state.listCalls).toHaveLength(0);
   });
 });
+
+
+describe("Student Events private own responses view",()=>{
+  beforeEach(()=>{vi.resetModules();resetState();});
+  it("reads existing own state only in the requested personal view and renders a response on its listed event",async()=>{
+    state.access=readyAccess();state.listResult={outcome:"OK",items:[eventProjection]};state.ownParticipationResult={ok:true,state:"going",participationVersion:1};
+    const {default:route}=await import("./page");
+    const html=markup(await route({searchParams:Promise.resolve({tenant:"campus-a",view:"responses"})}));
+    expect(state.listCalls).toEqual([expect.objectContaining({tenantId:tenantAId,viewer:{kind:"membership",context:tenantContext},pastOnly:false,limit:50})]);
+    expect(state.ownParticipationCalls).toEqual([{trustedContext:tenantContext,eventId}]);
+    expect(html).toContain("Your recorded response: Going");
+    expect(html).toContain("1 confirmed response shown");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('href="/events/'+eventId+'?tenant=campus-a&amp;view=responses"');
+    expect(html).not.toContain("No recorded responses in the loaded events.");
+  });
+  it("does not read or display own-state projection on the ordinary list",async()=>{
+    state.access=readyAccess();state.listResult={outcome:"OK",items:[eventProjection]};
+    const {default:route}=await import("./page");
+    const html=markup(await route({searchParams:Promise.resolve({tenant:"campus-a"})}));
+    expect(state.ownParticipationCalls).toEqual([]);
+    expect(html).not.toContain("Your recorded response:");
+    expect(html).toContain("My responses");
+  });
+  it("keeps unavailable own reads distinct from confirmed empty results",async()=>{
+    state.access=readyAccess();state.listResult={outcome:"OK",items:[eventProjection]};
+    const {default:route}=await import("./page");
+    state.ownParticipationResult={ok:false,error:"PERSISTENCE_FAILED"};
+    const unknown=markup(await route({searchParams:Promise.resolve({view:"responses"})}));
+    expect(unknown).toContain("Some response statuses could not be checked.");
+    expect(unknown).toContain("We could not confirm any responses in the checked list right now.");
+    expect(unknown).not.toContain("No recorded responses in the loaded events.");
+    expect(unknown).not.toContain(eventProjection.title);
+    state.ownParticipationResult={ok:true,state:null,participationVersion:0};
+    const empty=markup(await route({searchParams:Promise.resolve({view:"responses"})}));
+    expect(empty).toContain("No recorded responses in the loaded events.");
+    expect(empty).not.toContain("Some response statuses could not be checked.");
+    expect(empty).not.toContain(eventProjection.title);
+  });
+  it("keeps the recorded response separate from a cancelled event's current status",async()=>{
+    state.access=readyAccess();state.listResult={outcome:"OK",items:[{...eventProjection,lifecycle:"cancelled"}]};state.ownParticipationResult={ok:true,state:"interested",participationVersion:1};
+    const {default:route}=await import("./page");
+    const html=markup(await route({searchParams:Promise.resolve({view:"responses"})}));
+    expect(html).toContain("Your recorded response: Interested");
+    expect(html).toContain("Cancelled");
+    expect(html).toContain(eventProjection.title);
+  });
+  it("retains the personal view on detail Back even with an empty search",async()=>{
+    state.access=readyAccess();state.detailResult={outcome:"FOUND",event:eventProjection};
+    const {default:route}=await import("./[eventId]/page");
+    const html=await settledMarkup(await route({params:Promise.resolve({eventId}),searchParams:Promise.resolve({tenant:"campus-a",view:"responses"})}));
+    const back=html.match(/<a\b[^>]*>Back to My responses<\/a>/)?.[0];
+    expect(back).toContain('href="/events?tenant=campus-a&amp;view=responses"');
+  });
+});

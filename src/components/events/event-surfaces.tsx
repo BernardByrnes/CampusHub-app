@@ -5,6 +5,7 @@ import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navig
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
 
 import type { EventReadProjection } from "@/application/events/read-events";
+import type { ListedOwnEventResponses } from "@/application/events/manage-event-rsvp";
 
 import { EventParticipationControls } from "./event-participation-controls";
 import { studentEventsContent } from "./student-events-content";
@@ -89,6 +90,7 @@ export function EventsPage({
   view = "upcoming",
   searchQuery = "",
   requestedMonth = "",
+  ownResponses,
   now,
   tenantSlug,
   tenantDisplayName,
@@ -98,6 +100,7 @@ export function EventsPage({
   view?: EventListView;
   searchQuery?: string;
   requestedMonth?: string;
+  ownResponses?: ListedOwnEventResponses;
   now: Date;
   tenantSlug: string;
   tenantDisplayName: string;
@@ -116,6 +119,9 @@ export function EventsPage({
     return `${parts.year}-${parts.month}-${parts.day}`;
   };
   const today = dayKey(now);
+  const personal=view==="responses";
+  const responseStates=ownResponses?.states??{};
+  const responsesComplete=ownResponses?.complete===true;
   const listContent = studentEventsContent.list;
   // Add Gregorian dates to a date label, not 24h intervals to a campus instant.
   // This keeps the local range consistent when clocks change.
@@ -126,7 +132,7 @@ export function EventsPage({
     ? [...new Set([today.slice(0,7), ...items.map(item=>dayKey(item.startsAt).slice(0,7))])].sort()
     : [today.slice(0,7)];
   const month = months.includes(requestedMonth) ? requestedMonth : today.slice(0,7);
-  const timeScopedItems = view === "month" ? items.filter(({startsAt})=>dayKey(startsAt).slice(0,7)===month) : view === "week" ? items.filter(({ startsAt }) => {
+  const timeScopedItems = personal ? items.filter(item=>Object.hasOwn(responseStates,item.id)&&responseStates[item.id]!==undefined) : view === "month" ? items.filter(({startsAt})=>dayKey(startsAt).slice(0,7)===month) : view === "week" ? items.filter(({ startsAt }) => {
     const date = dayKey(startsAt);
     return date >= today && date <= through;
   }) : items;
@@ -155,8 +161,8 @@ export function EventsPage({
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
-      <div className="mx-auto w-full max-w-3xl">
+    <main className="min-h-screen min-w-0 wrap-anywhere bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+      <div className="mx-auto min-w-0 w-full max-w-3xl">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
           <div className="min-w-0">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
@@ -172,7 +178,7 @@ export function EventsPage({
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" />
         <h1 className="text-4xl font-semibold tracking-tight">{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">
-          {view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : view === "month" ? listContent.monthIntroduction : listContent.introduction}
+          {personal ? listContent.responsesIntroduction : view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : view === "month" ? listContent.monthIntroduction : listContent.introduction}
         </p>
         <p className="mt-2 text-sm text-slate-600">
           {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
@@ -190,6 +196,9 @@ export function EventsPage({
             </Link>
           ))}
         </nav>
+        <nav aria-label="Personal event participation" className="mt-3 flex min-w-0 flex-wrap">
+          <a href={eventListHref(tenantSlug,"responses",query)} aria-current={personal?"page":undefined} className={"inline-flex min-h-11 min-w-0 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 "+(personal?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}>{listContent.responsesTab}</a>
+        </nav>
         <form key={JSON.stringify([tenantSlug, view, month, query])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {view !== "upcoming" && <input type="hidden" name="view" value={view} />}
@@ -203,9 +212,10 @@ export function EventsPage({
           </div>
         </form>
         {view === "month" && <EventMonthPlanner month={month} months={months} days={days} today={today} query={query} tenantSlug={tenantSlug}/>}
+        {personal&&<div className="mt-5 space-y-2" aria-label="Checked personal responses"><p role="status" className="text-sm font-semibold text-slate-700">{listedItems.length} confirmed {listedItems.length===1?"response":"responses"} shown</p>{!responsesComplete&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{listContent.responsesIncomplete}</p>}</div>}
         {listedItems.length === 0 ? (
           <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
-            {timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}
+            {personal ? (query ? listContent.responsesSearchEmpty : responsesComplete ? listContent.responsesEmpty : listContent.responsesUnavailable) : timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}
           </p>
         ) : (
           <div className="mt-8 space-y-8">
@@ -218,21 +228,23 @@ export function EventsPage({
                 <ul role="list" className="mt-3 space-y-4">
                   {group.events.map((event) => (
                     <li key={event.id}>
-                      <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                      <article className={"min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm "+(personal?"p-3 sm:p-5":"p-5")}>
                         <p
                           id={`event-status-${event.id}`}
                           className="text-sm font-semibold text-slate-600"
                         >
                           {eventStatus(event, now)}
                         </p>
+                        {personal&&responseStates[event.id]&&<p className="mt-2 rounded-lg bg-teal-50 p-2 text-sm font-semibold text-teal-950">{listContent.recordedResponse(studentEventsContent.participation.stateLabels[responseStates[event.id]!])}</p>}
                         <h3 className="mt-2 text-xl font-semibold">
                           <Link
+                            prefetch={personal?false:undefined}
                             href={
                               "/events/" +
                               encodeURIComponent(event.id) +
                               "?tenant=" +
                               encodeURIComponent(tenantSlug) +
-                              (query || view === "week" || view === "month" ? "&view=" + view : "") +
+                              (query || view === "week" || view === "month" || personal ? "&view=" + view : "") +
                               (view === "month" ? "&month=" + month : "") +
                               (query ? "&q=" + encodeURIComponent(query) : "")
                             }
@@ -339,7 +351,7 @@ export function EventDetailPage({
     now.getTime() < event.startsAt.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
   const query = normalizeEventListSearch(searchQuery);
-  const returnView = searchView === "week" || searchView === "month" || (query && searchView)
+  const returnView = searchView === "week" || searchView === "month" || searchView === "responses" || (query && searchView)
     ? searchView
     : event.lifecycle === "published" && event.past ? "past" : "upcoming";
 
@@ -439,12 +451,12 @@ export function EventDetailPage({
           {returnToNotifications && (
             <Link href={notificationCentreHref(tenantSlug, returnNotificationView)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}</Link>
           )}
-          <Link
+          {returnView==="responses"?<a href={eventListHref(tenantSlug,returnView,query)} className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToResponses}</a>:<Link
             href={eventListHref(tenantSlug, returnView, query, normalizeEventMonth(searchMonth))}
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {returnView === "past" ? studentEventsContent.detail.backToPast : returnView === "week" ? studentEventsContent.detail.backToWeek : returnView === "month" ? studentEventsContent.detail.backToMonth : studentEventsContent.detail.backToEvents}
-          </Link>
+          </Link>}
         </p>
       </article>
     </main>

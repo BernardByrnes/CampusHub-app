@@ -1,5 +1,5 @@
 export const EVENT_SEARCH_LIMIT = 80;
-export type EventListView = "upcoming" | "week" | "month" | "past";
+export type EventListView = "upcoming" | "week" | "month" | "past" | "responses";
 
 /** Closed calendar display hint; never a read-scope or persistence input. */
 export function normalizeEventMonth(value: unknown): string {

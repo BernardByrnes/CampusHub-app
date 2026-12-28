@@ -9,6 +9,8 @@ import { parseMembershipLifecycle } from "@/domain/membership/membership";
 import { parseTenantLifecycle } from "@/domain/tenancy/tenant";
 import {
   parseEventRsvpCommand,
+  parseEventRsvpState,
+  type EventRsvpState,
   type EventRsvpResult,
 } from "@/domain/events/event-rsvp";
 import type {
@@ -147,4 +149,43 @@ export class EventRsvpService {
       return denied("PERSISTENCE_FAILED");
     }
   }
+}
+
+// On-demand own response presentation over the already authorized Discover list.
+// No new storage, join, wider read scope or participation mutation; each item uses
+// the exact existing own-state service with the current resolved context.
+export type ListedOwnEventResponses = Readonly<{
+  complete: boolean;
+  states: Readonly<Partial<Record<string, EventRsvpState>>>;
+}>;
+const LISTED_RESPONSE_LIMIT=50;
+const READ_BATCH_SIZE=4;
+export async function readListedOwnResponses(
+  items: readonly Readonly<{id:string;tenantId:string}>[],
+  trustedContext:TrustedRequestContext,
+  reader:Pick<EventRsvpService,"getOwnParticipation">,
+):Promise<ListedOwnEventResponses>{
+  const states:Record<string,EventRsvpState>={};
+  if(!isTrustedRequestContext(trustedContext))return {complete:false,states};
+  let complete=items.length<=LISTED_RESPONSE_LIMIT;
+  const ids:string[]=[];
+  const seen=new Set<string>();
+  for(const item of items.slice(0,LISTED_RESPONSE_LIMIT)){
+    if(item.tenantId!==trustedContext.tenantId||!isUuid(item.id)||seen.has(item.id)){complete=false;continue;}
+    seen.add(item.id);ids.push(item.id);
+  }
+  for(let i=0;i<ids.length;i+=READ_BATCH_SIZE){
+    const results=await Promise.all(ids.slice(i,i+READ_BATCH_SIZE).map(async eventId=>{
+      try{return {eventId,result:await reader.getOwnParticipation({trustedContext,eventId})};}
+      catch{return {eventId,result:null};}
+    }));
+    for(const {eventId,result} of results){
+      if(!result?.ok){complete=false;continue;}
+      if(result.state===null&&result.participationVersion===0)continue;
+      const state=parseEventRsvpState(result.state);
+      if(state===null||!Number.isSafeInteger(result.participationVersion)||result.participationVersion<1){complete=false;continue;}
+      states[eventId]=state;
+    }
+  }
+  return {complete,states};
 }

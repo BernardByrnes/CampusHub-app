@@ -165,7 +165,7 @@ export default async function StudentEventDetailRoute({
   );
 
   const searchQuery = normalizeEventListSearch(query?.q);
-  const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" || query?.view === "month" ? query.view : undefined;
+  const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" || query?.view === "month" || query?.view === "responses" ? query.view : undefined;
   const returnToNotifications = query?.from === "notifications" &&
     (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null;
 
@@ -177,7 +177,7 @@ export default async function StudentEventDetailRoute({
       tenantDisplayName={access.request.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
       participation={participation}
-      {...(searchQuery || searchView === "week" || searchView === "month" ? { searchQuery, searchView } : {})}
+      {...(searchQuery || searchView === "week" || searchView === "month" || searchView === "responses" ? { searchQuery, searchView } : {})}
       {...(searchView === "month" ? { searchMonth: normalizeEventMonth(query?.month) } : {})}
       {...(returnToNotifications ? { returnToNotifications, returnNotificationView: parseNotificationListView(query?.noticeView) } : {})}
     />

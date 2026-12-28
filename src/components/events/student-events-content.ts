@@ -18,6 +18,13 @@ export type StudentEventsContent = Readonly<{
     pastIntroduction: string;
     weekIntroduction: string;
     monthIntroduction: string;
+    responsesIntroduction: string;
+    responsesTab: string;
+    responsesEmpty: string;
+    responsesSearchEmpty: string;
+    responsesIncomplete: string;
+    responsesUnavailable: string;
+    recordedResponse: (stateLabel: string) => string;
     upcomingTab: string;
     pastTab: string;
     weekTab: string;
@@ -47,6 +54,7 @@ export type StudentEventsContent = Readonly<{
     backToPast: string;
     backToWeek: string;
     backToMonth: string;
+    backToResponses: string;
     backToNotifications: string;
   }>;
   eventsUnavailable: Readonly<{
@@ -110,6 +118,14 @@ export const studentEventsContent = {
     pastIntroduction: "Recent completed events published for your campus, newest dates first.",
     weekIntroduction: "Listed events that start today or in the next six days, in campus time.",
     monthIntroduction: "Plan around start dates in the loaded upcoming and in-progress list. This is not a complete campus calendar.",
+    responsesIntroduction: "Your recorded responses in the loaded upcoming and in-progress events for this university. This is not a complete RSVP history. Changed or cancelled events keep their actual event status.",
+    responsesTab: "My responses",
+    responsesEmpty: "No recorded responses in the loaded events.",
+    responsesSearchEmpty: "No confirmed responses in the loaded events match your search.",
+    responsesIncomplete: "Some response statuses could not be checked. Only confirmed responses are shown.",
+    responsesUnavailable: "We could not confirm any responses in the checked list right now. Try again.",
+    recordedResponse: (stateLabel: string) => `Your recorded response: ${stateLabel}`,
+
     upcomingTab: "Upcoming",
     pastTab: "Past events",
     weekTab: "Next 7 days",
@@ -139,6 +155,7 @@ export const studentEventsContent = {
     backToPast: "Back to Past events",
     backToWeek: "Back to Next 7 days",
     backToMonth: "Back to Month planner",
+    backToResponses: "Back to My responses",
     backToNotifications: "Back to Notifications",
   },
   eventsUnavailable: {
