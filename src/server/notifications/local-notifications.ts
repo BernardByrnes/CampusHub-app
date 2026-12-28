@@ -40,15 +40,15 @@ function countProjection(row:SummaryRow|undefined){
   if(!Number.isSafeInteger(total)||!Number.isSafeInteger(unread)||unread>total||typeof changeEnabled!=="boolean")return null;
   return {total,unread,changeEnabled};
 }
-const scopedReceipt=sql`r.tenant_id=member.tenant_id AND r.membership_id=member.id`;
-const ownCounts=sql`SELECT count(*)::text total,count(*) FILTER (WHERE r.read_at IS NULL)::text unread
-  FROM local_notification_receipts r WHERE ${scopedReceipt}`;
+function scopedReceipt(){return sql`r.tenant_id=member.tenant_id AND r.membership_id=member.id`;}
+function ownCounts(){return sql`SELECT count(*)::text total,count(*) FILTER (WHERE r.read_at IS NULL)::text unread
+  FROM local_notification_receipts r WHERE ${scopedReceipt()}`;}
 async function ownSummary(scope:Scope){
   const result=await db.execute<SummaryRow>(sql`
     SELECT counts.total,counts.unread,pref.change_enabled
     FROM memberships member JOIN tenants tenant ON tenant.id=member.tenant_id
     LEFT JOIN local_notification_preferences pref ON pref.tenant_id=member.tenant_id AND pref.membership_id=member.id
-    CROSS JOIN LATERAL (${ownCounts}) counts WHERE ${currentMember(scope)}
+    CROSS JOIN LATERAL (${ownCounts()}) counts WHERE ${currentMember(scope)}
   `);
   return result.rows.length===1?countProjection(result.rows[0]):null;
 }
@@ -63,11 +63,11 @@ async function ownRows(scope:Scope,view:NotificationListView,afterId:string|null
       pref.change_enabled,counts.total,counts.unread,${boundary} AS cursor_valid
     FROM memberships member JOIN tenants tenant ON tenant.id=member.tenant_id
     LEFT JOIN local_notification_preferences pref ON pref.tenant_id=member.tenant_id AND pref.membership_id=member.id
-    CROSS JOIN LATERAL (${ownCounts}) counts
+    CROSS JOIN LATERAL (${ownCounts()}) counts
     LEFT JOIN LATERAL (
       SELECT r.id,r.event_id,r.kind,r.source_version,r.created_at,r.read_at
       FROM local_notification_receipts r
-      WHERE ${scopedReceipt} AND ${view==="unread"?sql`r.read_at IS NULL`:sql`TRUE`} AND ${after}
+      WHERE ${scopedReceipt()} AND ${view==="unread"?sql`r.read_at IS NULL`:sql`TRUE`} AND ${after}
       ORDER BY r.created_at DESC,r.id DESC LIMIT ${NOTIFICATION_PAGE_SIZE+1}
     ) receipt ON true
     WHERE ${currentMember(scope)}
