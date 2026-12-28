@@ -5666,6 +5666,15 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exclusive fictional local DB, signed own current selected membership and exact opportunity; current MFA independent own-campus reviewer; private own receipts, conflict and prior reviewer exclusions, no live authority.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   })),
+  ...(["readLocalPrivacyRequests","submitLocalPrivacyRequest"] as const).map(operation=>({
+    id:`privacy.local.${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/privacy/local-privacy-requests.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Only signed current selected fictional membership in exact owned runtime; own private typed receipt and no data export, disclosure, deletion, or administrator mutation.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"privacy.local-student-request-page",category:"route",implementationPath:"src/app/(student)/privacy/page.tsx",operation:"default",surface:"GET /privacy",tenantScope:"TENANT_SCOPED",isolationStrategy:"Exact current own selected fictional tenant and account, typed receipt intake only; no actual rights processing.",requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   {
     id:"moderation.student-own-report-page",category:"route",implementationPath:"src/app/(student)/my-reports/page.tsx",operation:"default",surface:"GET /my-reports",tenantScope:"TENANT_SCOPED",isolationStrategy:"Own current selected fictional student only, minimal confidential case receipts and exact admin complaint submission.",requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },

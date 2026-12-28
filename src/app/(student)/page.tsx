@@ -235,6 +235,7 @@ export default async function StudentHomePage({
   }
 
   const moderation=localModerationFixture()?await (await import("@/server/publications/local-moderation")).readLocalModerationView(await headers(),access.tenantSlug,"student"):null;
+  const privacy=moderation&&process.env.CAMPUSHUB_LOCAL_PRIVACY_PHASE==="fictional-v1"?await (await import("@/server/privacy/local-privacy-requests")).readLocalPrivacyRequests(await headers(),access.tenantSlug):null;
   const sponsorship=!browse&&localSponsorFixture()?await import("@/server/sponsorship/local-sponsorship"):null;
   const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
   const poll=localPollFixture(),ownPoll=poll?.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
@@ -254,6 +255,7 @@ export default async function StudentHomePage({
       {...(unread!==null?{localNotificationUnread:unread}:{})}
       {...(profilePlan||ownAffiliation?{showLocalProfile:true}:{})}
       {...(moderation?{showLocalReports:true}:{})}
+      {...(privacy?{showLocalPrivacy:true}:{})}
       {...(sponsorAdmin ? {showLocalSponsorAdmin:true}: {})}
       {...(localSponsorCard ? {localSponsorCard}: {})}
         items={result.items}
