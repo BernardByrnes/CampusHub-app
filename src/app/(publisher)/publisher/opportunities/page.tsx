@@ -7,6 +7,7 @@ import { getServerEnv } from "@/server/config/env";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { isValidTenantSlug } from "@/domain/tenancy/tenant";
 import { OpportunityDraftForm, type OpportunityEditorState } from "@/components/publisher/opportunity-draft-form";
+import { OpportunityQueue } from "@/components/publisher/opportunity-queue";
 import { parseOpportunityDraftForm } from "@/components/publisher/opportunity-draft-fields";
 import {localOpportunityConfigured,localOpportunityFixture} from "@/server/opportunities/local-opportunity-fixture";
 
@@ -62,16 +63,14 @@ export default async function PublisherOpportunitiesRoute({ searchParams }: {
         <div><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Manage opportunities</h1><p className="mt-2 text-sm text-slate-600">{localOpportunityFixture()?"Edit the exact prepared fictional drafts. Changes require current checks again.":"Create and edit drafts for your university."}</p></div>
         {localOpportunityFixture()?<Link href={"/publisher/opportunity-review?tenant="+encodeURIComponent(tenantSlug)} className={linkClass}>Opportunity review</Link>:<Link href={route + "?create=1"} className="inline-flex min-h-12 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2">New opportunity</Link>}
       </header>
-      <h2 className="mb-4 text-xl font-semibold">Drafts</h2>
-      {result.drafts.length === 0 ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-slate-600">{afterId ? "No older drafts on this page." : "No ordinary opportunity drafts yet."}</p> :
-        <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
-          {result.drafts.map(draft => <li key={draft.id} className="flex flex-wrap items-center justify-between gap-4 p-5">
-            <div className="min-w-0 flex-1"><p className="text-sm capitalize text-slate-600">{draft.type.replaceAll("_", " ")} · Version {draft.version}</p>
-              <h3 className="mt-1 text-lg font-semibold wrap-anywhere">{draft.title}</h3>
-            </div>
-            <Link className={linkClass} href={route + "?draft=" + encodeURIComponent(draft.id)} aria-label={"Edit " + draft.title}>Edit draft</Link>
-          </li>)}
-        </ul>}
+      <OpportunityQueue key={tenantSlug+":"+(afterId??"latest")} mode="drafts" hasOlder={result.nextAfterId!==null}
+        emptyMessage={afterId ? "No older drafts on this page." : "No ordinary opportunity drafts yet."}
+        entries={result.drafts.map(draft=>({ id:draft.id, title:draft.title, category:draft.type, content:<>
+          <div className="min-w-0 flex-1"><p className="text-sm capitalize text-slate-600">{draft.type.replaceAll("_", " ")} · Version {draft.version}</p>
+            <h3 className="mt-1 text-lg font-semibold wrap-anywhere">{draft.title}</h3>
+          </div>
+          <Link className={linkClass} prefetch={false} href={route + "?draft=" + encodeURIComponent(draft.id)} aria-label={"Edit " + draft.title}>Edit draft</Link>
+        </> }))}/>
       {(afterId || result.nextAfterId) && <nav aria-label="Draft pages" className="mt-4 flex flex-wrap gap-3">
         {afterId && <Link href={route} className={linkClass}>Latest drafts</Link>}
         {result.nextAfterId && <Link href={route + "?after=" + encodeURIComponent(result.nextAfterId)} className={linkClass}>Older drafts</Link>}
