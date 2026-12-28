@@ -1,0 +1,8 @@
+# LOCAL PREPARATION ONLY. This build is intentionally held by preflight until
+# exact hosted-test source and provider configuration have been qualified.
+[build]
+  command = "node scripts/hosted-test-preflight.mjs --assert-ready && npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "24"
