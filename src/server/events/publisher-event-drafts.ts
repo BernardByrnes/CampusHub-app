@@ -38,7 +38,7 @@ export type EventDraftSummary=Readonly<{id:string;title:string;version:number;st
 export type EventCampusChoice=Readonly<{id:string;label:string}>;
 type ReadResult={status:"DENIED"|"NOT_FOUND"}|
   {status:"LIST";tenantDisplayName:string;campuses:EventCampusChoice[];drafts:EventDraftSummary[];nextAfterId:string|null;publishId?:string}|
-  {status:"FOUND";tenantDisplayName:string;campuses:EventCampusChoice[];id:string;version:number;draft:EventDraftFields};
+  {status:"FOUND";tenantDisplayName:string;tenantTimezone:string;campuses:EventCampusChoice[];id:string;version:number;draft:EventDraftFields};
 
 async function scope(headers:Headers,slug:string){
   if(!isIsolatedEventEngineeringWorkspace()||!isValidTenantSlug(slug))return null;
@@ -67,7 +67,7 @@ export async function readPublisherEventDrafts(headers:Headers,slug:string,draft
       const result=await new PostgresPrivilegedMutationAuthority().run<ReadResult>(tx,{
         request,capability:CAPABILITIES.EVENT_MANAGE,moduleScope:"event",resource:"event",mfaSessionReference:request.mfaSessionReference,
         prepareResource:async()=>true,guardedMutation:async()=>{
-          const selected=await tx.select({id:tenants.id,name:tenants.displayName}).from(tenants).where(and(eq(tenants.id,tenantId),eq(tenants.slug,slug),eq(tenants.status,"active"))).limit(2);
+          const selected=await tx.select({id:tenants.id,name:tenants.displayName,timezone:tenants.timezone}).from(tenants).where(and(eq(tenants.id,tenantId),eq(tenants.slug,slug),eq(tenants.status,"active"))).limit(2);
           if(selected.length!==1||selected[0]?.id!==tenantId||!selected[0].name.trim())return {status:"DENIED"};
           const choices=await tx.select({id:campuses.id,label:campuses.label}).from(campuses)
             .where(and(eq(campuses.tenantId,tenantId),eq(campuses.status,"active"))).orderBy(asc(campuses.label),asc(campuses.id)).limit(101);
@@ -82,7 +82,7 @@ export async function readPublisherEventDrafts(headers:Headers,slug:string,draft
             const draft=parseOrdinaryEventDraft({title:r.title,description:r.description,venue:r.venue,startsAt:r.startsAt,endsAt:r.endsAt,campusId:r.campusId,
               rsvpEnabled:r.rsvpEnabled,organiserId:null,visibility:"MEMBERS",audienceMode:"entire_tenant",audience:{mode:"entire_tenant",groups:[]}},false);
             if(!draft)return {status:"NOT_FOUND"};
-            return {status:"FOUND",tenantDisplayName,campuses:choices,id:r.id,version:r.version,
+            return {status:"FOUND",tenantDisplayName,tenantTimezone:selected[0].timezone,campuses:choices,id:r.id,version:r.version,
               draft:{title:draft.title,description:draft.description,venue:draft.venue,startsAt:draft.startsAt,endsAt:draft.endsAt,campusId:draft.campusId,rsvpEnabled:draft.rsvpEnabled}};
           }
           const older=afterId===undefined?undefined:sql`(${events.updatedAt},${events.id}) <

@@ -149,7 +149,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
     return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName}/>
       <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
-      <EventPublishForm key={id+":"+version} draft={preview.draft} version={version} campusLabel={preview.campusLabel} action={publish}/>
+      <EventPublishForm key={id+":"+version} draft={preview.draft} version={version} campusLabel={preview.campusLabel} tenantTimezone={preview.tenantTimezone} action={publish}/>
     </main>;
   }
   const {readPublisherEventDrafts}=await import("@/server/events/publisher-event-drafts");

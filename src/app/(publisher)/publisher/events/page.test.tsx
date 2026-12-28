@@ -57,6 +57,24 @@ describe("local engineering ordinary Event Publisher route",()=>{
     state.preview.mockResolvedValue({status:"FOUND",id,version:2,tenantDisplayName:display,campuses:choices,campusLabel:choices[0].label,draft});
     const html=renderToStaticMarkup(await page({publish:id}));expect(html).toContain("On for this exercise");expect(html).not.toContain("Off for this exercise");
   });
+  it("shows the exact same saved timestamp in university time and UTC, including the next local day",async()=>{
+    state.localPublish=true;
+    const saved={...draft,startsAt:new Date("2027-01-02T22:15:00.000Z")};
+    state.preview.mockResolvedValue({status:"FOUND",id,version:2,tenantDisplayName:display,tenantTimezone:"Africa/Kampala",campuses:choices,campusLabel:choices[0].label,draft:saved});
+    const html=renderToStaticMarkup(await page({publish:id}));
+    expect(html).toContain("Students see <strong>Africa/Kampala</strong> time.");
+    expect(html).toContain('dateTime="2027-01-02T22:15:00.000Z"');
+    expect(html).toContain("3 Jan 2027, 01:15");expect(html).toContain("2027-01-02 22:15 UTC");expect(html).toContain("Not specified");
+    expect(state.publish).not.toHaveBeenCalled();
+  });
+  it("retains truthful UTC without a guess when the authorized university setting is unrecognized",async()=>{
+    state.localPublish=true;
+    state.preview.mockResolvedValue({status:"FOUND",id,version:2,tenantDisplayName:display,tenantTimezone:"Not/A_Zone",campuses:choices,campusLabel:choices[0].label,draft});
+    const html=renderToStaticMarkup(await page({publish:id}));
+    expect(html).toContain("University time is unavailable. The saved UTC schedule is shown.");
+    expect(html).toContain("2027-01-02 12:34 UTC");expect(html).not.toContain("Not/A_Zone");
+    expect(state.publish).not.toHaveBeenCalled();
+  });
   it("render detail/create only after authoritative response",async()=>{
     state.read.mockResolvedValue({status:"NOT_FOUND"});expect(renderToStaticMarkup(await page({draft:id}))).toContain("Event management unavailable");
     state.read.mockResolvedValue({status:"DENIED"});expect(renderToStaticMarkup(await page({create:"1"}))).toContain("Event management unavailable");
