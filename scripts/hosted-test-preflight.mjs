@@ -10,8 +10,8 @@ export const currentHostedTestReadiness = () => ({
   ready: false,
   blockers: [
     "Private hosting and available free-team quota not verified.",
-    "Hosted-test session and fictional identity lifecycle not implemented.",
-    "Managed PostgreSQL migration and restricted runtime permissions not verified.",
+    "Actual remote-host admission and serverless session behavior not qualified.",
+    "Actual managed PostgreSQL service migration and restricted runtime permissions not verified.",
     "Actual deployed owner sign-in and signed two-campus app journey not verified.",
   ],
   action: "Do not publish this candidate. See HOSTED_TEST_READINESS.md.",
