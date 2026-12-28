@@ -6,7 +6,7 @@ export type PrivacyFormState="idle"|PrivacyRequestOutcome;
 const messages={received:"Your fictional request has been received. The private receipt is listed below.",existing:"A request of this type is already recorded. Your existing receipt is listed below.",invalid:"Choose a request type and confirm the fictional exercise.",unavailable:"This action is unavailable. No result can be confirmed."};
 export function LocalPrivacyRequestForm({action}:{action:(prev:PrivacyFormState,form:FormData)=>Promise<PrivacyFormState>}){
  const [state,submit,pending]=useActionState(action,"idle" as PrivacyFormState),status=useRef<HTMLParagraphElement>(null),id=useId(),router=useRouter();
- useEffect(()=>{if(state!=="idle"){status.current?.focus();if(state==="received"||state==="existing")router.refresh()}},[state,router]);
+ useEffect(()=>{if(!pending&&state!=="idle"){status.current?.focus();if(state==="received"||state==="existing")router.refresh()}},[state,pending,router]);
  return <div className="space-y-3 min-w-0">{state!=="idle"&&<p ref={status} tabIndex={-1} role={state==="received"||state==="existing"?"status":"alert"} className="rounded bg-slate-100 p-3 text-sm">{messages[state]}</p>}
  <form action={submit} aria-busy={pending} className="grid min-w-0 gap-3">
  <label htmlFor={id+"-kind"} className="font-semibold text-sm">Request type</label>
