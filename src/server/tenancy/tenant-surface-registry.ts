@@ -5660,6 +5660,12 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exact local current signed actor and scoped own case/notice, current MFA reviewer and conflict exclusion, immutable disposition/hold; no reporter identity or real authority.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   })),
+  ...(["readSeriousCases","readSeriousReportControl","actSeriousReport"] as const).map(operation=>({
+    id:`moderation.serious.${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/opportunities/local-serious-report.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exclusive fictional local DB, signed own current selected membership and exact opportunity; current MFA independent own-campus reviewer; private own receipts, conflict and prior reviewer exclusions, no live authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
   {
     id:"moderation.student-own-report-page",category:"route",implementationPath:"src/app/(student)/my-reports/page.tsx",operation:"default",surface:"GET /my-reports",tenantScope:"TENANT_SCOPED",isolationStrategy:"Own current selected fictional student only, minimal confidential case receipts and exact admin complaint submission.",requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
