@@ -50,6 +50,8 @@ export async function readOwnXpSummary(database:Database,context:TrustedRequestC
           select coalesce(sum(amount),0)::text as "totalXp",
             coalesce(sum(amount) filter (where entry_type='award' and tenant_day=d),0)::text as "awardedToday",
             coalesce(bool_or(entry_type='capped_award' and tenant_day=d),false) as "cappedAwardToday",
+            coalesce(sum(amount) filter (where rule_id=${event.ruleId} and rule_version=${event.version} and source_kind::text=${event.kind} and source_occurrence=${event.occurrence}),0)::text as "eventXp",
+            coalesce(sum(amount) filter (where rule_id=${quiz.ruleId} and rule_version=${quiz.version} and source_kind::text=${quiz.kind} and source_occurrence=${quiz.occurrence}),0)::text as "quizXp",
             count(*) filter (where not (
               ((rule_id=${event.ruleId} and rule_version=${event.version} and source_kind::text=${event.kind} and source_occurrence=${event.occurrence})
               or (rule_id=${quiz.ruleId} and rule_version=${quiz.version} and source_kind::text=${quiz.kind} and source_occurrence=${quiz.occurrence}))

@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import type { OwnXpSummary } from "@/domain/xp/own-xp-summary";
 import { PlayProgress } from "./play-progress";
 
-const preview = (totalXp: number, awardedToday = 12) => {
+const preview = (totalXp: number, awardedToday = 12, achievements = {eventXp:false,quizXp:false}) => {
   const summary: OwnXpSummary = {
     totalXp, awardedToday, tenantDay: "2026-12-28", dailyCap: 50,
     remainingToday: 50 - awardedToday, capReached: awardedToday === 50,
-    cappedAwardToday: false, recent: [], hasMore: false,
+    cappedAwardToday: false, recent: [], hasMore: false, achievements,
   };
   return renderToStaticMarkup(<PlayProgress summary={summary} />);
 };
@@ -33,6 +33,14 @@ describe("private Play XP level progress", () => {
     expect(hasMeter(preview(150), "XP progress toward preview Level 4", 0, 150)).toBe(true);
   });
 
+  it("shows separate private achievement status without promising XP or rewards", () => {
+    const page=preview(85,12,{eventXp:true,quizXp:false});
+    expect(page).toContain("Your achievements");
+    expect(page).toMatch(/Event Explorer<\/p><p[^>]*>Earned/);
+    expect(page).toMatch(/Quiz Learner<\/p><p[^>]*>Not yet earned/);
+    expect(page).toContain("These do not add XP, unlock access or award a reward.");
+    expect(page).toContain("Corrections can change their status.");
+  });
   it("does not invent an additional level or a reward past the highest preview", () => {
     const page = preview(650);
     expect(page).toContain("highest preview level");

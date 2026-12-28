@@ -23,6 +23,8 @@ export type OwnXpSummary = Readonly<{
   totalXp: number; tenantDay: string; awardedToday: number; dailyCap: typeof XP_PILOT_DAILY_CAP;
   remainingToday: number; capReached: boolean; cappedAwardToday: boolean;
   recent: readonly OwnXpHistoryItem[]; hasMore: boolean;
+  // Only two category flags, computed from the complete own ledger in the same snapshot.
+  achievements: Readonly<{ eventXp: boolean; quizXp: boolean }>;
 }>;
 
 function rec(v:unknown):v is Record<string,unknown>{return typeof v==="object"&&v!==null&&!Array.isArray(v);}
@@ -62,7 +64,9 @@ export function projectOwnXpSummary(value:unknown):OwnXpSummary|null{
   if(!rec(value)||!day(value.tenantDay)||typeof value.cappedAwardToday!=="boolean"||!Array.isArray(value.recent)||
     value.recent.length>OWN_XP_RECENT_LIMIT+1)return null;
   const total=safeSignedPgText(value.totalXp),today=safeSignedPgText(value.awardedToday),invalid=safeSignedPgText(value.invalidCount);
-  if(total===null||today===null||today<0||today>XP_PILOT_DAILY_CAP||invalid!==0)return null;
+  const eventXp=safeSignedPgText(value.eventXp),quizXp=safeSignedPgText(value.quizXp);
+  if(total===null||today===null||today<0||today>XP_PILOT_DAILY_CAP||invalid!==0||eventXp===null||quizXp===null||
+    BigInt(eventXp)+BigInt(quizXp)!==BigInt(total))return null;
   const parsed:OwnXpHistoryItem[]=[];
   for(const row of value.recent){
     const p=history(row);
@@ -71,5 +75,6 @@ export function projectOwnXpSummary(value:unknown):OwnXpSummary|null{
   }
   return {totalXp:total,tenantDay:value.tenantDay,awardedToday:today,dailyCap:XP_PILOT_DAILY_CAP,
     remainingToday:XP_PILOT_DAILY_CAP-today,capReached:today===XP_PILOT_DAILY_CAP,cappedAwardToday:value.cappedAwardToday,
-    recent:parsed.slice(0,OWN_XP_RECENT_LIMIT),hasMore:parsed.length>OWN_XP_RECENT_LIMIT};
+    recent:parsed.slice(0,OWN_XP_RECENT_LIMIT),hasMore:parsed.length>OWN_XP_RECENT_LIMIT,
+    achievements:{eventXp:eventXp>0,quizXp:quizXp>0}};
 }

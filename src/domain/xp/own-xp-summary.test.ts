@@ -5,11 +5,12 @@ const event={entryType:"award",amount:5,ruleId:"event.rsvp",ruleVersion:1,source
   tenantDay:"2026-12-25",occurredAt:"2026-12-25T12:00:00.000Z"};
 const quiz={entryType:"award",amount:9,ruleId:"quiz.completion",ruleVersion:1,sourceKind:"daily_quiz_completion",sourceOccurrence:"initial_eligible_quiz_day_completion",
   tenantDay:"2026-12-25",occurredAt:"2026-12-25T11:00:00.000Z"};
-const raw=(extra:Record<string,unknown>={})=>({tenantDay:"2026-12-25",totalXp:"14",awardedToday:"14",cappedAwardToday:false,invalidCount:"0",recent:[event,quiz],...extra});
+const raw=(extra:Record<string,unknown>={})=>({tenantDay:"2026-12-25",totalXp:"14",awardedToday:"14",cappedAwardToday:false,invalidCount:"0",recent:[event,quiz],
+  eventXp:extra.totalXp??"5",quizXp:extra.totalXp===undefined?"9":"0",...extra});
 
 describe("unexposed private own XP snapshot projection",()=>{
  it("returns actual signed ledger total and privacy-minimal action, immutable day, cap facts only",()=>{
-   expect(projectOwnXpSummary(raw())).toEqual({totalXp:14,tenantDay:"2026-12-25",awardedToday:14,dailyCap:50,remainingToday:36,capReached:false,cappedAwardToday:false,hasMore:false,
+   expect(projectOwnXpSummary(raw())).toEqual({totalXp:14,tenantDay:"2026-12-25",awardedToday:14,dailyCap:50,remainingToday:36,capReached:false,cappedAwardToday:false,hasMore:false,achievements:{eventXp:true,quizXp:true},
      recent:[{action:"EVENT_RSVP",outcome:"AWARDED",amount:5,tenantDay:"2026-12-25",occurredAt:"2026-12-25T12:00:00.000Z"},
        {action:"DAILY_QUIZ",outcome:"AWARDED",amount:9,tenantDay:"2026-12-25",occurredAt:"2026-12-25T11:00:00.000Z"}]});
    expect(projectOwnXpSummary(raw({totalXp:"0",awardedToday:"0",recent:[]}))).toMatchObject({totalXp:0,awardedToday:0,remainingToday:50,recent:[],hasMore:false});
@@ -41,6 +42,14 @@ describe("unexposed private own XP snapshot projection",()=>{
    }
    expect(projectOwnXpSummary(raw({totalXp:"9007199254740991"}))?.totalXp).toBe(Number.MAX_SAFE_INTEGER);
  });
+ it("derives private milestones from the whole net category, not the displayed ten rows",()=>{
+    const recent=Array.from({length:OWN_XP_RECENT_LIMIT+1},()=>quiz);
+    expect(projectOwnXpSummary(raw({totalXp:"45",awardedToday:"0",eventXp:"5",quizXp:"40",recent}))?.achievements).toEqual({eventXp:true,quizXp:true});
+    expect(projectOwnXpSummary(raw({totalXp:"40",eventXp:"0",quizXp:"40",recent}))?.achievements).toEqual({eventXp:false,quizXp:true});
+    expect(projectOwnXpSummary(raw({totalXp:"0",eventXp:"0",quizXp:"0",recent:[{...event,entryType:"capped_award",amount:0}]}))?.achievements).toEqual({eventXp:false,quizXp:false});
+    expect(projectOwnXpSummary(raw({totalXp:"35",eventXp:"-5",quizXp:"40",recent}))?.achievements).toEqual({eventXp:false,quizXp:true});
+    for(const extra of [{eventXp:undefined},{quizXp:null},{eventXp:"01"},{eventXp:"6"},{eventXp:"9007199254740992"}])expect(projectOwnXpSummary(raw(extra))).toBeNull();
+  });
  it("bounded recent cap+1, stable equal timestamp order, historical tenant day never rebucketed",()=>{
    const same={...event,tenantDay:"2026-12-24",occurredAt:"2026-12-25T12:00:00.123456+00:00"};
    const many=Array.from({length:OWN_XP_RECENT_LIMIT+1},()=>same);
