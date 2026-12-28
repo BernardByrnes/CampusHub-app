@@ -125,6 +125,24 @@ async function dispatchAuthPost(request: Request, localMfa: boolean, registratio
       if(Object.keys(body).length!==3||body.rememberMe!==false||!registrationEmail(body.email)||!registrationPassword(body.password))return jsonResponse({message:"Authentication request failed"},401);
       request=rebuildLocalRegistrationBody(request,{email:body.email,password:body.password,rememberMe:false});
     }
+  } else {
+    // The ordinary engineering login and TOTP route are also closed schemas.
+    // Reuse the bounded native JSON reader, including its stream deadline, before
+    // passing a fresh reviewed body to the provider. No arbitrary provider options.
+    let body:unknown;try{body=await readLocalRegistrationBody(request)}catch{return jsonResponse({message:"Invalid authentication request"},400)}
+    if(!record(body))return jsonResponse({message:"Invalid authentication request"},400);
+    if(isTotp){
+      if(Object.keys(body).length!==1||typeof body.code!=="string"||!/^\d{6}$/.test(body.code))return jsonResponse({message:"Invalid verification request"},400);
+      request=rebuildLocalRegistrationBody(request,{code:body.code});
+    }else{
+      const keys=Object.keys(body);
+      if(keys.some(key=>!["email","password","rememberMe"].includes(key))||
+         !Object.hasOwn(body,"email")||!Object.hasOwn(body,"password")||
+         typeof body.email!=="string"||body.email.length<3||body.email.length>254||!body.email.includes("@")||/[\u0000-\u001f\u007f]/u.test(body.email)||
+         typeof body.password!=="string"||body.password.length===0||new TextEncoder().encode(body.password).length>256||
+         (Object.hasOwn(body,"rememberMe")&&typeof body.rememberMe!=="boolean"))return jsonResponse({message:"Invalid authentication request"},400);
+      request=rebuildLocalRegistrationBody(request,{email:body.email,password:body.password,...(typeof body.rememberMe==="boolean"?{rememberMe:body.rememberMe}:{})});
+    }
   }
   let auth: ReturnType<typeof getAuth>;
   try {
@@ -139,24 +157,6 @@ async function dispatchAuthPost(request: Request, localMfa: boolean, registratio
   if (isTotp && localMfa) {
     const signed = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
     if (signed) return jsonResponse({ message: "Authentication request failed" }, 403);
-  }
-  if (isTotp && !registration) {
-    // The browser may submit a code, but cannot request trusted-device bypass
-    // or any other provider option. The provider verifies its own challenge.
-    let body: unknown;
-    try {
-      body = await request.clone().json();
-    } catch {
-      return jsonResponse({ message: "Invalid verification request" }, 400);
-    }
-    if (
-      typeof body !== "object" || body === null ||
-      Object.keys(body).length !== 1 ||
-      !("code" in body) || typeof body.code !== "string" ||
-      !/^\d{6}$/.test(body.code)
-    ) {
-      return jsonResponse({ message: "Invalid verification request" }, 400);
-    }
   }
 
   try {

@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   auth: {} as unknown,
   handlerCalls: 0,
   response: null as Response | null,
+  submittedBodies: [] as unknown[],
   throwHandler: false,
 }));
 
@@ -12,8 +13,9 @@ vi.mock("@/server/auth/auth", () => ({
 }));
 vi.mock("better-auth/next-js", () => ({
   toNextJsHandler: () => ({
-    POST: async () => {
+    POST: async (request:Request) => {
       state.handlerCalls += 1;
+      state.submittedBodies.push(await request.json());
       if (state.throwHandler) throw Error("synthetic provider error with private fields");
       return state.response ?? Response.json({ user: { id: "synthetic-own-user" } });
     },
@@ -28,6 +30,7 @@ describe("public Auth route allowlist", () => {
     state.handlerCalls = 0;
     state.response = null;
     state.throwHandler = false;
+    state.submittedBodies = [];
   });
 
   it("exposes only POST and accepts controlled sign-in and blocks other provider routes", async () => {
@@ -35,7 +38,8 @@ describe("public Auth route allowlist", () => {
 
     const allowed = await route.POST(
       new Request("http://localhost:3000/api/auth/sign-in/email", {
-        method: "POST",
+        method: "POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({email:"test@example.invalid",password:"synthetic-test-password"}),
       }),
     );
     expect(allowed.status).toBe(200);
@@ -63,6 +67,24 @@ describe("public Auth route allowlist", () => {
     expect(state.handlerCalls).toBe(1);
   });
 
+  it("rejects invalid ordinary authentication input before the provider and forwards only the closed valid shape",async()=>{
+    const url="http://localhost:3000/api/auth/sign-in/email";
+    const post=(body:string,contentType="application/json",length?:string)=>route.POST(new Request(url,{method:"POST",
+      headers:{"content-type":contentType,...(length?{"content-length":length}:{})},body}));
+    const valid={email:"student@example.invalid",password:"fictional secure password",rememberMe:false};
+    for(const invalid of [
+      null,[],{}, {...valid,redirectTo:"https://example.invalid/"}, {...valid,rememberMe:"false"},
+      {...valid,email:"not-an-email"}, {...valid,password:""}, {...valid,password:"x".repeat(257)}
+    ])expect((await post(JSON.stringify(invalid))).status).toBe(400);
+    expect((await post("{incomplete")).status).toBe(400);
+    expect((await post(JSON.stringify(valid),"text/plain")).status).toBe(400);
+    expect((await post(JSON.stringify(valid),"application/json","4097")).status).toBe(400);
+    expect((await post(JSON.stringify({...valid,password:"x".repeat(5000)}))).status).toBe(400);
+    expect(state.handlerCalls).toBe(0);
+    expect((await post(JSON.stringify(valid))).status).toBe(200);
+    expect(state.handlerCalls).toBe(1);
+    expect(state.submittedBodies).toEqual([valid]);
+  });
   it("allows only a six-digit code at the TOTP endpoint", async () => {
     const verify = (body: unknown) => route.POST(new Request(
       "http://localhost:3000/api/auth/two-factor/verify-totp",
@@ -173,7 +195,8 @@ describe("public Auth route allowlist", () => {
     state.auth = null;
     const response = await route.POST(
       new Request("http://localhost:3000/api/auth/sign-in/email", {
-        method: "POST",
+        method: "POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({email:"test@example.invalid",password:"synthetic-test-password"}),
       }),
     );
     expect(response.status).toBe(503);
