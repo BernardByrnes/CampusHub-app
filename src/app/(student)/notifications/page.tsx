@@ -11,7 +11,7 @@ import {localEventChangeFixture} from "@/server/events/local-event-change-fixtur
 import {localEventChangeReliabilityFixture} from "@/server/events/local-event-change-reliability-fixture";
 import { applyLocalNotificationCommand,readLocalNotificationCentre } from "@/server/notifications/local-notifications";
 import { parseLocalNotificationCommand } from "@/domain/notifications/local-notification-command";
-import { notificationCentreHref, notificationEventHref, notificationListEmptyMessage, parseNotificationListView, visibleNotificationItems } from "@/components/notifications/notification-list-filter";
+import { notificationCentreHref, notificationEventHref, notificationListEmptyMessage, parseNotificationListView } from "@/components/notifications/notification-list-filter";
 
 export const metadata:Metadata={title:"Notifications | CampusHub",robots:{index:false,follow:false}};
 
@@ -24,11 +24,12 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
   const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug});
   if(access.status==="AUTH_REQUIRED")redirect("/sign-in");
   if(access.status==="SELECTION_REQUIRED")redirect("/select-university");
-  const centre=access.status==="READY"?await readLocalNotificationCentre(access.tenantSlug):null;
-  if(!centre)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Notifications unavailable</h1>
-    <p className="mt-4">We could not check your notifications right now.</p><Link className="mt-4 inline-flex min-h-11 items-center underline" href="/">Campus Home</Link></main>;
-  const slug=centre.tenantSlug,localCancellation=Boolean(localEventCancelFixture()),localChange=Boolean(localEventChangeFixture()??localEventChangeReliabilityFixture());
   const view=parseNotificationListView(query?.view);
+  const centre=access.status==="READY"?await readLocalNotificationCentre(access.tenantSlug,view,query?.after):null;
+  if(!centre)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Notifications unavailable</h1>
+    <p className="mt-4">We could not check your notifications right now.</p>{access.status==="READY"&&<Link className="mt-4 inline-flex min-h-11 items-center underline" href={notificationCentreHref(access.tenantSlug,view)}>Start again from latest updates</Link>}<Link className="mt-4 inline-flex min-h-11 items-center underline" href="/">Campus Home</Link></main>;
+  const slug=centre.tenantSlug,localCancellation=Boolean(localEventCancelFixture()),localChange=Boolean(localEventChangeFixture()??localEventChangeReliabilityFixture());
+  const continuationPage=query?.after!==undefined;
   async function update(form:FormData){
     "use server";
     const command=parseLocalNotificationCommand(form);
@@ -40,7 +41,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
     }
     redirect(notificationCentreHref(slug,view,result.kind==="updated"?undefined:"unavailable"));
   }
-  const items=visibleNotificationItems(centre.items,view);
+  const items=centre.items;
   const filterLinkStyle="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 ";
   const dateFormat=new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:centre.tenantTimezone});
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -70,7 +71,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
           <Link prefetch={false} href={notificationCentreHref(slug,"unread")} aria-current={view==="unread"?"page":undefined}
             className={filterLinkStyle+(view==="unread"?"bg-slate-200 text-slate-950 decoration-2":"text-slate-700 hover:bg-slate-100")}>Unread</Link>
         </nav>
-        {items.length===0?<p className="mt-4 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">{notificationListEmptyMessage(centre.items.length)}</p>:
+        {items.length===0?<p className="mt-4 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">{notificationListEmptyMessage(centre.total,continuationPage)}</p>:
           <ul className="mt-4 space-y-3">
             {items.map(item=><li key={item.id} className={"rounded-xl border bg-white p-4 "+(item.read?"border-slate-200":"border-sky-500")}>
               <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold text-slate-700">{item.kind==="event_cancelled"?"Event cancelled":"Event changed"}</span>
@@ -84,6 +85,10 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
               </form>
             </li>)}
           </ul>}
+        {(continuationPage||centre.nextAfterId)&&<nav aria-label="Notification pages" className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
+          {continuationPage&&<Link prefetch={false} href={notificationCentreHref(slug,view)} className={filterLinkStyle+"border border-slate-400 bg-white"}>Latest updates</Link>}
+          {centre.nextAfterId&&<Link prefetch={false} href={notificationCentreHref(slug,view,undefined,centre.nextAfterId)} className={filterLinkStyle+"border border-slate-400 bg-white"}>Older updates</Link>}
+        </nav>}
       </section>
       <section aria-labelledby="preferences-heading" className="mt-8 min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
         <h2 id="preferences-heading" className="text-xl font-semibold wrap-anywhere">Preferences</h2>
