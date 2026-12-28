@@ -4424,6 +4424,16 @@ export const tenantSurfaceRegistry = [
     operation: `EventRsvpService.${operation}`,
   })),
   {
+    id: "events.rsvp-participation-listed-own-responses",
+    category: "application_service",
+    implementationPath: "src/application/events/manage-event-rsvp.ts",
+    surface: "readListedOwnResponses",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Bounded list of already authorized events in the trusted selected Tenant; reads only the current student's confirmed own response using the existing own-state service. Incomplete or failed reads never imply no response.",
+    requiredNegativeTestIds: ["event-rsvp.service", "event-rsvp.lifecycle"],
+    operation: "readListedOwnResponses",
+  },
+  {
     id: "global.event-engineering-workspace",
     category: "infrastructure",
     implementationPath: "src/server/events/event-engineering-workspace.ts",
