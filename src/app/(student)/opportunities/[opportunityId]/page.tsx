@@ -19,5 +19,5 @@ export default async function StudentOpportunityDetailRoute({ params, searchPara
   if (result.status === "SELECTION_REQUIRED") redirect("/select-university");
   if (result.status !== "DETAIL") return <OpportunitiesUnavailable error={result.status === "UNAVAILABLE"} />;
   const saveControl = localSaveFixture() && result.opportunity.state === "active" ? await (await import("@/server/opportunities/local-save")).readLocalSaveControl(result.tenantSlug, opportunityId) : null;
-  return <OpportunityDetailPage campus={result} opportunity={result.opportunity} {...(saveControl?{saveControl}:{})} />;
+  return <OpportunityDetailPage campus={result} opportunity={result.opportunity} reportControl={process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"&&result.opportunity.state==="active"?await (await import("@/components/opportunities/serious-report-panels")).SeriousOpportunityReport({tenant:result.tenantSlug,id:opportunityId}):null} {...(saveControl?{saveControl}:{})} />;
 }

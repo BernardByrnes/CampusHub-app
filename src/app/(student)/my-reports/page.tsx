@@ -22,6 +22,7 @@ export default async function MyReports({searchParams}:{searchParams?:Promise<Re
  <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b pb-4"><div><p className="font-semibold">CampusHub</p><p className="text-sm">{data.label}</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold">My reports</h1><p className="mt-2 rounded bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local test with fictional accounts. Your reports and receipts are private. A complaint about an administrator cannot be reviewed by that administrator. No external message, safety service or actual case handling is initiated.</p>
  <LocalMyReportList rows={data.rows.map(({caseId,kind,category,status})=>({caseId,kind,category,status}))}/>
+  {process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"?await (await import("@/components/opportunities/serious-report-panels")).SeriousCasePanel({tenant,role:"student"}):null}
  <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6"><h2 className="mb-3 text-xl font-semibold">Raise a complaint about an administrator</h2><LocalModerationForm mode="complaint" action={complain}/></section>
  <Link href={"/?tenant="+encodeURIComponent(tenant)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline">Back to Campus Home</Link>
  </div></main>;

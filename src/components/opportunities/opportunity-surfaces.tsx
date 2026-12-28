@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { LocalSaveControl } from "@/domain/opportunities/local-save-intent";
 import { LocalSaveToggle } from "./local-save-toggle";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
@@ -38,7 +39,7 @@ export function OpportunityCollectionPage({ campus, opportunities, complete, sho
   </main>;
 }
 
-export function OpportunityDetailPage({ campus, opportunity, saveControl }: { campus: CampusDisplay; opportunity: OpportunityDetail; saveControl?: LocalSaveControl }) {
+export function OpportunityDetailPage({ campus, opportunity, saveControl, reportControl }: { campus: CampusDisplay; opportunity: OpportunityDetail; saveControl?: LocalSaveControl; reportControl?: ReactNode }) {
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-3xl">
       <CampusHeader campus={campus} detail />
@@ -58,6 +59,7 @@ export function OpportunityDetailPage({ campus, opportunity, saveControl }: { ca
           </div>}
         </section>
       </article>
+      {reportControl}
     </div>
   </main>;
 }

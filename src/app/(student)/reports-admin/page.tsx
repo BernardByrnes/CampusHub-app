@@ -17,7 +17,8 @@ export default async function ReportsAdmin({searchParams}:{searchParams?:Promise
  return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10"><div className="mx-auto max-w-4xl">
  <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b pb-4"><div><p className="font-semibold">CampusHub</p><p className="text-sm">{data.label} · {data.kind==="primary"?"Primary":"Alternate"} fictional administrator</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold">Reports</h1><p className="mt-2 rounded bg-amber-50 p-3 text-sm leading-6 text-amber-950">Fictional local queue. Reporter identities, private notes and contact details are not shown. Conflicts are excluded from your queue. No live moderation or urgent safety handling.</p>
- <LocalReportReferenceLookup key={tenant} visibleReferences={data.rows.map(r=>r.caseId)}/>
+ {process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"?await (await import("@/components/opportunities/serious-report-panels")).SeriousCasePanel({tenant,role:"admin"}):null}
+  <LocalReportReferenceLookup key={tenant} visibleReferences={data.rows.map(r=>r.caseId)}/>
  <section className="my-6"><h2 className="text-xl font-semibold">Pending reports ({pending.length})</h2>{!pending.length?<p role="status" className="mt-3 rounded-lg bg-white p-3 text-sm">No eligible pending reports.</p>:<ul className="mt-3 grid gap-4">{pending.map(r=>{
  const caseId=r.caseId,version=r.version;
  async function dismiss(_previous:State,form:FormData):Promise<State>{"use server";const v=localModerationFields(form,["reason","confirm"]);if(!v)return "invalid";return actLocalModeration(await headers(),{kind:"decision",tenant,caseId,version,action:"dismiss",reason:v.reason,confirm:v.confirm==="yes"})}
