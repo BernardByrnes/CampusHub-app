@@ -879,21 +879,69 @@ export class DrizzleEventRepository {
     }
     const limit = Number.isSafeInteger(options.limit) && (options.limit ?? 0) >= 1 && (options.limit ?? 0) <= 100 ? options.limit! : 50;
     const rows = await this.database.select().from(events).where(and(...clauses)).orderBy(pastOnly ? desc(events.startsAt) : asc(events.startsAt), asc(events.id)).limit(limit);
-    const records: EventRecord[] = [];
-    for (const row of rows) {
-      const event = toEvent(row);
-      if (event === null) continue;
-      const history = await loadLifecycleHistory(this.database, tenantId, event.id);
-      if (history === null || !historyIsConsistent(event, history)) continue;
+    // Keep the existing bounded candidate order and validate every record as
+    // before, but hydrate only this tenant's candidate IDs in three batch reads.
+    // No cross-tenant cache or authority inference, no change to detail/mutation reads.
+    const candidates = rows.map(toEvent).filter((event): event is Event => {
+      if (event === null || event.tenantId !== tenantId) return false;
       const past = isEventPast(event, options.now);
-      if (pastOnly ? !past : !options.includePast && past) continue;
-      const audience = await loadAudience(this.database, tenantId, event);
-      const organiser = await loadOrganiser(this.database, tenantId, event.organiserId);
-      if (audience !== null && (event.organiserId === null || organiser !== null)) {
-        records.push({ event, audience, organiser, history });
+      return !(pastOnly ? !past : !options.includePast && past);
+    });
+    const ids = candidates.map(event => event.id);
+    if (ids.length === 0 || new Set(ids).size !== ids.length) return [];
+    const historyRows = await this.database.select().from(eventLifecycleHistory)
+      .where(and(eq(eventLifecycleHistory.tenantId, tenantId), inArray(eventLifecycleHistory.eventId, ids)))
+      .orderBy(asc(eventLifecycleHistory.eventId), asc(eventLifecycleHistory.sequence));
+    const byHistory = new Map<string, Array<EventLifecycleHistory | null>>();
+    const idSet = new Set(ids);
+    for (const row of historyRows) {
+      if (!idSet.has(row.eventId)) return [];
+      const group = byHistory.get(row.eventId) ?? [];
+      group.push(toLifecycleHistory(row));
+      byHistory.set(row.eventId, group);
+    }
+    const consistent: Array<{event:Event; history:readonly EventLifecycleHistory[]}> = [];
+    for (const event of candidates) {
+      const history = byHistory.get(event.id) ?? [];
+      if (history.every((item):item is EventLifecycleHistory => item!==null) && historyIsConsistent(event,history)) {
+        consistent.push({event,history});
       }
     }
-    return records;
+    const consistentIds = consistent.map(({event})=>event.id);
+    if (consistentIds.length===0) return [];
+    const audienceRows = await this.database.select().from(eventAudienceCriteria)
+      .where(and(eq(eventAudienceCriteria.tenantId,tenantId),inArray(eventAudienceCriteria.eventId,consistentIds)))
+      .orderBy(asc(eventAudienceCriteria.eventId),asc(eventAudienceCriteria.dimension),asc(eventAudienceCriteria.id));
+    const byAudience = new Map<string, EventAudienceCriteriaRow[]>();
+    const consistentSet = new Set(consistentIds);
+    for (const row of audienceRows) {
+      if (!consistentSet.has(row.eventId)) return [];
+      const group=byAudience.get(row.eventId)??[];
+      group.push(row);
+      byAudience.set(row.eventId,group);
+    }
+    const visible: Array<{event:Event; history:readonly EventLifecycleHistory[]; audience:EventAudienceDefinition}> = [];
+    for (const {event,history} of consistent) {
+      const audience=rowsToAudience(tenantId,event,byAudience.get(event.id)??[]);
+      if(audience!==null)visible.push({event,history,audience});
+    }
+    const organiserIds = [...new Set(visible.flatMap(({event})=>event.organiserId===null?[]:[event.organiserId]))];
+    const byOrganiser=new Map<string,Organiser|null>();
+    if(organiserIds.length>0){
+      const organiserRows=await this.database.select().from(organisers)
+        .where(and(eq(organisers.tenantId,tenantId),inArray(organisers.id,organiserIds)))
+        .orderBy(asc(organisers.id));
+      const organiserSet=new Set(organiserIds);
+      for(const row of organiserRows){
+        if(!organiserSet.has(row.id))return [];
+        const organiser=row.tenantId===tenantId&&!byOrganiser.has(row.id)?toOrganiser(row):null;
+        byOrganiser.set(row.id,organiser);
+      }
+    }
+    return visible.flatMap(({event,history,audience})=>{
+      const organiser=event.organiserId===null?null:byOrganiser.get(event.organiserId)??null;
+      return event.organiserId!==null&&organiser===null?[]:[{event,history,audience,organiser}];
+    });
   }
 
   public async updateEventInTransaction(
