@@ -3144,7 +3144,7 @@ async function ownXpSummaryScopeProbe(): Promise<void> {
     }),
     execute:async(statement:unknown)=>{
       statements.push(statement);
-      return {rows:[{tenantDay:"2026-12-25",totalXp:"0",awardedToday:"0",invalidCount:"0",cappedAwardToday:false,recent:[]}]};
+      return {rows:[{tenantDay:"2026-12-25",totalXp:"0",awardedToday:"0",invalidCount:"0",cappedAwardToday:false,eventXp:"0",quizXp:"0",recent:[]}]};
     },
   };
   const database={transaction:async(operation:(value:unknown)=>Promise<unknown>)=>operation(tx)} as unknown as CampusHubDatabase;
@@ -3153,7 +3153,7 @@ async function ownXpSummaryScopeProbe(): Promise<void> {
   expect(dialect.sqlToQuery(calls[1]!.where as never).params).toEqual([tenantAId,membershipAId,context.identitySubjectId]);
   expect(statements).toHaveLength(0);
   calls.length=0;own=true;
-  await expect(readOwnXpSummary(database,context)).resolves.toMatchObject({kind:"OWN_XP_SUMMARY",summary:{totalXp:0,awardedToday:0,recent:[]}});
+  await expect(readOwnXpSummary(database,context)).resolves.toMatchObject({kind:"OWN_XP_SUMMARY",summary:{totalXp:0,awardedToday:0,recent:[],achievements:{eventXp:false,quizXp:false}}});
   expect(calls.map(c=>c.table)).toEqual([tenants,memberships]);
   expect(statements).toHaveLength(1);
   const query=dialect.sqlToQuery(statements[0] as never);
@@ -3162,6 +3162,7 @@ async function ownXpSummaryScopeProbe(): Promise<void> {
   expect(query.sql).toContain("tenant_id=");
   expect(query.sql).toContain("membership_id=");
   expect(query.sql).toContain("clock_timestamp()");
+  expect(query.sql).toContain('as "eventXp"');expect(query.sql).toContain('as "quizXp"');
   expect(query.sql).not.toMatch(/request_idempotency_key_digest|source_reference_id|actor_membership_id|reason_text|source_claim_id|quiz_retry_receipts/);
   calls.length=0;statements.length=0;
   await expect(readOwnXpSummary(database,{...context,identitySubjectId:""})).resolves.toEqual({kind:"DENIED"});
