@@ -77,16 +77,16 @@ export function TransparencyPage({
   return (
     <main
       aria-labelledby="transparency-title"
-      className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10"
+      className="min-h-screen min-w-0 wrap-anywhere bg-slate-50 px-3 py-6 text-slate-950 sm:px-6 sm:py-10"
     >
-      <div className="mx-auto w-full max-w-4xl">
+      <div className="mx-auto min-w-0 w-full max-w-4xl">
         <header className="border-b border-slate-200 pb-8">
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
             CampusHub · {content.eyebrow}
           </p>
           <h1
             id="transparency-title"
-            className="mt-4 max-w-3xl text-4xl font-semibold tracking-tight text-slate-950 sm:text-5xl"
+            className="mt-4 max-w-3xl text-3xl font-semibold tracking-tight text-slate-950 wrap-anywhere sm:text-5xl"
           >
             {content.pageTitle}
           </h1>
@@ -100,7 +100,7 @@ export function TransparencyPage({
 
         <nav
           aria-label="On this page"
-          className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+          className="mt-8 min-w-0 rounded-2xl border border-slate-200 bg-white p-3 sm:p-6"
         >
           <h2 className="text-base font-semibold text-slate-950">On this page</h2>
           <ul className="mt-3 grid gap-x-6 gap-y-2 text-sm leading-6 sm:grid-cols-2">
@@ -141,7 +141,7 @@ export function TransparencyPage({
           <section
             id={content.currentBuild.id} tabIndex={-1}
             aria-labelledby={`${content.currentBuild.id}-title`}
-            className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8"
+            className="scroll-mt-6 min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600">
               {content.currentBuild.eyebrow}
@@ -156,13 +156,13 @@ export function TransparencyPage({
               {content.currentBuild.introduction}
             </p>
             <div className="mt-8 grid gap-5 lg:grid-cols-2">
-              <article className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-5">
+              <article className="min-w-0 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-5">
                 <h3 className="text-lg font-semibold text-emerald-950">
                   Implemented foundation
                 </h3>
                 <StatusList items={content.currentBuild.enabled} />
               </article>
-              <article className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-5">
+              <article className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-5">
                 <h3 className="text-lg font-semibold text-slate-950">
                   Not yet enabled
                 </h3>
