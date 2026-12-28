@@ -496,3 +496,18 @@ describe("ListResultsService", () => {
     expect(listResultRevisionPageForTenant).not.toHaveBeenCalled();
   });
 });
+
+it("uses the exact published team identity, rejects malformed hints and mismatched rows",async()=>{
+  const homeTeamId="00000000-0000-4000-8000-000000000021",awayTeamId="00000000-0000-4000-8000-000000000022";
+  const exact={...item,homeTeamId,awayTeamId};
+  const page=vi.fn(async()=>({ok:true as const,items:[exact]}));
+  const service=new ListResultsService({results:{listPublishedResultsForTenant:vi.fn(async()=>[exact]),
+    listResultRevisionsForTenant:vi.fn(async()=>({ok:true as const,items:[item.revision]})),listStudentResultPageForTenant:page}});
+  const input={trustedContext:context,requestedTenantId:tenantId,filters:{teamId:awayTeamId}};
+  await expect(service.listStudentResultPage(input)).resolves.toMatchObject({outcome:"READY",items:[{homeTeamId,awayTeamId}]});
+  expect(page).toHaveBeenCalledWith(tenantId,expect.objectContaining({teamId:awayTeamId,limit:50}),undefined);
+  for(const teamId of [[awayTeamId], "bad", null])await expect(service.listStudentResultPage({...input,filters:{teamId}})).resolves.toEqual({outcome:"DENIED",code:"INVALID_INPUT"});
+  expect(page).toHaveBeenCalledTimes(1);
+  const wrong="00000000-0000-4000-8000-000000000023";
+  await expect(service.listStudentResultPage({...input,filters:{teamId:wrong}})).resolves.toEqual({outcome:"DENIED",code:"PERSISTENCE_FAILED"});
+});

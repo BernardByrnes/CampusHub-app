@@ -4,6 +4,8 @@ import { StudentSessionActions } from "@/components/auth/student-session-actions
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 
 import { SPORTS_NAME_MAX_LENGTH } from "@/domain/sports/sports";
+import { isUuid } from "@/domain/identifiers/uuid";
+import { teamScoreSummary } from "./team-score-summary";
 import { CampusHomeUnavailableState } from "@/components/campus-home/home-states";
 
 import type {
@@ -49,6 +51,7 @@ type StudentResultReturnFilters = Readonly<{
   sport?: string;
   competition?: string;
   team?: string;
+  teamId?: string;
 }>;
 
 function studentResultsSearchParams(
@@ -65,6 +68,7 @@ function studentResultsSearchParams(
     const normalized = value?.trim();
     if (normalized) search.set(key, normalized);
   }
+  if (isUuid(filters.teamId)) search.set("teamId", filters.teamId);
   return search;
 }
 
@@ -73,18 +77,21 @@ function studentResultsHref({
   sport,
   competition,
   team,
+  teamId,
   cursor,
 }: Readonly<{
   tenantSlug: string;
   sport?: string;
   competition?: string;
   team?: string;
+  teamId?: string;
   cursor?: string;
 }>): string {
   const search = studentResultsSearchParams(tenantSlug, {
     sport,
     competition,
     team,
+    teamId,
   });
   if (cursor !== undefined) search.set("cursor", cursor);
   return `/sports/results?${search.toString()}`;
@@ -167,6 +174,7 @@ export function StudentResultsPage({
   selectedSport,
   selectedCompetition,
   selectedTeam,
+  selectedTeamId,
   nextCursor,
   returnCursor,
   hasLatest = false,
@@ -180,12 +188,15 @@ export function StudentResultsPage({
   selectedSport?: string;
   selectedCompetition?: string;
   selectedTeam?: string;
+  selectedTeamId?: string;
   nextCursor?: string;
   returnCursor?: string;
   hasLatest?: boolean;
   invalidPage?: boolean;
   invalidRequest?: boolean;
 }>) {
+  const focusedTeamId=isUuid(selectedTeamId)?selectedTeamId.toLowerCase():undefined;
+  const summary=!invalidPage&&!invalidRequest&&focusedTeamId?teamScoreSummary(items,focusedTeamId):null;
   const resultStartFormatter =
     createStudentSportsDateTimeFormatter(tenantTimezone);
   const itemsWithStartLabel = items.map((item) => ({
@@ -197,6 +208,7 @@ export function StudentResultsPage({
     sport: selectedSport,
     competition: selectedCompetition,
     team: selectedTeam,
+    teamId: focusedTeamId,
   });
   const nextHref = nextCursor === undefined
     ? null
@@ -205,10 +217,11 @@ export function StudentResultsPage({
         sport: selectedSport,
         competition: selectedCompetition,
         team: selectedTeam,
+        teamId: focusedTeamId,
         cursor: nextCursor,
       });
   const hasActiveFilters = Boolean(
-    selectedSport || selectedCompetition || selectedTeam,
+    selectedSport || selectedCompetition || selectedTeam || focusedTeamId,
   );
 
   const filterDescription = invalidRequest
@@ -224,6 +237,7 @@ export function StudentResultsPage({
     selectedSport,
     selectedCompetition,
     selectedTeam,
+    focusedTeamId,
     returnCursor,
     hasLatest,
     invalidPage,
@@ -247,12 +261,23 @@ export function StudentResultsPage({
           <p id="results-filter-help" className="text-sm text-slate-700 sm:col-span-3">{studentSportsContent.results.filterHelp}</p>
           <label className="text-sm font-medium">{studentSportsContent.filters.sport}<input name="sport" defaultValue={selectedSport ?? ""} maxLength={SPORTS_NAME_MAX_LENGTH} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={filterDescription} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
           <label className="text-sm font-medium">{studentSportsContent.filters.competition}<input name="competition" defaultValue={selectedCompetition ?? ""} maxLength={SPORTS_NAME_MAX_LENGTH} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={filterDescription} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
-          <label className="text-sm font-medium">{studentSportsContent.filters.team}<input name="team" defaultValue={selectedTeam ?? ""} maxLength={SPORTS_NAME_MAX_LENGTH} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={filterDescription} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>
+          {focusedTeamId?<div className="min-w-0 rounded-lg border border-slate-200 p-3 text-sm">
+            <p className="font-medium">Team view</p><p className="mt-1 wrap-anywhere">{summary?.teamName??"Selected team filter"}</p>
+            <input type="hidden" name="teamId" value={focusedTeamId}/>{selectedTeam&&<input type="hidden" name="team" value={selectedTeam}/>}
+          </div>:(<label className="text-sm font-medium">{studentSportsContent.filters.team}<input name="team" defaultValue={selectedTeam ?? ""} maxLength={SPORTS_NAME_MAX_LENGTH} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={filterDescription} className="mt-2 block min-h-11 w-full rounded-lg border border-slate-500 p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" /></label>)}
           <div className="flex flex-wrap items-center gap-4 sm:col-span-3">
             <button type="submit" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">{studentSportsContent.filters.apply}</button>
             <a href={`/sports/results?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center text-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.filters.clear}</a>
           </div>
         </form>
+        {summary&&<section aria-labelledby="team-score-heading" className="mt-6 min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <h2 id="team-score-heading" className="text-xl font-semibold wrap-anywhere">Team results: {summary.teamName}</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-700">Score comparison from {summary.sample.length} latest published or updated {summary.sample.length===1?"result":"results"} on this page. Not official standings or tournament points.</p>
+          <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {([{label:"Higher score",count:summary.ahead},{label:"Level score",count:summary.tied},{label:"Lower score",count:summary.behind}]).map(x=><div key={x.label} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3"><dt className="text-sm font-medium">{x.label}</dt><dd className="mt-1 text-2xl font-bold">{x.count}</dd></div>)}
+          </dl>
+          <ul aria-label="Latest recorded team scores" className="mt-3 flex min-w-0 flex-wrap gap-2">{summary.sample.map((sample,i)=><li key={i} className="min-w-0 rounded-lg border border-slate-200 px-3 py-2 text-sm wrap-anywhere"><span className="font-semibold">{sample.scored} – {sample.conceded}</span> vs {sample.opponent}</li>)}</ul>
+        </section>}
         {invalidPage || invalidRequest ? (
           <p id={invalidRequest ? "results-filter-error" : pageErrorId} role="status" className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-slate-700">
             {invalidRequest
@@ -309,6 +334,7 @@ export function StudentResultsPage({
                           sport: selectedSport,
                           competition: selectedCompetition,
                           team: selectedTeam,
+                          teamId: focusedTeamId,
                         },
                         returnCursor,
                       })}
@@ -325,8 +351,13 @@ export function StudentResultsPage({
                     >
                       {studentSportsContent.results.viewCorrectionHistory}
                     </Link>
+                    {isUuid(item.homeTeamId)&&isUuid(item.awayTeamId)&&item.homeTeamId!==item.awayTeamId&&<div className="mt-3 min-w-0 border-t border-slate-200 pt-3">
+                      <p className="text-sm font-medium text-slate-700">Team results</p><div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+                        {[{id:item.homeTeamId,name:item.homeTeamName},{id:item.awayTeamId,name:item.awayTeamName}].map(team=><Link key={team.id} href={studentResultsHref({tenantSlug,teamId:team.id})} prefetch={false} aria-label={"Results for "+team.name} className="inline-flex min-h-11 min-w-0 max-w-full items-center wrap-anywhere rounded-sm px-2 py-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">{team.name}</Link>)}
+                      </div>
+                    </div>}
                     <div className="mt-3 min-w-0 border-t border-slate-200 pt-3">
-                      <p className="text-sm font-medium text-slate-700">Scheduled fixtures</p>
+                      <p className="text-sm font-medium text-slate-700">Scheduled fixtures{isUuid(item.homeTeamId)&&isUuid(item.awayTeamId)?" (team name)":""}</p>
                       <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1">
                         {Array.from(new Set([item.homeTeamName, item.awayTeamName])).map(teamName => (
                           <Link key={teamName} href={scheduledFixturesHref(tenantSlug,item,teamName)} prefetch={false}

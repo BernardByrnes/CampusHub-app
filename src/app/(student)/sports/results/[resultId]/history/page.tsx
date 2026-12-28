@@ -46,11 +46,12 @@ function returnFilter(value: string | string[] | undefined): string | undefined 
 
 function returnFiltersFromSearchParams(
   params: StudentSportsSearchParams | undefined,
-): Readonly<{ sport?: string; competition?: string; team?: string }> {
+): Readonly<{ sport?: string; competition?: string; team?: string; teamId?: string }> {
   return {
     sport: returnFilter(params?.sport),
     competition: returnFilter(params?.competition),
     team: returnFilter(params?.team),
+    ...(isUuid(params?.teamId)?{teamId:params.teamId.toLowerCase()}:{}),
   };
 }
 

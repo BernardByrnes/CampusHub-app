@@ -10,6 +10,7 @@ import {
 import { studentSportsContent } from "@/components/sports/student-sports-content";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import type { StudentResultPageReadResult } from "@/application/sports/list-results";
+import { isUuid } from "@/domain/identifiers/uuid";
 
 export const metadata: Metadata = {
   title: `${studentSportsContent.results.heading} | CampusHub`,
@@ -84,6 +85,7 @@ export default async function StudentResultsRoute({ searchParams }: ResultPagePr
         sportName: params?.sport,
         competitionName: params?.competition,
         teamName: params?.team,
+        ...(params?.teamId!==undefined?{teamId:params.teamId}:{}),
       },
     });
   } catch {
@@ -103,6 +105,7 @@ export default async function StudentResultsRoute({ searchParams }: ResultPagePr
         selectedSport={displayFilter(params, "sport")}
         selectedCompetition={displayFilter(params, "competition")}
         selectedTeam={displayFilter(params, "team")}
+        selectedTeamId={isUuid(params?.teamId)?params.teamId.toLowerCase():undefined}
         tenantSlug={access.tenantSlug}
         tenantDisplayName={access.request.tenantDisplayName}
         tenantTimezone={access.request.tenantTimezone}
@@ -132,6 +135,7 @@ export default async function StudentResultsRoute({ searchParams }: ResultPagePr
       selectedSport={displayFilter(params, "sport")}
       selectedCompetition={displayFilter(params, "competition")}
       selectedTeam={displayFilter(params, "team")}
+        selectedTeamId={isUuid(params?.teamId)?params.teamId.toLowerCase():undefined}
       tenantSlug={access.tenantSlug}
       tenantDisplayName={access.request.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}

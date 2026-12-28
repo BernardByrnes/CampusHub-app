@@ -63,6 +63,7 @@ export type ResultListOptions = Readonly<{
   sportName?: string;
   competitionName?: string;
   teamName?: string;
+  teamId?: string;
   limit?: number;
 }>;
 
@@ -73,6 +74,8 @@ export type ResultListItem = Readonly<{
   competitionName: string;
   homeTeamName: string;
   awayTeamName: string;
+  homeTeamId?: string;
+  awayTeamId?: string;
   campusLabel: string;
   startsAt: Date;
   venue: string;
@@ -151,6 +154,8 @@ type ResultListQueryRow = Readonly<{
   competitionName: string;
   homeTeamName: string;
   awayTeamName: string;
+  homeTeamId?: string;
+  awayTeamId?: string;
   campusLabel: string;
   startsAt: Date;
   venue: string;
@@ -183,6 +188,10 @@ function resultListQuery(
     );
   }
 
+  if (options.teamId !== undefined) {
+    clauses.push(or(eq(fixtures.homeTeamId, options.teamId), eq(fixtures.awayTeamId, options.teamId))!);
+  }
+
   const query = executor
     .select({
       result: results,
@@ -191,6 +200,8 @@ function resultListQuery(
       competitionName: competitions.name,
       homeTeamName: homeTeams.name,
       awayTeamName: awayTeams.name,
+      homeTeamId: fixtures.homeTeamId,
+      awayTeamId: fixtures.awayTeamId,
       campusLabel: campuses.label,
       startsAt: fixtures.startsAt,
       venue: fixtures.venue,
@@ -256,6 +267,7 @@ function toManagedResultListItem(
     competitionName: row.competitionName,
     homeTeamName: row.homeTeamName,
     awayTeamName: row.awayTeamName,
+    ...(isUuid(row.homeTeamId)&&isUuid(row.awayTeamId)&&row.homeTeamId!==row.awayTeamId?{homeTeamId:row.homeTeamId,awayTeamId:row.awayTeamId}:{}),
     campusLabel: row.campusLabel,
     startsAt: row.startsAt,
     venue: row.venue,
@@ -512,7 +524,8 @@ export class DrizzleResultRepository {
   ): Promise<readonly ManagedResultListItem[]> {
     if (
       !isUuid(tenantId) ||
-      (options.fixtureId !== undefined && !isUuid(options.fixtureId))
+      (options.fixtureId !== undefined && !isUuid(options.fixtureId)) ||
+      (options.teamId !== undefined && !isUuid(options.teamId))
     ) {
       return [];
     }
@@ -548,6 +561,7 @@ export class DrizzleResultRepository {
     if (
       !isUuid(tenantId) ||
       (options.fixtureId !== undefined && !isUuid(options.fixtureId)) ||
+      (options.teamId !== undefined && !isUuid(options.teamId)) ||
       (boundary !== undefined &&
         (!isUuid(boundary.resultId) ||
           parseResultRevisionBoundary(boundary.version) === null))

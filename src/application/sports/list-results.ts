@@ -32,6 +32,8 @@ export type StudentResultItem = Readonly<{
   competitionName: string;
   homeTeamName: string;
   awayTeamName: string;
+  homeTeamId?: string;
+  awayTeamId?: string;
   campusLabel: string;
   startsAt: Date;
   venue: string;
@@ -128,18 +130,19 @@ function parseName(value: unknown): string | undefined | null {
   return normalized.length === 0 ? undefined : normalized.length <= 120 ? normalized : null;
 }
 
-function parseFilters(value: unknown): { fixtureId?: string; sportName?: string; competitionName?: string; teamName?: string; limit?: number } | null {
+function parseFilters(value: unknown): { fixtureId?: string; sportName?: string; competitionName?: string; teamName?: string; teamId?: string; limit?: number } | null {
   if (value === undefined) return {};
   if (!isRecord(value)) return null;
-  const allowed = ["sportName", "competitionName", "teamName", "fixtureId", "limit"];
+  const allowed = ["sportName", "competitionName", "teamName", "teamId", "fixtureId", "limit"];
   if (Object.keys(value).some((key) => !allowed.includes(key))) return null;
   const sportName = parseName(value.sportName);
   const competitionName = parseName(value.competitionName);
   const teamName = parseName(value.teamName);
+  const teamId = value.teamId === undefined ? undefined : isUuid(value.teamId) ? value.teamId.toLowerCase() : null;
   const fixtureId = value.fixtureId === undefined ? undefined : isUuid(value.fixtureId) ? value.fixtureId : null;
   const limit = parseResultHistoryLimit(value.limit);
-  if (sportName === null || competitionName === null || teamName === null || fixtureId === null || limit === null) return null;
-  return { sportName, competitionName, teamName, fixtureId, limit };
+  if (sportName === null || competitionName === null || teamName === null || teamId === null || fixtureId === null || limit === null) return null;
+  return { sportName, competitionName, teamName, ...(teamId!==undefined?{teamId}:{}), fixtureId, limit };
 }
 
 function parseStudentResultCursor(
@@ -185,6 +188,7 @@ function toStudentItem(item: ResultListItem): StudentResultItem {
     competitionName: item.competitionName,
     homeTeamName: item.homeTeamName,
     awayTeamName: item.awayTeamName,
+    ...(isUuid(item.homeTeamId)&&isUuid(item.awayTeamId)&&item.homeTeamId!==item.awayTeamId?{homeTeamId:item.homeTeamId,awayTeamId:item.awayTeamId}:{}),
     campusLabel: item.campusLabel,
     startsAt: item.startsAt,
     venue: item.venue,
@@ -224,6 +228,7 @@ export class ListResultsService {
     if (filters === null) return denied("INVALID_INPUT");
     try {
       const items = await this.dependencies.results.listPublishedResultsForTenant(input.requestedTenantId, filters);
+      if(filters.teamId!==undefined&&items.some(item=>item.result.tenantId!==input.requestedTenantId||!isUuid(item.homeTeamId)||!isUuid(item.awayTeamId)||item.homeTeamId===item.awayTeamId||(item.homeTeamId!==filters.teamId&&item.awayTeamId!==filters.teamId)))return denied("PERSISTENCE_FAILED");
       return { outcome: "READY", items: items.map(toStudentItem) };
     } catch { return denied("PERSISTENCE_FAILED"); }
   }
@@ -254,6 +259,7 @@ export class ListResultsService {
           ? { outcome: "INVALID_CURSOR" }
           : denied("PERSISTENCE_FAILED");
       }
+      if(filters.teamId!==undefined&&page.items.some(item=>item.result.tenantId!==input.requestedTenantId||!isUuid(item.homeTeamId)||!isUuid(item.awayTeamId)||item.homeTeamId===item.awayTeamId||(item.homeTeamId!==filters.teamId&&item.awayTeamId!==filters.teamId)))return denied("PERSISTENCE_FAILED");
       return {
         outcome: "READY",
         items: page.items.map(toStudentItem),

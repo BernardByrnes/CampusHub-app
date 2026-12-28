@@ -1192,3 +1192,20 @@ describe("scheduled fixtures from a published result",()=>{
     }
   });
 });
+
+it("shows exact team-link focus, score comparison and preserves the ID through page/history navigation",()=>{
+  const homeTeamId="00000000-0000-4000-8000-000000000021",awayTeamId="00000000-0000-4000-8000-000000000022";
+  const row={...result,homeTeamId,awayTeamId,homeScore:2,awayScore:1};
+  const props={tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"Africa/Kampala",items:[row]};
+  const general=renderToStaticMarkup(<StudentResultsPage {...props}/>);
+  expect(general).toContain("teamId="+homeTeamId);expect(general).toContain("teamId="+awayTeamId);
+  expect(general).not.toContain("Team results: Campus United");
+  const selected=renderToStaticMarkup(<StudentResultsPage {...props} selectedTeamId={homeTeamId} nextCursor={row.resultId+".1"}/>);
+  expect(selected).toContain("Team results: Campus United");expect(selected).toContain("Not official standings or tournament points.");
+  expect(selected).toContain('name="teamId" value="'+homeTeamId+'"');expect(selected).toContain("Higher score");
+  expect(selected).toContain("teamId="+homeTeamId+"&amp;cursor=");
+  expect(selected).toContain("/history?tenant=campus-a&amp;teamId="+homeTeamId);
+  expect(renderToStaticMarkup(<StudentResultsPage {...props} selectedTeamId={awayTeamId} invalidPage/>)).not.toContain("Team results: Rivals");
+  const wrong=renderToStaticMarkup(<StudentResultsPage {...props} items={[]} selectedTeamId={awayTeamId}/>);
+  expect(wrong).not.toContain("Team results: Rivals");
+});
