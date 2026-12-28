@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ResolvedTenantReadFacts } from "@/domain/authorization/publication-read-contract";
 import type { ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
 import type { Organiser } from "@/domain/organisers/organisers";
+import type { MembershipAudienceFacts } from "@/domain/membership/membership-audience";
 import type { EventRecord } from "@/server/repositories/event-repository";
 import { ReadEventService } from "./read-events";
 
@@ -163,4 +164,45 @@ it("limits recent-past Discover to derived-past ordinary publications", async ()
   });
   const result = await reader.listEvents({ tenantId: TENANT_ID, viewer: publicViewer, tenantFacts: facts, now: NOW, surface: "discover", includePast: true, pastOnly: true });
   expect(result).toMatchObject({ outcome: "OK", items: [{ id: EVENT_ID, past: true }] });
+});
+
+describe("collection request-scoped current membership audience facts",()=>{
+  const memberId="77777777-7777-4777-8777-777777777777",otherMember="88888888-8888-4888-8888-888888888888";
+  const ownViewer:ResourceReadViewer={kind:"membership",context:{tenantId:TENANT_ID,tenantStatus:"active",membershipId:memberId,
+    identitySubjectId:"99999999-9999-4999-8999-999999999999",assuranceLevel:"L2",membershipStatus:"verified"}};
+  const otherCampus="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  function memberFacts(campus:string,id=memberId,tenantId=TENANT_ID):MembershipAudienceFacts{
+    return {membershipId:id,tenantId,campus:{value:campus,provenance:"institution_verified"},residence:{state:"unknown",residenceId:null,provenance:"optional"}};
+  }
+  function targeted(id:string,campus:string):EventRecord{
+    const source=record({id,visibility:"MEMBERS",audienceMode:"targeted"});
+    return {...source,audience:{eventId:id,tenantId:TENANT_ID,mode:"targeted",groups:[{dimension:"campus",provenancePolicy:"authoritative_only",campusIds:[campus]}]}};
+  }
+  const otherId="22222222-2222-4222-8222-222222222223",ordinaryId="22222222-2222-4222-8222-222222222224";
+  const own=targeted(EVENT_ID,CAMPUS_ID),other=targeted(otherId,otherCampus),ordinary=record({id:ordinaryId,visibility:"MEMBERS"});
+  const foreign=record({tenantId:OTHER_TENANT_ID});
+  const input={tenantId:TENANT_ID,viewer:ownViewer,tenantFacts:facts,now:NOW,surface:"discover" as const,limit:50};
+  it("loads the exact own current audience facts once per list and refreshes on the next request",async()=>{
+    const lookup=vi.fn().mockResolvedValueOnce(memberFacts(CAMPUS_ID)).mockResolvedValueOnce(memberFacts(otherCampus));
+    const reader=new ReadEventService({events:{findEventByIdForTenant:async()=>null,listEventsForTenant:async()=>[own,other,ordinary,foreign]},memberships:{findMembershipAudienceFactsByIdForTenant:lookup}});
+    await expect(reader.listEvents(input)).resolves.toMatchObject({outcome:"OK",items:[{id:EVENT_ID},{id:ordinaryId}]});
+    expect(lookup.mock.calls).toEqual([[TENANT_ID,memberId]]);
+    await expect(reader.listEvents(input)).resolves.toMatchObject({outcome:"OK",items:[{id:otherId},{id:ordinaryId}]});
+    expect(lookup.mock.calls).toEqual([[TENANT_ID,memberId],[TENANT_ID,memberId]]);
+  });
+  it("does not trust a non-own or foreign returned membership fact for targeted read",async()=>{
+    const lookup=vi.fn().mockResolvedValueOnce(memberFacts(CAMPUS_ID,otherMember)).mockResolvedValueOnce(memberFacts(CAMPUS_ID,memberId,OTHER_TENANT_ID));
+    const reader=new ReadEventService({events:{findEventByIdForTenant:async()=>own,listEventsForTenant:async()=>[own,ordinary]},memberships:{findMembershipAudienceFactsByIdForTenant:lookup}});
+    await expect(reader.listEvents(input)).resolves.toMatchObject({outcome:"OK",items:[{id:ordinaryId}]});
+    await expect(reader.getEventForRead({...input,eventId:EVENT_ID})).resolves.toEqual({outcome:"NOT_FOUND"});
+    expect(lookup).toHaveBeenCalledTimes(2);
+  });
+  it("does not read membership facts for anonymous, empty or invalid candidates",async()=>{
+    const lookup=vi.fn().mockResolvedValue(memberFacts(CAMPUS_ID));
+    const reader=new ReadEventService({events:{findEventByIdForTenant:async()=>null,listEventsForTenant:vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([foreign]).mockResolvedValueOnce([record()])},memberships:{findMembershipAudienceFactsByIdForTenant:lookup}});
+    await expect(reader.listEvents(input)).resolves.toEqual({outcome:"OK",items:[]});
+    await expect(reader.listEvents(input)).resolves.toEqual({outcome:"OK",items:[]});
+    await expect(reader.listEvents({...input,viewer:publicViewer})).resolves.toMatchObject({outcome:"OK",items:[{id:EVENT_ID}]});
+    expect(lookup).not.toHaveBeenCalled();
+  });
 });

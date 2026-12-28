@@ -102,20 +102,24 @@ function viewerTenant(viewer: ResourceReadViewer): string {
   return viewer.kind === "anonymous" ? viewer.tenantId : viewer.context.tenantId;
 }
 
-function factsForViewer(
+async function factsForViewer(
   viewer: ResourceReadViewer,
   tenantId: string,
   memberships: EventReadServiceDependencies["memberships"],
 ) {
-  return viewer.kind === "membership"
-    ? memberships.findMembershipAudienceFactsByIdForTenant(tenantId, viewer.context.membershipId)
-    : Promise.resolve(null);
+  if(viewer.kind!=="membership")return null;
+  const membershipId=viewer.context.membershipId;
+  const facts=await memberships.findMembershipAudienceFactsByIdForTenant(tenantId,membershipId);
+  // Treat inconsistent returned identity or tenant as unavailable, never as a
+  // usable audience fact. The trusted request context remains the authority.
+  return facts!==null&&facts?.tenantId===tenantId&&facts.membershipId===membershipId?facts:null;
 }
 
 async function allowed(
   record: EventRecord,
   input: EventReadInput | EventCollectionInput,
   dependencies: EventReadServiceDependencies,
+  readFacts:()=>ReturnType<typeof factsForViewer>=()=>factsForViewer(input.viewer,input.tenantId,dependencies.memberships),
 ): Promise<boolean> {
   if (!isResourceReadViewer(input.viewer) || viewerTenant(input.viewer) !== input.tenantId || input.tenantFacts.tenantId !== input.tenantId || record.event.tenantId !== input.tenantId || record.event.lifecycle === "draft") return false;
   if (record.event.organiserId === null) {
@@ -130,7 +134,7 @@ async function allowed(
   }
   const past = isEventPast(record.event, input.now);
   if (past && !input.includePast) return false;
-  const audienceFacts = await factsForViewer(input.viewer, input.tenantId, dependencies.memberships);
+  const audienceFacts = await readFacts();
   return authorizeEventDetailRead({
     record,
     viewer: input.viewer,
@@ -159,8 +163,13 @@ export class ReadEventService {
     const options: EventListOptions = { now: input.now, surface: input.surface, campusId: input.campusId, visibility: input.visibility, limit: input.limit, includePast: effectiveInput.includePast, ...(pastOnly ? { pastOnly: true } : {}) };
     const records = await this.dependencies.events.listEventsForTenant(input.tenantId, options);
     const items: EventReadProjection[] = [];
+    // One lazy current fact snapshot for this exact viewer and one collection
+    // invocation only. No cross-request/member/tenant cache and no change to
+    // canonical item policy or detail read freshness.
+    let factsPromise:ReturnType<typeof factsForViewer>|undefined;
+    const readFacts=()=>factsPromise??=factsForViewer(input.viewer,input.tenantId,this.dependencies.memberships);
     for (const record of records) {
-      if (!(await allowed(record, effectiveInput, this.dependencies))) continue;
+      if (!(await allowed(record, effectiveInput, this.dependencies,readFacts))) continue;
       const item = project(record, input.now);
       if (item !== null && (!pastOnly || (item.lifecycle === "published" && item.past))) items.push(item);
     }
