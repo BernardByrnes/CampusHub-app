@@ -152,7 +152,7 @@ export const APPROVED_GLOBAL_NON_TENANT_CONTRACTS = {
   },
   "global.migrations": {
     category: "migration",
-    implementationPath: "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
+    implementationPath: "drizzle/0031_quiz_source_isolation_review_candidate.sql",
   },
   "fixtures.services.factory": {
     category: "infrastructure",
@@ -3478,8 +3478,8 @@ export const tenantSurfaceRegistry = [
   {
     id: "global.migrations",
     category: "migration",
-    implementationPath: "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
-    surface: "Drizzle migration history through 0030 (Quiz and Sponsorship local candidates including dormant capability/audit vocabulary, unapplied outside disposable tests)",
+    implementationPath: "drizzle/0031_quiz_source_isolation_review_candidate.sql",
+    surface: "Drizzle migration history through 0031 (adds a narrow Quiz source trigger isolation correction; still a local exact candidate)",
     tenantScope: "GLOBAL_NON_TENANT",
     isolationStrategy: "Migration files change schema ownership constraints and do not serve runtime resource data.",
     requiredNegativeTestIds: [],
@@ -3516,8 +3516,9 @@ export const tenantSurfaceRegistry = [
       "drizzle/0028_quiz_persistence_review_candidate.sql",
       "drizzle/0029_sponsorship_persistence_review_candidate.sql",
       "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
+      "drizzle/0031_quiz_source_isolation_review_candidate.sql",
     ],
-    migrationHead: "drizzle/0030_sponsorship_authority_audit_review_candidate.sql",
+    migrationHead: "drizzle/0031_quiz_source_isolation_review_candidate.sql",
   },
   {
     id: "organisers.persistence",
