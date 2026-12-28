@@ -15,6 +15,7 @@ import {localRegistrationFixture} from "@/server/auth/local-registration-fixture
 import {localTenantSetupFixture} from "@/server/tenancy/local-tenant-setup-fixture";
 import {localGovernanceFixture} from "@/server/governance/local-governance-fixture";
 import {localOpportunityFixture} from "@/server/opportunities/local-opportunity-fixture";
+import {localModerationFixture} from "@/server/publications/local-moderation-fixture";
 import {localAffiliationActor,localAffiliationFixture} from "@/server/membership/local-affiliation-fixture";
 
 export default async function SelectUniversityPage() {
@@ -47,6 +48,7 @@ export default async function SelectUniversityPage() {
   const setup=setupView?.status==="ready"?setupView:null;
   const governance=localGovernanceFixture()?await (await import("@/server/governance/local-governance")).readLocalGovernance(await headers()):null;
   const opportunity=localOpportunityFixture()?await (await import("@/server/opportunities/local-opportunity-review")).readLocalOpportunityReview(await headers()):null;
+  const reportAdmin=localModerationFixture()?await (await import("@/server/publications/local-moderation")).readLocalModerationView(await headers(),undefined,"admin"):null;
   const analyticsActor=localGuildAnalyticsFixture()?await localGuildAnalyticsActor(await headers()):null;
 
   return (
@@ -54,7 +56,8 @@ export default async function SelectUniversityPage() {
       choices={result.status === "READY" ? result.choices : []}
       incomplete={result.status === "READY" && result.incomplete}
       unavailable={result.status === "UNAVAILABLE"}
-      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue || bulk || affiliationActor || integratedDerived || renewalReviewer || setup || governance || opportunity ? { extra: <div className="grid gap-3">
+      {...(showJoin || showSecurity || showPendingRequest || reviewActor || analyticsActor || roster || catalogue || bulk || affiliationActor || integratedDerived || renewalReviewer || setup || governance || opportunity || reportAdmin ? { extra: <div className="grid gap-3">
+          {reportAdmin && <Link href={"/reports-admin?tenant="+encodeURIComponent(reportAdmin.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">University Reports</Link>}
           {opportunity&&<Link href={"/publisher/opportunity-review?tenant="+encodeURIComponent(opportunity.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Opportunity review</Link>}
           {governance&&<Link href={"/university-admin?tenant="+encodeURIComponent(governance.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">University admin</Link>}
           {setup && <Link href={"/tenant-setup?tenant="+encodeURIComponent(setup.tenant)} prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 text-center font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2">Fictional university setup</Link>}

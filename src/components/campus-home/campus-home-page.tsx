@@ -30,6 +30,7 @@ export function CampusHomePage({
   localSponsorCard,
   localNotificationUnread,
   showLocalProfile = false,
+  showLocalReports = false,
 }: Readonly<{
   tenantSlug: string;
   tenantDisplayName: string;
@@ -47,6 +48,7 @@ export function CampusHomePage({
   localSponsorCard?: SponsorshipCard;
   localNotificationUnread?: number;
   showLocalProfile?: boolean;
+  showLocalReports?: boolean;
 }>) {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
@@ -78,6 +80,7 @@ export function CampusHomePage({
             </Link>}
             {showLocalProfile&&<Link href={"/profile?tenant="+encodeURIComponent(tenantSlug)} prefetch={false}
               className="inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Your profile</Link>}
+            {showLocalReports&&<Link href={"/my-reports?tenant="+encodeURIComponent(tenantSlug)} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline">My reports</Link>}
             <StudentUniversitySwitchLink />
             <form action={signOutAction}>
               <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />

@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
+import {localModerationConfigured,localModerationFixture} from "@/server/publications/local-moderation-fixture";
 import { localPublicationFixture } from "@/server/publications/local-publication-fixture";
 import type { PublicationContentExposure } from "@/domain/authorization/publication-read-contract";
 
@@ -28,6 +29,15 @@ function createPublicationExposureResolver(): PublicationExposureResolver {
       const outcomes = new Map<string, PublicationContentExposure>(
         publications.map(publication=>[publication.id,"READABLE"]),
       );
+      const moderation=localModerationFixture();
+      if(localModerationConfigured()&&!moderation)return new Map(publications.map(p=>[p.id,"SUPPRESSED" as const]));
+      if(moderation){
+        const {readLocalModerationExposure}=await import("@/server/publications/local-moderation");
+        for(const publication of publications){
+          if(moderation.plans.some(p=>p.tenantId===publication.tenantId&&p.noticeIds.includes(publication.id))&&!await readLocalModerationExposure(publication.tenantId,publication.id))outcomes.set(publication.id,"SUPPRESSED");
+        }
+        return outcomes;
+      }
       const fixture=localPublicationFixture();
       if(!fixture?.revisionEnabled||fixture.reportEnabled)return outcomes;
       for(const publication of publications){

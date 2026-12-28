@@ -5648,6 +5648,24 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Only current signed verified-email own pending fixed fictional university public notices, no private scope.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...(["localModerationConfigured","localModerationFixture"] as const).map(operation=>({
+    id:`moderation.${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/publications/local-moderation-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Only exclusive disposable development role, exact two campus plans and disjoint fictional subjects/notice IDs.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["readLocalModerationView","readLocalModerationNotice","actLocalModeration","readLocalModerationExposure"] as const).map(operation=>({
+    id:`moderation.${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/publications/local-moderation.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact local current signed actor and scoped own case/notice, current MFA reviewer and conflict exclusion, immutable disposition/hold; no reporter identity or real authority.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  {
+    id:"moderation.student-own-report-page",category:"route",implementationPath:"src/app/(student)/my-reports/page.tsx",operation:"default",surface:"GET /my-reports",tenantScope:"TENANT_SCOPED",isolationStrategy:"Own current selected fictional student only, minimal confidential case receipts and exact admin complaint submission.",requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"moderation.admin-queue-page",category:"route",implementationPath:"src/app/(student)/reports-admin/page.tsx",operation:"default",surface:"GET /reports-admin",tenantScope:"TENANT_SCOPED",isolationStrategy:"Only exact current MFA fictional own-campus reviewer, no self-conflict or raw reporter information.",requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   {
     id: "global.auth.sign-out",
     category: "application_service",

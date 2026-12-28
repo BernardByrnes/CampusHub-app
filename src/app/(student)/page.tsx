@@ -1,4 +1,6 @@
 import { cache } from "react";
+import {headers} from "next/headers";
+import {localModerationFixture} from "@/server/publications/local-moderation-fixture";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
@@ -232,6 +234,7 @@ export default async function StudentHomePage({
     );
   }
 
+  const moderation=localModerationFixture()?await (await import("@/server/publications/local-moderation")).readLocalModerationView(await headers(),access.tenantSlug,"student"):null;
   const sponsorship=!browse&&localSponsorFixture()?await import("@/server/sponsorship/local-sponsorship"):null;
   const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
   const poll=localPollFixture(),ownPoll=poll?.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
@@ -250,6 +253,7 @@ export default async function StudentHomePage({
       {...(localSaveFixture() ? {showLocalSave:true}: {})}
       {...(unread!==null?{localNotificationUnread:unread}:{})}
       {...(profilePlan||ownAffiliation?{showLocalProfile:true}:{})}
+      {...(moderation?{showLocalReports:true}:{})}
       {...(sponsorAdmin ? {showLocalSponsorAdmin:true}: {})}
       {...(localSponsorCard ? {localSponsorCard}: {})}
         items={result.items}
