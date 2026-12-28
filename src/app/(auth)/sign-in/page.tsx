@@ -56,6 +56,7 @@ export default function SignInPage() {
       <p className="mt-3 text-base leading-7 text-slate-700">
         {authContent.signIn.instruction}
       </p>
+      {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">Fictional local hosted-test proof. Use only the prepared fictional student accounts; no new registration or real student records.</p>}
       <div className="mt-8">
         {localRegistrationFixture()||localGovernanceFixture()||localOpportunityFixture()?<LocalRegistrationSignIn/>:<SignInForm/>}
           {localRegistrationFixture()&&<div className="mt-4 grid gap-2"><Link href="/registration" prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 font-semibold">Create a fictional account</Link><Link href="/registration?mode=reset_request" prefetch={false} className="inline-flex min-h-11 items-center font-semibold underline">Recover password</Link></div>}
