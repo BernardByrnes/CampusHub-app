@@ -23,3 +23,24 @@ export function parseCatalogueChange(raw:unknown){
  if(programme&&!retire?!schedule:a.schedule!=="")return null;
  return {tenant:a.tenant,operation,resourceId:create?null:a.resourceId as string,facultyId:operation==="create_programme"?a.facultyId as string:null,version:create?null:version,label,schedule};
 }
+
+
+// Client-side browse only: these are the displayed labels/statuses from the existing
+// already-authorized catalogue. Matching never reads or writes a resource.
+export type CatalogueBrowseStatus="active"|"inactive";
+export type CatalogueBrowseFilter="all"|CatalogueBrowseStatus;
+export type CatalogueBrowseEntry=Readonly<{label:string;status:CatalogueBrowseStatus}>;
+export type CatalogueBrowseGroup=CatalogueBrowseEntry&Readonly<{programmes:readonly CatalogueBrowseEntry[]}>;
+const browseLabel=(s:string)=>s.normalize("NFKC").trim().replace(/\s+/g," ").toLocaleLowerCase("en");
+export function filterCatalogueBrowse(groups:readonly CatalogueBrowseGroup[],query:string,status:CatalogueBrowseFilter){
+  const term=browseLabel(query);
+  const includes=(s:string)=>browseLabel(s).includes(term);
+  const statusMatches=(s:CatalogueBrowseStatus)=>status==="all"||status===s;
+  const matches=groups.map(group=>{
+    const labelMatches=includes(group.label);
+    const facultyMatch=labelMatches&&statusMatches(group.status);
+    const programmeMatches=group.programmes.map(p=>(labelMatches||includes(p.label))&&statusMatches(p.status));
+    return {visible:facultyMatch||programmeMatches.some(Boolean),facultyMatch,programmeMatches};
+  });
+  return {groups:matches,visibleGroups:matches.filter(g=>g.visible).length,matchingProgrammes:matches.reduce((n,g)=>n+g.programmeMatches.filter(Boolean).length,0)};
+}
