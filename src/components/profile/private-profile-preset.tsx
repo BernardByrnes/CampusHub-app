@@ -48,16 +48,16 @@ export function PrivateProfilePreset({scope}:{scope:string}){
     <fieldset className="mt-5 min-w-0">
       <legend className="font-semibold">Avatar</legend>
       <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
-        {PROFILE_AVATARS.map(avatar=><label key={avatar} className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-slate-300 p-3 text-sm font-medium wrap-anywhere">
-          <input type="radio" name="private-avatar" value={avatar} checked={preset.avatar===avatar} onChange={()=>choose({...preset,avatar})} className="size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><Avatar name={avatar}/>{avatars[avatar].label}
+        {PROFILE_AVATARS.map(avatar=><label key={avatar} className="flex min-h-11 min-w-0 cursor-pointer flex-wrap items-center gap-3 rounded-lg border border-slate-300 p-3 text-sm font-medium wrap-anywhere">
+          <input type="radio" name="private-avatar" value={avatar} checked={preset.avatar===avatar} onChange={()=>choose({...preset,avatar})} className="size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><Avatar name={avatar}/><span className="min-w-0 flex-1 basis-20 wrap-anywhere">{avatars[avatar].label}</span>
         </label>)}
       </div>
     </fieldset>
     <fieldset className="mt-5 min-w-0">
       <legend className="font-semibold">Personal accent</legend>
       <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
-        {PROFILE_ACCENTS.map(accent=><label key={accent} className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-slate-300 p-3 text-sm font-medium wrap-anywhere">
-          <input type="radio" name="private-accent" value={accent} checked={preset.accent===accent} onChange={()=>choose({...preset,accent})} className="size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><span aria-hidden="true" className={"size-6 shrink-0 rounded-full border-2 "+accents[accent].className}/>{accents[accent].label}
+        {PROFILE_ACCENTS.map(accent=><label key={accent} className="flex min-h-11 min-w-0 cursor-pointer flex-wrap items-center gap-3 rounded-lg border border-slate-300 p-3 text-sm font-medium wrap-anywhere">
+          <input type="radio" name="private-accent" value={accent} checked={preset.accent===accent} onChange={()=>choose({...preset,accent})} className="size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><span aria-hidden="true" className={"size-6 shrink-0 rounded-full border-2 "+accents[accent].className}/><span className="min-w-0 flex-1 basis-20 wrap-anywhere">{accents[accent].label}</span>
         </label>)}
       </div>
     </fieldset>
