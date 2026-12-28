@@ -3,6 +3,12 @@ import {provisionalPlayLevel} from "@/domain/xp/play-level";
 const labels={EVENT_RSVP:"Event RSVP",DAILY_QUIZ:"Daily Quiz",CORRECTION:"XP adjustment",REVERSAL:"XP correction"} as const;
 export function PlayProgress({summary}:{summary:OwnXpSummary}){
  const level=provisionalPlayLevel(summary.totalXp);
+ const next=level&&level.nextThreshold!==null&&level.remaining!==null?{
+  number:level.level+1,
+  span:level.nextThreshold-level.currentThreshold,
+  earned:level.nextThreshold-level.currentThreshold-level.remaining,
+  remaining:level.remaining,
+ }:null;
  return <section aria-labelledby="own-xp-heading" className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 wrap-anywhere sm:p-6">
   <div className="flex flex-wrap items-start justify-between gap-3">
    <div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-800">Only you can see this</p><h2 id="own-xp-heading" className="mt-1 text-2xl font-bold">Your XP &amp; level</h2></div>
@@ -14,8 +20,15 @@ export function PlayProgress({summary}:{summary:OwnXpSummary}){
     <progress aria-label="XP earned today" value={summary.awardedToday} max={summary.dailyCap} className="mt-3 h-2.5 w-full accent-emerald-700"/>
     <p className="mt-1 text-sm text-slate-700">{summary.remainingToday} XP left today.</p></div>
   </dl>
-  {level&&<p className="mt-3 text-sm leading-6 text-slate-700">{level.nextThreshold!==null?
-    `${level.remaining} XP to preview Level ${level.level+1}.`:"You’ve reached the highest preview level."} Level thresholds are provisional in this local workspace; no reward or access depends on them.</p>}
+   {next&&<section aria-labelledby="own-next-level-heading" className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1">
+     <h3 id="own-next-level-heading" className="font-semibold">Next preview level</h3>
+     <p className="text-sm font-semibold text-emerald-950">{next.remaining} XP to preview Level {next.number}.</p>
+    </div>
+    <progress aria-label={`XP progress toward preview Level ${next.number}`} aria-describedby="own-next-level-detail" value={next.earned} max={next.span} className="mt-2 h-2.5 w-full accent-emerald-700"/>
+    <p id="own-next-level-detail" className="mt-2 text-sm text-slate-700">{next.earned} of {next.span} XP within your current level.</p>
+   </section>}
+   {level&&<p className="mt-3 text-sm leading-6 text-slate-700">{!next&&"You’ve reached the highest preview level. "}Level thresholds are provisional in this local workspace; no reward or access depends on them.</p>}
   {summary.cappedAwardToday&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">An activity exceeded your remaining daily XP. The activity still counts, but no XP was added for that award.</p>}
   <h3 className="mt-6 text-lg font-semibold">Recent XP</h3>
   {summary.recent.length===0?<p className="mt-2 text-sm text-slate-700">No XP activity yet. Join in to earn XP.</p>:<ul className="mt-2 divide-y divide-slate-200">

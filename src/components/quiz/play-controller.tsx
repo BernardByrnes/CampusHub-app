@@ -8,10 +8,10 @@ import type {QuizRepositoryOutcome} from "@/server/repositories/quiz-repository"
 
 type Open=Extract<QuizRepositoryOutcome,{kind:"STARTED"|"RESUMED"}>;
 type Submission={editionId:string;command:Open["attempt"]&{key:string;answers:{questionId:string;optionId:string}[]}};
-const resultState=(outcome:QuizRepositoryOutcome)=>"result" in outcome?{kind:"result",result:outcome.result} as const:null;
+const resultState=(outcome:QuizRepositoryOutcome)=>"result" in outcome?{kind:"result",result:outcome.result,recorded:outcome.kind!=="COMPLETED"} as const:null;
 export function PlayController({view,start,submit}:{view:PlayView;start:(choice:"today"|"grace")=>Promise<PlayActionResult>;
  submit:(editionId:string,command:unknown)=>Promise<PlayActionResult>}){
- const [summary,setSummary]=useState(view.summary),[flow,setFlow]=useState<DailyQuizPresentationState>(view.currentResult?{kind:"result",result:view.currentResult}:view.edition?{kind:"ready"}:{kind:"unavailable"});
+ const [summary,setSummary]=useState(view.summary),[flow,setFlow]=useState<DailyQuizPresentationState>(view.currentResult?{kind:"result",result:view.currentResult,recorded:true}:view.edition?{kind:"ready"}:{kind:"unavailable"});
  const [notice,setNotice]=useState(view.currentResult?"Your recorded result for today.":""),[pending,setPending]=useState(false),[uncertain,setUncertain]=useState(false);
  const open=useRef<{editionId:string;attempt:Open}|null>(null),answers=useRef<Record<string,string>>({}),receipt=useRef<Submission|null>(null),busy=useRef(false);
  const retryHeading=useRef<HTMLHeadingElement>(null),editingReview=useRef(false);

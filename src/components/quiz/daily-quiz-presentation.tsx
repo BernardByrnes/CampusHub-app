@@ -24,7 +24,7 @@ export type DailyQuizPresentationState =
   | Readonly<{ kind: "ready" }>
   | Readonly<{ kind: "question"; number: QuestionNumber; question: QuizQuestionView; selectedOptionId: string | null; pending: boolean; reviewEdit?: boolean }>
   | Readonly<{ kind: "review"; answers: readonly Readonly<{ number: QuestionNumber; question: string; selectedAnswer: string }>[] }>
-  | Readonly<{ kind: "result"; result: QuizResultView }>
+  | Readonly<{ kind: "result"; result: QuizResultView; recorded?: boolean }>
   | Readonly<{ kind: "unavailable" }>;
 
 const primary = "inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-800 px-5 py-3 text-base font-semibold text-white hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-900 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600 sm:w-auto";
@@ -143,8 +143,9 @@ export function DailyQuizPresentation({
                 <p className="mt-1 text-3xl font-bold text-slate-950">{state.result.correct}/{state.result.questions}</p>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-white p-4">
-                <p className="text-sm font-semibold text-slate-700">XP earned</p>
+                <p className="text-sm font-semibold text-slate-700">XP from this quiz</p>
                 <p className="mt-1 text-3xl font-bold text-emerald-900">{state.result.xpDisposition==="PREVIOUSLY_CONSUMED" ? "0 new XP" : state.result.creditedXp>0 ? `+${state.result.creditedXp} XP` : "0 XP"}</p>
+                {state.recorded&&state.result.xpDisposition==="AWARD"&&state.result.creditedXp>0&&<p className="mt-2 text-sm leading-6 text-slate-700">This is the original award, not new XP.</p>}
               </div>
             </div>
             {state.result.xpDisposition==="CAPPED" ? <p className="mt-4 text-sm leading-6">Your quiz was worth {state.result.potentialXp} XP. This award would exceed the daily XP cap, so no XP was added. Your score is still recorded.</p> :

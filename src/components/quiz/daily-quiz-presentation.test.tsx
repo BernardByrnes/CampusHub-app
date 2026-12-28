@@ -52,6 +52,9 @@ describe("unmounted Daily Quiz presentation, no runtime authority",()=>{
   it("renders only caller-owned aggregate score and actual credit, distinct capped and previously credited states",()=>{
     const result={correct:4,questions:5 as const,potentialXp:9,creditedXp:9,previouslyCreditedXp:0,xpDisposition:"AWARD" as const};
     const award=html({kind:"result",result});expect(award).toContain("4/5");expect(award).toContain("+9 XP");
+    expect(award).toContain("XP from this quiz");expect(award).not.toContain("not new XP");
+    const recorded=html({kind:"result",result,recorded:true});
+    expect(recorded).toContain("+9 XP");expect(recorded).toContain("This is the original award, not new XP.");
     const capped=html({kind:"result",result:{...result,creditedXp:0,xpDisposition:"CAPPED"}});
     expect(capped).toContain("4/5");expect(capped).toContain("0 XP");expect(capped).toContain("daily XP cap");
     const previous=html({kind:"result",result:{...result,creditedXp:0,previouslyCreditedXp:5,xpDisposition:"PREVIOUSLY_CONSUMED"}});
@@ -60,6 +63,6 @@ describe("unmounted Daily Quiz presentation, no runtime authority",()=>{
   });
   it("unavailable is a neutral state without a partial game, award or source details",()=>{
     const unavailable=html({kind:"unavailable"});expect(unavailable).toContain("Quiz unavailable");
-    expect(unavailable).not.toMatch(/type="radio"|Start quiz|correctOptionId|sourceQuestion|XP earned/);
+    expect(unavailable).not.toMatch(/type="radio"|Start quiz|correctOptionId|sourceQuestion|XP from this quiz/);
   });
 });
