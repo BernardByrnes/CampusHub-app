@@ -217,4 +217,22 @@ describe("CampusHub real Auth handler behavior", () => {
       remainingSessions.some((row) => row.token === expiredToken),
     ).toBe(false);
   });
+  it("keeps a normal local session intact for an untrusted Origin and accepts its own sign-out",async()=>{
+    vi.useFakeTimers({toFake:["Date"]});
+    vi.setSystemTime(Date.now()+122_000);
+    const {auth,context,database}=await createAuthFixture();
+    const login=await signInRequest(auth,{email:"auth-behavior@example.invalid",password:FIXTURE_PASSWORD});
+    expect(login.status).toBe(200);
+    const cookie=sessionCookiePair(login,context.authCookies.sessionToken.name);
+    expect(database.session).toHaveLength(1);
+    const request=(origin:string)=>auth.handler(new Request(AUTH_URL+"/api/auth/sign-out",{
+      method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:"{}",
+    }));
+    const denied=await request("https://untrusted-origin.example.invalid");
+    expect(denied.status).toBe(403);
+    expect(database.session).toHaveLength(1);
+    const accepted=await request(AUTH_URL);
+    expect(accepted.status).toBe(200);
+    expect(database.session).toHaveLength(0);
+  },30000);
 });
