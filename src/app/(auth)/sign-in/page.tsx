@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {localRegistrationFixture} from "@/server/auth/local-registration-fixture";
@@ -29,10 +30,8 @@ function TransparencyLink() {
 export default function SignInPage() {
   if (getAuth() === null) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 px-6 py-16">
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
-          CampusHub
-        </p>
+      <main className="auth-screen mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 px-6 py-16">
+        <p className="brand-line"><Brand /></p>
         <h1 className="text-3xl font-semibold tracking-tight text-slate-950">
           {authContent.signIn.unavailableHeading}
         </h1>
@@ -45,10 +44,8 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
-      <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
-        CampusHub
-      </p>
+    <main className="auth-screen mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
+      <p className="brand-line"><Brand /></p>
       <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
         {authContent.signIn.heading}
       </h1>

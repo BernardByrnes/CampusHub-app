@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {headers} from "next/headers";
@@ -16,7 +17,7 @@ export default async function LocalGuildOverviewPage({searchParams}:{searchParam
  const data=await readLocalGuildAnalytics(await headers(),tenant);if(!data)notFound();
  const m=data.metrics;
  return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10"><div className="mx-auto max-w-4xl">
- <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div className="min-w-0"><p className="font-semibold uppercase tracking-wide text-slate-700">CampusHub</p><p className="text-sm text-slate-600 wrap-anywhere">{data.label}</p></div><StudentSessionActions/></header>
+ <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div className="min-w-0"><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600 wrap-anywhere">{data.label}</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold wrap-anywhere">Fictional Guild overview</h1><p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local test · Fictional data only. Fixed seven campus-days: {m.periodStart} to before {m.periodEnd} ({m.timezone}). Example test suppression floor {m.exampleFloor}; not a real-world reporting policy. No individual tracking, contact data or exports.</p>
  <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Aggregate membership and activity">
  <Metric label="Registered" value={m.registered} description="Non-closed ordinary fictional student membership records."/>

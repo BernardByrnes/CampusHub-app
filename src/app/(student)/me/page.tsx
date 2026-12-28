@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
@@ -23,7 +24,7 @@ export default async function StudentMeRoute({searchParams}:{searchParams?:Promi
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto max-w-3xl">
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="min-w-0"><p className="text-sm font-semibold uppercase tracking-widest text-slate-600">CampusHub</p><p className="mt-2 text-sm text-slate-600 wrap-anywhere">{saved.tenantDisplayName}</p></div>
+        <div className="min-w-0"><p className="brand-line"><Brand /></p><p className="mt-2 text-sm text-slate-600 wrap-anywhere">{saved.tenantDisplayName}</p></div>
         <StudentSessionActions/>
       </header>
       <CampusHomeNavigation tenantSlug={saved.tenantSlug} currentPage="me" showLocalSave/>

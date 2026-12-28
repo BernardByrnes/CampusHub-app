@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {headers} from "next/headers";
@@ -11,8 +12,8 @@ export default async function LocalPollPage({searchParams}:{searchParams?:Promis
  await connection();const q=await searchParams;if(q&&Object.keys(q).some(k=>k!=="tenant"))notFound();
  const tenant=typeof q?.tenant==="string"?q.tenant:q?.tenant===undefined?undefined:"",v=await readLocalPolls(await headers(),tenant);
  if(v.status!=="ready")notFound();
- return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
- <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest text-slate-700">CampusHub</p><p className="text-sm text-slate-600">{v.label}</p></div><StudentSessionActions/></header>
+ return <main className="poll-screen min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
+ <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">{v.label}</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold">Campus polls</h1><p className="my-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local test · Fictional polls only. One response per eligible student. No names, individual responses or live results. Closed totals may be withheld.</p>
  {v.canCreate&&<details className="mb-4 rounded-xl border border-slate-300 bg-white p-4"><summary className="min-h-11 cursor-pointer font-semibold">Create a poll</summary><LocalPollForm tenant={v.tenant} operation="create"/></details>}
  {!v.polls.length&&<p className="rounded-xl border border-slate-200 bg-white p-4">No polls are available at the moment.</p>}

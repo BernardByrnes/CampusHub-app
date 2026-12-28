@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "@/components/ui/brand";
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -38,9 +39,7 @@ export function SelectUniversityForm({
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
-      <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
-        CampusHub
-      </p>
+      <p className="brand-line"><Brand /></p>
       <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
         {authContent.universitySelection.heading}
       </h1>

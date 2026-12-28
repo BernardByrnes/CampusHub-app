@@ -1,4 +1,5 @@
 "use client";
+import { Celebration } from "@/components/ui/celebration";
 import {useActionState,useId} from "react";
 import {applyLocalPollAction,type LocalPollReceipt} from "@/server/polls/local-poll-actions";
 const initial:LocalPollReceipt={status:"idle",generation:0};
@@ -13,6 +14,7 @@ export function LocalPollForm({tenant,operation,poll}:{tenant:string;operation:"
  {operation==="vote"&&poll&&<fieldset className="min-w-0"><legend className="font-semibold">Choose one option</legend>{poll.options.map((o,i)=><label key={i} className="flex min-h-11 items-center gap-2 wrap-anywhere"><input type="radio" name="choice" value={i} required/>{o}</label>)}</fieldset>}
  <label className="flex min-h-11 items-start gap-2 text-sm"><input type="checkbox" name="confirmation" value="yes" required className="mt-1"/><span>{operation==="vote"?"I understand I can respond once and cannot change my response.":operation==="close"?"I understand this poll cannot be reopened.":"I confirm this action."}</span></label>
  <button type="submit" disabled={pending} className="min-h-11 rounded bg-slate-950 px-3 py-2 font-semibold text-white disabled:opacity-60">{pending?"Working…":label}</button>
+ {receipt.status==="voted" && !pending && <Celebration />}
  <p role="status" className="text-sm font-medium wrap-anywhere">{messages[receipt.status]}</p>
  </form>
 }

@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {connection} from "next/server";
@@ -17,7 +18,7 @@ export default async function LocalProfileReviewPage({searchParams}:{searchParam
  const c=view.case,current=c?.version===view.version,pending=current&&!c?.decision&&!!c;
  const canCorrect=view.lifecycle==="verified"&&(view.provenance==="institution_verified"||view.provenance==="roster_derived")&&view.year!==null&&view.years.some(y=>y!==view.year);
  return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10"><div className="mx-auto max-w-3xl">
- <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div className="min-w-0"><p className="font-semibold uppercase tracking-wide text-slate-700">CampusHub</p><p className="wrap-anywhere text-sm text-slate-600">{view.label}</p></div><StudentSessionActions/></header>
+ <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div className="min-w-0"><p className="brand-line"><Brand /></p><p className="wrap-anywhere text-sm text-slate-600">{view.label}</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold wrap-anywhere">{view.kind==="student"?"Membership review":"Fictional review workspace"}</h1><p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional accounts and evidence only. No real student verification or reviewer authority.</p>
  <section className="mt-5 rounded-xl border border-slate-200 bg-white p-4" aria-label="Current membership facts"><h2 className="text-xl font-semibold">Current membership</h2><p className="mt-2 font-semibold">{view.lifecycle==="verified"?"Current membership · Verified status":"Membership out of date · Guest access only"}</p>
  <p className="mt-2 text-sm">{profileAssuranceText(view.assurance).label} · {profileAssuranceText(view.assurance).description}</p>

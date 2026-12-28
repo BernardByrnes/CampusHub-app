@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {headers} from "next/headers";
@@ -24,8 +25,8 @@ export default async function LocalCatalogueSettingsPage({searchParams}:{searchP
      actions:p.status==="active"&&f.status==="active"?<><details className="mt-2"><summary className="cursor-pointer font-semibold">Edit programme</summary><LocalCatalogueChangeForm key={p.version+"edit"} tenant={view.tenant} operation="edit_programme" resourceId={p.id} version={p.version} initialLabel={p.label} initialSchedule={p.schedule}/></details><details className="mt-2"><summary className="cursor-pointer font-semibold">Retire programme</summary><LocalCatalogueChangeForm key={p.version+"retire"} tenant={view.tenant} operation="retire_programme" resourceId={p.id} version={p.version}/></details></>:undefined,
    })),
  }));
- return <main className="min-h-screen min-w-0 wrap-anywhere bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto min-w-0 max-w-3xl">
-  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest text-slate-700">CampusHub</p><p className="text-sm text-slate-600">{view.label}</p></div><StudentSessionActions/></header>
+ return <main className="catalogue-screen min-h-screen min-w-0 wrap-anywhere bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto min-w-0 max-w-3xl">
+  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">{view.label}</p></div><StudentSessionActions/></header>
   <h1 className="text-2xl font-semibold wrap-anywhere sm:text-3xl">Academic catalogue settings</h1>
   <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local test · Fictional university only. Changes apply to this university&apos;s future membership selections. No real administrator permission or student data.</p>
   <Link className="my-3 inline-flex min-h-11 items-center font-semibold underline" prefetch={false} href={"/academic-catalogue?tenant="+encodeURIComponent(view.tenant)}>Refresh catalogue</Link>

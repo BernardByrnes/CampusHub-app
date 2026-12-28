@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {headers} from "next/headers";
@@ -14,8 +15,8 @@ export default async function LocalPendingMembershipPage({searchParams}:{searchP
  const view=await readLocalPendingMembership(await headers(),tenant);
  if(view.status!=="ready")notFound();
  const selected=view.selected;
- return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
-  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest text-slate-700">CampusHub</p><p className="text-sm text-slate-600">Local test · Fictional accounts only</p></div><StudentSessionActions/></header>
+ return <main className="membership-screen min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
+  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">Local test · Fictional accounts only</p></div><StudentSessionActions/></header>
   <h1 className="text-2xl font-semibold wrap-anywhere sm:text-3xl">Request university membership</h1><p className="mt-2 text-slate-700">{view.boundToSignup?"Your university was selected when you created your account. Choose your campus to request membership. Academic details are optional; they do not prove membership or unlock private access.":"Choose the university where you study, then request membership. Choosing a university does not prove membership or unlock private access."}</p>
   {!view.boundToSignup&&<form method="get" className="mt-5 rounded-xl border border-slate-200 bg-white p-3 sm:p-4"><label htmlFor="university-request" className="block font-semibold">University (required)</label><select required id="university-request" name="tenant" defaultValue={selected?.tenant.slug??""} className="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2"><option value="">Choose your university</option>{view.choices.map(t=><option key={t.id} value={t.slug}>{t.label}</option>)}</select><button className="mt-3 min-h-11 min-w-0 max-w-full rounded-lg bg-teal-800 px-3 py-2 font-semibold text-white wrap-anywhere sm:px-4" type="submit">Continue with university</button></form>}
   {selected&&<section className="mt-5" aria-label="Selected university request"><h2 className="text-xl font-semibold">{selected.tenant.label}</h2>

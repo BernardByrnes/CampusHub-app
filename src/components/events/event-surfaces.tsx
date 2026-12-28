@@ -1,3 +1,5 @@
+import { Icon } from "@/components/ui/icon";
+import { Brand } from "@/components/ui/brand";
 import { Suspense } from "react";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
@@ -161,13 +163,11 @@ export function EventsPage({
   }
 
   return (
-    <main className="min-h-screen min-w-0 wrap-anywhere bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+    <main className="events-screen min-h-screen min-w-0 wrap-anywhere bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto min-w-0 w-full max-w-3xl">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
           <div className="min-w-0">
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
-              CampusHub
-            </p>
+            <p className="brand-line"><Brand /></p>
             <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{tenantDisplayName}</p>
           </div>
           <div className="flex flex-wrap items-center gap-4">
@@ -176,7 +176,7 @@ export function EventsPage({
         </header>
 
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" />
-        <h1 className="text-4xl font-semibold tracking-tight">{studentEventsContent.list.heading}</h1>
+        <h1 className="text-4xl font-semibold tracking-tight"><Icon name="events" />{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">
           {personal ? listContent.responsesIntroduction : view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : view === "month" ? listContent.monthIntroduction : listContent.introduction}
         </p>
@@ -184,21 +184,23 @@ export function EventsPage({
           {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
         </p>
 
-        <nav aria-label={studentEventsContent.list.timeFilterLabel} className="mt-5 flex flex-wrap gap-2">
-          {timeTabs.map(([tab, label]) => (
-            <Link
-              key={tab}
-              href={eventListHref(tenantSlug, tab, query, view === "month" ? month : "")}
-              aria-current={view === tab ? "page" : undefined}
-              className={"inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 " + (view === tab ? "border-slate-950 bg-slate-950 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <nav aria-label="Personal event participation" className="mt-3 flex min-w-0 flex-wrap">
-          <a href={eventListHref(tenantSlug,"responses",query)} aria-current={personal?"page":undefined} className={"inline-flex min-h-11 min-w-0 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 "+(personal?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}>{listContent.responsesTab}</a>
-        </nav>
+        <div className="event-tabs">
+          <nav aria-label={studentEventsContent.list.timeFilterLabel} className="mt-5 flex flex-wrap gap-2">
+            {timeTabs.map(([tab, label]) => (
+              <Link
+                key={tab}
+                href={eventListHref(tenantSlug, tab, query, view === "month" ? month : "")}
+                aria-current={view === tab ? "page" : undefined}
+                className={"inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 " + (view === tab ? "border-slate-950 bg-slate-950 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <nav aria-label="Personal event participation" className="mt-3 flex min-w-0 flex-wrap">
+            <a href={eventListHref(tenantSlug,"responses",query)} aria-current={personal?"page":undefined} className={"inline-flex min-h-11 min-w-0 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 "+(personal?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}>{listContent.responsesTab}</a>
+          </nav>
+        </div>
         <form key={JSON.stringify([tenantSlug, view, month, query])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {view !== "upcoming" && <input type="hidden" name="view" value={view} />}
@@ -357,8 +359,9 @@ export function EventDetailPage({
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
-      <article className="mx-auto w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <article className="event-ticket mx-auto w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <header className="border-b border-slate-200 pb-5">
+          <Brand />
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600 wrap-anywhere">
             {tenantDisplayName}
           </p>

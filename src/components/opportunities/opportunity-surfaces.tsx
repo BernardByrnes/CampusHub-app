@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { LocalSaveControl } from "@/domain/opportunities/local-save-intent";
@@ -14,7 +15,7 @@ function CampusHeader({ campus, detail = false }: { campus: CampusDisplay; detai
   const query = "?tenant=" + encodeURIComponent(campus.tenantSlug);
   return <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
     <div className="min-w-0">
-      <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">CampusHub</p>
+      <p className="brand-line"><Brand /></p>
       <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{campus.tenantDisplayName}</p>
     </div>
     <div className="flex flex-wrap items-center gap-4">

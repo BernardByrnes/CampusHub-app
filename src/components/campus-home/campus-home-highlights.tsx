@@ -1,3 +1,4 @@
+import { Icon } from "@/components/ui/icon";
 import Link from "next/link";
 
 import { campusHomeContent, formatPublicationTimeLabel } from "./campus-home-content";
@@ -36,8 +37,8 @@ export function CampusHomeHighlights({
       </h2>
       <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((item) => (
-          <li className="min-w-0 rounded-xl border border-slate-200 bg-white px-5 py-4" key={item.kind}>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{copy[item.kind]}</p>
+          <li data-kind={item.kind} className="min-w-0 rounded-xl border border-slate-200 bg-white px-5 py-4" key={item.kind}>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600"><Icon name={item.kind === "event" ? "events" : item.kind === "fixture" ? "fixtures" : item.kind === "result" ? "results" : "opportunities"} />{copy[item.kind]}</p>
             <h3 className="mt-1 text-base font-semibold text-slate-950">
               <Link prefetch={false} href={href(item)}
                 className="inline-flex min-h-11 items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">

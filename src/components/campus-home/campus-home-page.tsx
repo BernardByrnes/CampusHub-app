@@ -1,3 +1,5 @@
+import { Icon } from "@/components/ui/icon";
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type { SponsorshipCard } from "@/domain/sponsorship/sponsorship";
 import { SponsoredPlacementCard } from "@/components/sponsorship/sponsorship-presentation";
@@ -53,7 +55,7 @@ export function CampusHomePage({
   showLocalPrivacy?: boolean;
 }>) {
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+    <main className="home-screen min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-3xl">
         <CampusHomeJumpLink
           className="sr-only rounded-sm bg-white px-5 py-3 text-sm font-semibold text-slate-950 underline underline-offset-4 focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:min-w-11 focus:items-center focus:justify-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
@@ -61,17 +63,15 @@ export function CampusHomePage({
         >
           {campusHomeContent.skipToCampusUpdates}
         </CampusHomeJumpLink>
-        <header className="mb-10 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
+        <header className="hub-head mb-10 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
           <div className="min-w-0">
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
-              CampusHub
-            </p>
+            <p className="brand-line"><Brand /></p>
             <p className="mt-2 text-sm text-slate-600 wrap-anywhere">
               {tenantDisplayName}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <p className="text-sm font-medium text-slate-600">
+          <div className="account-actions flex flex-wrap items-center gap-4">
+            <p className="sr-only">
               {campusHomeContent.studentHome}
             </p>
             {localNotificationUnread!==undefined&&<Link prefetch={false} href={"/notifications?tenant="+encodeURIComponent(tenantSlug)}
@@ -98,7 +98,7 @@ export function CampusHomePage({
           showLocalSave={showLocalSave}
         />
 
-        <div>
+        <div className={browseUpdates || returnCursor !== undefined ? "feed-intro" : "cover"}>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
             {campusHomeContent.campus.eyebrow}
           </p>
@@ -118,10 +118,10 @@ export function CampusHomePage({
           ) : null}
         </div>
 
-        {!browseUpdates && showLocalPoll && <Link prefetch={false} href={"/polls?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Campus polls</Link>}
+        {!browseUpdates && showLocalPoll && <Link prefetch={false} href={"/polls?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4"><Icon name="poll" />Campus polls<Icon name="arrow" /></Link>}
         {!browseUpdates && showLocalSponsorAdmin && <Link prefetch={false} href={"/publisher/sponsorship?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage sponsorship</Link>}
         {!browseUpdates && localSponsorCard && <section aria-label="Fictional sponsored placement" className="mt-8"><p className="mb-2 text-sm font-semibold text-slate-700">Local test · Fictional sponsorship · No tracking</p><SponsoredPlacementCard card={localSponsorCard}/></section>}
-        <div className="mt-10">
+        <div className={!browseUpdates && returnCursor === undefined && highlights.length ? "feed-layout with-highlights" : "feed-layout"}>
           <PublicationFeed
             tenantSlug={tenantSlug}
             tenantTimezone={tenantTimezone}
@@ -131,10 +131,10 @@ export function CampusHomePage({
             browseUpdates={browseUpdates}
             publicationQuery={publicationQuery}
           />
+          {!browseUpdates && returnCursor === undefined ? (
+            <CampusHomeHighlights items={highlights} tenantSlug={tenantSlug} tenantTimezone={tenantTimezone} />
+          ) : null}
         </div>
-        {!browseUpdates && returnCursor === undefined ? (
-          <CampusHomeHighlights items={highlights} tenantSlug={tenantSlug} tenantTimezone={tenantTimezone} />
-        ) : null}
       </div>
     </main>
   );

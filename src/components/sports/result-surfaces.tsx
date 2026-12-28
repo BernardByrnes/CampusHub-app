@@ -1,3 +1,4 @@
+import { ThemeSwitch } from "@/components/ui/theme-switch";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
@@ -233,6 +234,7 @@ export function StudentResultsPage({
     <main aria-labelledby="results-title" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6">
       <div className="mx-auto w-full max-w-5xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
+        <ThemeSwitch />
         <h1 id="results-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{studentSportsContent.results.heading}</h1>
         <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">{studentSportsContent.results.introduction}</p>
@@ -426,6 +428,7 @@ export function StudentResultHistoryPage({
     <main aria-labelledby="result-history-title" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6">
       <div className="mx-auto w-full max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
+        <ThemeSwitch />
         <h1 id="result-history-title" className="mt-3 text-3xl font-semibold tracking-tight">{studentSportsContent.results.historyHeading}</h1>
         <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-3 text-base text-slate-700 wrap-anywhere">{resultLabel}</p>

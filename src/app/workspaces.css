@@ -1,0 +1,111 @@
+/* Accounts and membership */
+main.auth-screen {
+  display: block; width: min(100% - 2rem, 34rem); padding: 0 0 2rem; margin: 1rem auto;
+}
+.auth-screen::before { margin: 0 0 1.2rem; border-radius: 1.25rem; }
+.auth-screen .theme-switch { margin-left: auto; }
+.auth-screen h1 { font-size: clamp(2rem,4vw,2.65rem); }
+.auth-screen nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .9rem; }
+.auth-screen nav a:last-child { font-weight: 800; }
+.auth-screen form { gap: 1.05rem; margin-top: 1.3rem; }
+.auth-screen form input { margin-top: .4rem; }
+.auth-screen form label { font-weight: 700; }
+.auth-screen form button { min-height: 3.1rem; }
+.auth-screen > a { font-size: .875rem; }
+@media (min-width: 60rem) {
+  main.auth-screen { width: min(100% - 4rem, 70rem); max-width: none; padding: 1rem 0 2rem 36rem; padding-left: min(48%,36rem); position: relative; }
+  .auth-screen::before { position: absolute; inset: 1rem auto auto 0; width: 46%; height: min(46rem,88vh); aspect-ratio: auto; background-position: 43% center; }
+}
+.guest-screen h1::after { margin-top: 1rem; border-radius: 1.25rem; }
+.guest-screen section[aria-label] { padding: 1.5rem; }
+.guest-screen article { border-left: 4px solid var(--accent); }
+.membership-screen fieldset { background: var(--canvas); border: 1px solid var(--line); padding: 1rem; border-radius: .85rem; }
+.membership-screen legend { padding-inline: .35rem; color: var(--accent); }
+.membership-screen fieldset label, .catalogue-screen label { font-size: .93rem; }
+.membership-screen form > div.bg-slate-50 { background: var(--tint); }
+.membership-screen h1 + p { line-height: 1.6; }
+:is(.membership-screen,.catalogue-screen,.poll-screen) h1 { max-width: 28ch; }
+.catalogue-screen > div { max-width: 65rem; }
+.catalogue-screen > div > .grid > section { padding: clamp(1rem,2.4vw,1.65rem); }
+.catalogue-screen > div > .grid h2 { display: flex; align-items: center; gap: .6rem; }
+.catalogue-screen > div > .grid h2::before { content: "+"; display: grid; place-items: center; border-radius: .65rem; width: 2rem; height: 2rem; background: var(--tint); color: var(--accent); }
+.catalogue-screen > div > .grid section + section h2::before { background: var(--mint); color: var(--pine); }
+.catalogue-screen details { background: var(--canvas); border-color: var(--line); border-radius: .8rem; }
+.catalogue-screen details[open] { padding: 1rem; }
+.catalogue-screen h3 { font-size: 1.25rem; }
+.catalogue-screen form :is(select,input:not([type=checkbox])) { width: 100%; }
+
+/* Events and the agenda */
+.events-screen h1 { display: flex; align-items: center; gap: .75rem; }
+.events-screen h1 .hub-icon { display: none; }
+.events-screen h1 + p { max-width: 67ch; line-height: 1.5; margin-top: .65rem; }
+.events-screen nav:not(.hub-nav) a { border-color: var(--line); border-radius: .8rem; }
+.events-screen nav:not(.hub-nav) a[aria-current=page] { background: #3449d7; border-color: #3449d7; }
+.events-screen section[aria-label="Month planning calendar"] { padding: clamp(.85rem,2.5vw,1.7rem); }
+.events-screen :is(td,th) { border: none; padding: .25rem; font-variant-numeric: tabular-nums; }
+.events-screen th { color: var(--muted); }
+.events-screen td a { background: var(--tint); color: var(--accent); border-radius: .75rem; text-decoration: none; }
+.events-screen [aria-current=date] { background: #3449d7; color: white; border-radius: .75rem; }
+.events-screen section:target, .events-screen h2:target { color: var(--accent); }
+.events-screen article, .event-ticket { padding: clamp(1rem,2.3vw,1.6rem); }
+.events-screen article > p:first-child, .event-ticket header > p:nth-last-child(2), .poll-screen section > p:first-child {
+  display: block; width: fit-content; background: var(--mint); color: var(--pine); padding: .35rem .65rem;
+  font-size: .775rem; letter-spacing: .02em; font-weight: 760; border-radius: .55rem;
+}
+.events-screen article [id^=event-venue-] { margin-top: .4rem; }
+.event-ticket .hub-brand { margin-bottom: 1rem; }
+.event-ticket .theme-switch { margin-left: auto; }
+.event-ticket header > p.uppercase { font-size: .85rem; letter-spacing: 0; text-transform: none; margin-bottom: .45rem; }
+.event-ticket header > p:nth-last-child(2) { margin-top: 1.2rem; }
+.event-ticket dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .8rem; }
+.event-ticket dl > div { background: var(--tint); padding: .95rem; border-radius: .9rem; margin: 0; }
+.event-ticket dl > div:nth-child(2) { background: var(--gold); }
+.event-ticket dl dt { display: flex; gap: .45rem; align-items: center; margin-bottom: .35rem; }
+.event-ticket dl div:first-child { --glyph: var(--symbol-clock); }
+.event-ticket dl div:nth-child(2) { --glyph: var(--symbol-pin); }
+.event-ticket dl div:nth-child(n+3) dt::before { display: none; }
+.event-ticket :is(dl,section) { margin-top: 1.2rem; }
+.event-ticket section { padding-top: 1.2rem; }
+.event-ticket section[aria-labelledby=event-response-title] { background: var(--canvas); border: none; padding: 1.2rem; border-radius: 1rem; }
+.event-ticket button[name=requestedState] { font-weight: 700; border-color: var(--field); padding: .65rem 1rem; }
+.event-ticket button[value=going] { background: #3449d7; border-color: transparent; color: white; }
+.event-ticket button[value=withdrawn] { color: var(--rust); border-color: transparent; background: var(--coral); }
+@media (max-width: 35rem) {
+  .event-ticket section[aria-labelledby=event-response-title] { padding: .85rem; }
+  .event-ticket section form { flex: 1 1 7rem; }
+  .event-ticket section form button { width: 100%; height: 100%; }
+  .events-screen nav:not(.hub-nav) a { flex: 1 1 8rem; padding-inline: .5rem; }
+  .events-screen form button { flex-grow: 1; }
+}
+@media (min-width: 60rem) {
+  .event-tabs { display: flex; align-items: end; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+
+  .events-screen > div:has(>section[aria-label="Month planning calendar"]) {
+    display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 0 1.8rem; align-items: start;
+  }
+  .events-screen > div > :not(section[aria-label="Month planning calendar"], section[aria-label="Month planning calendar"] ~ *) { grid-column: 1 / -1; }
+
+
+  .events-screen section[aria-label="Month planning calendar"] ~ * { grid-column: 2; }
+  .events-screen > div > form { display: grid; grid-template-columns: 1fr 1.3fr; align-items: center; column-gap: 1rem; }
+  .events-screen > div > form > div { grid-area: 1 / 2 / 3; margin: 0; }
+}
+
+/* Participation */
+.poll-screen section > form:has(input[type=radio]) { border: 0; padding: 0; margin-top: 1.5rem; }
+.poll-screen section { padding: clamp(1.1rem,3vw,1.8rem); }
+.poll-screen section h2 { font-size: clamp(1.45rem,3vw,1.85rem); }
+.poll-screen fieldset label, [data-quiz] fieldset label { padding: .9rem 1rem; gap: .75rem; border-radius: .9rem; border: 1px solid var(--field); font-weight: 580; }
+.poll-screen fieldset label { margin-top: .65rem; }
+:is(.poll-screen,[data-quiz]) label:has(input[type=radio]:checked) { color: var(--accent); background: var(--tint); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:is(.poll-screen,[data-quiz]) label:has(input[type=radio]:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; }
+.poll-screen form [role=status]:not(:empty) { padding: 1rem; border-radius: .8rem; background: var(--tint); }
+[data-quiz=ready] > div.bg-emerald-50 { background: #283bbb; color: white; border-radius: 1.15rem; padding: clamp(1rem,4vw,2rem); }
+[data-quiz=ready] > div.bg-emerald-50 > svg { color: #ffda52; fill: #ffda52; }
+[data-quiz=ready] > div.bg-emerald-50 > p.font-semibold { color: #ffde78; }
+[data-quiz=ready] h2 { color: white; max-width: 14ch; font-size: clamp(1.8rem,5vw,2.65rem); line-height: 1.05; }
+.play-screen progress { accent-color: var(--accent); border-radius: 1rem; overflow: hidden; }
+[data-quiz] header > div:last-child:not(:only-child) { background: var(--gold); color: var(--ochre); border-color: transparent; }
+@media (max-width: 38rem) {
+  .membership-screen form button[type=submit], .guest-screen section a, .catalogue-screen form button[type=submit] { width: 100%; }
+}

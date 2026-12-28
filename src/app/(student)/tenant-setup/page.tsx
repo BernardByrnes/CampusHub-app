@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {headers} from "next/headers";
@@ -13,7 +14,7 @@ export default async function LocalTenantSetupPage({searchParams}:{searchParams?
  if(v.status!=="ready")notFound();
  const initial=v.version===0,catalogue=v.faculty!==null&&v.programme!==null&&v.minimumYear!==null&&v.maximumYear!==null;
  return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
- <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest text-slate-700">CampusHub</p><p className="text-sm text-slate-600">Fictional operator workspace</p></div><StudentSessionActions/></header>
+ <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">Fictional operator workspace</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold wrap-anywhere">University setup</h1><p className="my-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local fictional setup only. No real institution, student access, admin grant or activation.</p>
  <section className="my-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-xl font-semibold">Readiness checklist</h2><p className="mt-2 font-medium">{initial?"Not created":"Suspended · Private access disabled"}</p>
  <ul className="mt-4 space-y-3"><li>University and first campus: <strong>{initial?"Missing":"Configured"}</strong></li><li>First faculty, programme and academic years: <strong>{catalogue?"Configured":"Missing"}</strong></li><li>Module status: <strong>{v.modulesOff?"All modules off":"Not configured"}</strong></li><li>Real institutional approval and administration: <strong>Not approved</strong></li><li>Real privacy, security and launch approval: <strong>Not approved</strong></li></ul>

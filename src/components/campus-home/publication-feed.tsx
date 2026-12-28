@@ -1,3 +1,4 @@
+import { Icon } from "@/components/ui/icon";
 import Link from "next/link";
 
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
@@ -45,8 +46,8 @@ export function PublicationFeed({
             {campusHomeContent.feed.heading}
           </h2>
         </div>
-        {!browseUpdates && items.length > 0 && <Link href={campusUpdatesHref(tenantSlug, undefined, true)} className="inline-flex min-h-11 min-w-11 items-center rounded-md text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">
-          Browse campus updates
+        {!browseUpdates && items.length > 0 && <Link aria-label="Browse campus updates" href={campusUpdatesHref(tenantSlug, undefined, true)} className="inline-flex min-h-11 min-w-11 items-center rounded-md text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">
+          Browse <Icon name="arrow" />
         </Link>}
       </div>
 

@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound,redirect } from "next/navigation";
@@ -45,7 +46,7 @@ export default async function StudentNotificationsRoute({searchParams}:{searchPa
   return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto w-full max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="min-w-0"><p className="text-sm font-semibold uppercase tracking-widest text-slate-600">CampusHub</p>
+        <div className="min-w-0"><p className="brand-line"><Brand /></p>
           <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{centre.tenantDisplayName}</p></div>
         <StudentSessionActions/>
       </header>

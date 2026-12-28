@@ -9,8 +9,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <body>
+        <script dangerouslySetInnerHTML={{ __html:
+          "try{if(localStorage.getItem('campushub-theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}"
+        }} />
+        {children}
+      </body>
     </html>
   );
 }

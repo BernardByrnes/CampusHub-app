@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {headers} from "next/headers";
@@ -13,7 +14,7 @@ export default async function LocalMembershipRenewalPage({searchParams}:{searchP
  const view=await readLocalOwnAffiliation(await headers(),tenant);if(view.status!=="ready")notFound();
  const selected=view.selected;
  return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
-  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest text-slate-700">CampusHub</p><p className="text-sm text-slate-600">Local test · Fictional universities only</p></div><StudentSessionActions/></header>
+  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">Local test · Fictional universities only</p></div><StudentSessionActions/></header>
   <h1 className="text-3xl font-semibold wrap-anywhere">Membership currentness</h1>
   <p className="mt-3 text-sm leading-6">The fictional six-year review point checks the admission year, not an actual graduation date. This test never proves graduation or sends a real notice.</p>
   <form method="get" className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><label htmlFor="affiliation-tenant" className="block font-semibold">University (required)</label><select id="affiliation-tenant" name="tenant" required defaultValue={selected?.tenant??""} className="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 py-2"><option value="">Choose university</option>{view.choices.map(t=><option key={t.tenant} value={t.tenant}>{t.label}</option>)}</select><button type="submit" className="mt-3 min-h-11 rounded-lg bg-teal-800 px-4 py-2 font-semibold text-white">Check membership</button></form>

@@ -1,4 +1,5 @@
 "use client";
+import { Celebration } from "@/components/ui/celebration";
 
 import { useEffect, useId, useRef } from "react";
 
@@ -53,7 +54,7 @@ export function DailyQuizPresentation({
   }, [state.kind, questionNumber]);
 
   return (
-    <section aria-labelledby={group+"-title"} className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 shadow-sm wrap-anywhere sm:p-8">
+    <section data-quiz={state.kind} aria-labelledby={group+"-title"} className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 shadow-sm wrap-anywhere sm:p-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800">CampusHub · Play</p>
@@ -135,6 +136,7 @@ export function DailyQuizPresentation({
               <circle cx="24" cy="24" r="20" stroke="currentColor" strokeWidth="2.5"/>
               <path d="m14 24 7 7 13-14" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
+            {!state.recorded && state.result.xpDisposition !== "PREVIOUSLY_CONSUMED" && <Celebration />}
             <h2 ref={stepHeading} tabIndex={-1} className={heading}>Quiz complete!</h2>
             <p className="mt-2 leading-7">Nice work showing up today.</p>
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">

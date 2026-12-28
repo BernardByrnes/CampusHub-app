@@ -1,3 +1,4 @@
+import { Icon } from "@/components/ui/icon";
 import Link from "next/link";
 
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
@@ -28,7 +29,7 @@ export function PublicationCard({
   const detailHref = publicationCardHref(tenantSlug, publication.id, returnCursor, browseUpdates, publicationQuery);
 
   return (
-    <article
+    <article data-kind={publication.type}
       className={
         "rounded-2xl border bg-white p-5 shadow-sm motion-safe:transition-shadow hover:shadow-md sm:p-6 " +
         (priority
@@ -37,7 +38,7 @@ export function PublicationCard({
       }
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
-        <span id={publicationTypeId}>
+        <Icon name={publication.type} /><span id={publicationTypeId}>
           {campusHomeContent.publicationTypes[publication.type]}
         </span>
         {priority ? (

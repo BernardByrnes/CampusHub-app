@@ -1,4 +1,5 @@
 "use client";
+import { Celebration } from "@/components/ui/celebration";
 
 import {
   Component,
@@ -415,6 +416,7 @@ function EventParticipationControlsContent({
   return (
     <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">
       <h2 className="text-lg font-semibold" id="event-response-title">{participationContent.heading}</h2>
+      {confirmed?.state === "going" && !pending && <Celebration />}
       <p
         aria-live="polite"
         className="mt-2 text-sm text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"

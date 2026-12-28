@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "@/components/ui/brand";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { signOutAction } from "@/server/auth/actions";
@@ -93,7 +94,7 @@ export function LocalAccountSecurityForm() {
     finally { setPending(false); inFlight.current = false; }
   }
   return <main className="mx-auto flex min-h-screen w-full min-w-0 max-w-xl flex-col gap-5 px-4 py-8 sm:px-8">
-    <p className="font-semibold uppercase tracking-widest text-slate-600">CampusHub</p>
+    <p className="brand-line"><Brand /></p>
     <p className="rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-950">Local test · Fictional accounts only · No production changes.</p>
     {!loaded ? <p role="status">Loading account security…</p> : <>
       <h1 ref={heading} tabIndex={-1} className="break-words text-3xl font-bold text-slate-950">

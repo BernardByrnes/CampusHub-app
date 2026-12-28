@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "@/components/ui/brand";
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -68,7 +69,7 @@ export function LocalUniversityJoinForm() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full min-w-0 max-w-lg flex-col gap-5 px-4 py-10 sm:px-8">
-      <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">CampusHub</p>
+      <p className="brand-line"><Brand /></p>
       <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional accounts and universities only</p>
       <h1 className="break-words text-3xl font-semibold tracking-tight text-slate-950" ref={heading} tabIndex={-1}>
         {step.kind === "entry" ? "Join a university" : step.kind === "confirm" ? "Confirm your university" : "University joined"}

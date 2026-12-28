@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import type {Metadata} from "next";
 import Link from "next/link";
 import {headers} from "next/headers";
@@ -13,7 +14,7 @@ export default async function LocalOpportunityReviewPage({searchParams}:{searchP
  await connection();const q=await searchParams;if(q&&Object.keys(q).some(k=>k!=="tenant"))notFound();
  const slug=q?.tenant;if(slug!==undefined&&typeof slug!=="string")notFound();const v=await readLocalOpportunityReview(await headers(),slug);if(!v)notFound();
  return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
- <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest">CampusHub</p><p className="text-sm">{v.kind==="publisher"?"Scoped fictional publisher":"Independent fictional administrator"}</p></div><StudentSessionActions/></header>
+ <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm">{v.kind==="publisher"?"Scoped fictional publisher":"Independent fictional administrator"}</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold wrap-anywhere">Opportunity review</h1><p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm leading-6">Local invented opportunities and preloaded fictional checks only. Nothing here verifies a real organisation or makes an opportunity risk-free. No external URL checking, contact, payment or real release.</p>
  <section className="mt-5 space-y-4" aria-label="Current fictional opportunities">{v.items.map(item=><article key={item.id} className="rounded-xl border border-slate-200 bg-white p-4 min-w-0"><h2 className="text-lg font-semibold wrap-anywhere">{item.title}</h2><p className="mt-2 text-sm font-semibold">Version {item.version} · {item.state==="published"?"Published":item.state==="draft"?"Draft":item.state==="suspended"?"Withheld":item.state}</p>
  {item.state==="draft"?<><p className="mt-2 font-semibold">{labels[item.assessment]??"Assessment unavailable"}</p>{item.reasons.length>0&&<ul className="mt-2 list-disc pl-5 text-sm">{item.reasons.map(r=><li key={r}>{reasonLabels[r]??"Current assessment issue"}</li>)}</ul>}{item.override&&<p className="mt-2 text-sm">An independent soft approval was recorded. This does not replace a fresh publish check.</p>}</>:<p className="mt-2 text-sm">{item.state==="published"?"Current publication. Reassessment can withhold visibility if the fictional evidence becomes unsafe or incomplete.":"Not visible to students. Further reviewed action is required; there is no automatic restoration."}</p>}

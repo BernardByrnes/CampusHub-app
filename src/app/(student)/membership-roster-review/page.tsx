@@ -1,3 +1,4 @@
+import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
 import {headers} from "next/headers";
@@ -16,7 +17,7 @@ export default async function LocalRosterReviewPage({searchParams}:{searchParams
  const m=view.member,student=view.kind==="student";
  const card="mt-4 rounded-xl border border-slate-200 bg-white p-4";
  return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
-  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="font-semibold uppercase tracking-widest text-slate-700">CampusHub</p><p className="text-sm text-slate-600">{view.label}</p></div><StudentSessionActions/></header>
+  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">{view.label}</p></div><StudentSessionActions/></header>
   <h1 className="text-3xl font-semibold wrap-anywhere">{student?"Membership request status":"Fictional roster-match review"}</h1>
   <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local test · Invented accounts and evidence only. No actual student verification or institutional authority.</p>
   {!m?<section className={card}><h2 className="text-lg font-semibold">No request yet</h2><p className="mt-2">A membership request must be submitted before review.</p>{student&&<Link className="mt-3 inline-flex min-h-11 items-center font-semibold underline" href={"/membership-request?tenant="+encodeURIComponent(view.tenant)}>Request membership</Link>}</section>:<>

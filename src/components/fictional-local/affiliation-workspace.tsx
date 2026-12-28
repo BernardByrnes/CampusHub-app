@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "@/components/ui/brand";
 import { useRef,useState,type ReactNode } from "react";
 import { EXAMPLE_UNIVERSITIES,EXAMPLE_YEARS,EXAMPLE_CLOCKS,exampleApplicants,fixtureOptions,pendingRows,canLoadFixtureEvidence,affiliationExampleStatus,exampleInvitationRecipients,invitationRecipientInDraft,EXAMPLE_PLAN_LIMIT,type AcademicChoice,type ExampleFilter,type ExampleRequest,type ExampleTenant,type Fixture,type FixtureResult } from "@/domain/fictional-local/affiliation-fixture";
 
@@ -54,7 +55,7 @@ export function AffiliationWorkspace({initial,transport,signedActor}:{initial:Fi
  const updateAcademic=(patch:Partial<AcademicChoice>)=>setAcademic(prev=>({...prev,...patch}));
  const handleReset=async()=>{await change({type:"reset"},"All invented examples reset.");clearInputs(tenant);};
  return <div className="min-h-screen bg-slate-50 text-slate-950">
- <header className="bg-slate-900 px-4 py-4 text-white"><div className="mx-auto max-w-6xl"><p className="text-xl font-bold">CampusHub</p><p className="text-sm text-slate-200">Isolated fictional local app · Not the pilot</p></div></header>
+ <header className="bg-slate-900 px-4 py-4 text-white"><div className="mx-auto max-w-6xl"><p className="brand-line"><Brand /></p><p className="text-sm text-slate-200">Isolated fictional local app · Not the pilot</p></div></header>
  <div className="mx-auto grid max-w-6xl min-w-0 gap-4 p-3 md:grid-cols-[15rem_minmax(0,1fr)] md:p-6">
   <aside className="min-w-0 self-start rounded-xl border border-slate-200 bg-white p-4">
    {signedActor?<div><p className="text-sm font-semibold">Signed example university</p><p className="mt-1 font-semibold">{tenant==="alpha"?"Lakeview":"Hillcrest"}</p><p className="mt-2 text-sm">Fictional {signedActor.kind==="admin"?"admin":signedActor.kind==="reviewer"?"reviewer":"student"} test scope</p></div>:<SelectField id="university" label="Example university" value={tenant} onChange={t=>void switchTo(t as ExampleTenant)} options={EXAMPLE_UNIVERSITIES.map(u=>opt(u.id,u.id==="alpha"?"Lakeview":"Hillcrest"))}/> }

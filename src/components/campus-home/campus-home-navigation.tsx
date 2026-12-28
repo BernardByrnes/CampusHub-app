@@ -26,14 +26,16 @@ export function CampusHomeNavigation({
   const current = currentPage ?? (isCampusHomeLinkCurrent ? "home" : undefined);
   return (
     <nav aria-label={campusHomeContent.navigation.accessibleName}
-      className={`${compact ? "" : "mb-8 "}flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-sm font-semibold`}>
+      className={`hub-nav ${compact ? "" : "mb-8 "}flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-sm font-semibold`}>
+      <div className="nav-primary">
       {destinations.filter(item=>!(omitCampusHomeLink && item.page==="home")).map(item=>(
-        <Link key={item.page} prefetch={false} href={`${item.path}?tenant=${encodeURIComponent(tenantSlug)}`}
+        <Link data-page={item.page} key={item.page} prefetch={false} href={`${item.path}?tenant=${encodeURIComponent(tenantSlug)}`}
           aria-current={current===item.page ? "page" : undefined}
           className={`inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 ${current===item.page ? "bg-slate-200 font-bold text-slate-950 decoration-2" : "text-slate-700 hover:bg-slate-100"}`}>
           {item.label}
         </Link>
       ))}
+      </div>
       {showLocalPlay && <Link prefetch={false} href="/play" className="inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 text-slate-700 hover:bg-slate-100">Play Daily Quiz</Link>}
       {showLocalSave && <Link prefetch={false} href={"/me?tenant="+encodeURIComponent(tenantSlug)} aria-current={current==="me"?"page":undefined} className={"inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 "+(current==="me"?"bg-slate-200 font-bold text-slate-950":"text-slate-700 hover:bg-slate-100")}>Me</Link>}
     </nav>
