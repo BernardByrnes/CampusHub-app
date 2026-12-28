@@ -25,10 +25,12 @@ function selectedTenantCookieOptions() {
   };
 }
 
+type UniversitySelectionResult = string | null | Readonly<{localHostedSelectionConfirmed:true}>;
+
 export async function selectUniversityAction(
-  _previousState: string | null,
+  _previousState: UniversitySelectionResult,
   formData: FormData,
-): Promise<string | null> {
+): Promise<UniversitySelectionResult> {
   const submittedSlug = formData.get("tenantSlug");
   if (typeof submittedSlug !== "string") {
     return authContent.universitySelection.errorMessage;
@@ -40,7 +42,8 @@ export async function selectUniversityAction(
   }
 
   const input = {mode:"selection" as const,tenantSlug};
-  const result = await (readLocalHostedTestContract(process.env) ? resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(input));
+  const localProof=readLocalHostedTestContract(process.env)!==null;
+  const result = await (localProof ? resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}) : resolveStudentHomeContext(input));
   if (result.status === "UNAVAILABLE") {
     return authContent.universitySelection.retryMessage;
   }
@@ -55,6 +58,10 @@ export async function selectUniversityAction(
     result.tenantSlug,
     selectedTenantCookieOptions(),
   );
+  // The local production proof uses a fresh ordinary browser document so
+  // the separate HTTPS session and exact host are revalidated by Home.
+  // No selection authority is taken from the confirmation or client.
+  if (localProof) return {localHostedSelectionConfirmed:true};
   redirect("/");
 }
 

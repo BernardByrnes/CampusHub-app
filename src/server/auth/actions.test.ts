@@ -149,6 +149,23 @@ describe("AUTH-01 server actions", () => {
     expect(state.tenantCookieWrites).toEqual([]);
   });
 
+  it("confirms local proof selection only after authorized cookie write; denied selection never confirms", async()=>{
+    const run="abcdef0123456789";
+    const vars={NODE_ENV:"production",CAMPUSHUB_AUTH_ENGINEERING_MODE:"false",CAMPUSHUB_HOSTED_TEST_MODE:"local-proof",CAMPUSHUB_AUTH_URL:"https://127.0.0.1:41799",CAMPUSHUB_AUTH_SECRET:"a".repeat(64),DATABASE_URL:"postgresql://campushub_hosted_student_"+run+":"+"b".repeat(64)+"@127.0.0.1:57891/campushub_hosted_local_"+run+"_auth_test"};
+    try {
+      for(const [key,value] of Object.entries(vars))vi.stubEnv(key,value);
+      state.authURL=vars.CAMPUSHUB_AUTH_URL;
+      const choice=new FormData();choice.set("tenantSlug","campus-a");
+      state.selectionResult={status:"DENIED"};
+      expect(typeof await selectUniversityAction(null,choice)).toBe("string");
+      expect(state.tenantCookieWrites).toEqual([]);
+      state.selectionResult={status:"READY",tenantSlug:"campus-a"};
+      expect(await selectUniversityAction(null,choice)).toEqual({localHostedSelectionConfirmed:true});
+      expect(state.events).toEqual(["set:true"]);
+      expect(state.tenantCookieWrites[0]?.options.secure).toBe(true);
+    }finally{vi.unstubAllEnvs();}
+  });
+
   it("sets the selected Tenant cookie only after the context resolver grants access", async () => {
     const denied = new FormData();
     denied.set("tenantSlug", "campus-b");

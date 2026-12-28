@@ -15,7 +15,10 @@ export function SelectUniversityForm({
   unavailable = false,
   extra = null,
 }: Readonly<{ choices?: readonly UniversityChoice[]; incomplete?: boolean; unavailable?: boolean; extra?: ReactNode }> = {}) {
-  const [error, action, pending] = useActionState(selectUniversityAction, null);
+  const [result, action, pending] = useActionState(selectUniversityAction, null);
+  const error=typeof result==="string"?result:null;
+  const localSelectionConfirmed=typeof result==="object"&&result!==null&&result.localHostedSelectionConfirmed===true;
+  useEffect(()=>{if(localSelectionConfirmed&&!pending)window.location.assign("/")},[localSelectionConfirmed,pending]);
   const [tenantSlug, setTenantSlug] = useState("");
   const [submissionKind, setSubmissionKind] = useState<"choice" | "manual">("manual");
   const visibleError = pending ? null : error;
@@ -43,6 +46,7 @@ export function SelectUniversityForm({
       <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
         {authContent.universitySelection.heading}
       </h1>
+      {localSelectionConfirmed&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3">University selected. <a href="/" className="underline">Continue to Campus Home</a>.</p>}
       {choices.length ? (
         <section className="mt-6" aria-labelledby="own-universities-heading">
           <h2 className="text-lg font-semibold text-slate-950" id="own-universities-heading">
