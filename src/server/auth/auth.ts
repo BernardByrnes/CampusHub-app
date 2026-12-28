@@ -92,6 +92,10 @@ function createAuth(baseURL: string, secret: string, registration=false, cookieP
       },
     },
     advanced: {
+      // Keep the actual provider controls active in local QA as well as runtime.
+      // Its test-environment default otherwise skips the origin checks.
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
       ipAddress: { ipAddressHeaders: [] },
       cookiePrefix,
       useSecureCookies,

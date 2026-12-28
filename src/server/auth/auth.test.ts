@@ -103,7 +103,10 @@ describe("CampusHub Better Auth configuration", () => {
           "/sign-in/email": { window: 60, max: 5 },
         },
       },
+      trustedOrigins: ["http://localhost:3000"],
       advanced: {
+        disableOriginCheck: false,
+        disableCSRFCheck: false,
         ipAddress: { ipAddressHeaders: [] },
         cookiePrefix: "campushub-auth",
         useSecureCookies: false,
