@@ -18,7 +18,14 @@ export function SelectUniversityForm({
   const [result, action, pending] = useActionState(selectUniversityAction, null);
   const error=typeof result==="string"?result:null;
   const localSelectionConfirmed=typeof result==="object"&&result!==null&&result.localHostedSelectionConfirmed===true;
-  useEffect(()=>{if(localSelectionConfirmed&&!pending)window.location.assign("/")},[localSelectionConfirmed,pending]);
+  useEffect(()=>{
+    if(localSelectionConfirmed&&!pending){
+      // This proof deliberately revalidates a normal HTTPS document rather than
+      // the framework's internal streamed redirect, which lost host context.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/");
+    }
+  },[localSelectionConfirmed,pending]);
   const [tenantSlug, setTenantSlug] = useState("");
   const [submissionKind, setSubmissionKind] = useState<"choice" | "manual">("manual");
   const visibleError = pending ? null : error;
@@ -46,7 +53,7 @@ export function SelectUniversityForm({
       <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
         {authContent.universitySelection.heading}
       </h1>
-      {localSelectionConfirmed&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3">University selected. <a href="/" className="underline">Continue to Campus Home</a>.</p>}
+      {localSelectionConfirmed&&<div className="mt-4 rounded-lg bg-emerald-50 p-3"><p role="status">University selected.</p><form action="/" method="get"><button type="submit" className="min-h-11 font-semibold underline">Continue to Campus Home</button></form></div>}
       {choices.length ? (
         <section className="mt-6" aria-labelledby="own-universities-heading">
           <h2 className="text-lg font-semibold text-slate-950" id="own-universities-heading">
