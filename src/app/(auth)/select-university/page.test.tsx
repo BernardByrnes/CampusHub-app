@@ -645,3 +645,28 @@ describe("own-account choice presentation", () => {
     expect(manualRejected).not.toContain(authContent.universitySelection.choiceErrorMessage);
   });
 });
+
+
+describe("known membership choice makes manual code visibly optional",()=>{
+ beforeEach(()=>{actionState.error=null;actionState.pending=false;actionState.tenantSlug="";actionState.submissionKind="manual";formStatusState.pending=false;});
+ it("promotes direct selection and collapses the independent manual fallback when the complete list contains one campus",()=>{
+   const html=renderToStaticMarkup(SelectUniversityPage({choices:[{slug:"fictional-alpha",displayName:"Fictional Alpha"}]}));
+   expect(html).toContain("Choose your university to continue. You do not need a code.");
+   const disclosure=html.match(/<details\b[^>]*>[\s\S]*?<\/details>/)?.[0];
+   expect(disclosure).toBeDefined();expect(disclosure?.match(/^<details[^>]*>/)?.[0]).not.toMatch(/\sopen(?:=|>|\s)/);
+   expect(disclosure).toContain("University code");expect(disclosure).toContain("Or use your university code.");
+   expect(html.indexOf("Fictional Alpha")).toBeLessThan(html.indexOf("<details"));
+   const choiceForm=html.match(/<form\b[^>]*>[\s\S]*?<\/form>/)?.[0];expect(choiceForm).toContain('type="hidden"');expect(choiceForm).toContain('value="fictional-alpha"');
+ });
+ it("leaves manual input directly visible when discovery is incomplete, unavailable or empty",()=>{
+   for(const props of [{choices:[]},{choices:[],unavailable:true},{choices:[{slug:"a",displayName:"A"}],incomplete:true}]){
+     const html=renderToStaticMarkup(SelectUniversityPage(props));
+     expect(html).not.toContain("<details");expect(html).toContain("University code");
+   }
+ });
+ it("reopens the optional manual fallback after a manual rejection rather than hiding an error",()=>{
+   actionState.error=authContent.universitySelection.errorMessage;actionState.submissionKind="manual";
+   const html=renderToStaticMarkup(SelectUniversityPage({choices:[{slug:"a",displayName:"A"}]}));
+   expect(html.match(/<details\b[^>]*>/)?.[0]).toMatch(/\sopen(?:=|>|\s)/);expect(html).toContain('role="alert"');
+ });
+});

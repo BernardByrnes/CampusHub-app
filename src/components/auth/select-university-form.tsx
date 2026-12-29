@@ -47,70 +47,18 @@ export function SelectUniversityForm({
     }
   }, [error, pending]);
 
-  return (
-    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
-      <p className="brand-line"><Brand /></p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-        {authContent.universitySelection.heading}
-      </h1>
-      {localSelectionConfirmed&&<div className="mt-4 rounded-lg bg-emerald-50 p-3"><p role="status">University selected.</p><form action="/" method="get"><button type="submit" className="min-h-11 font-semibold underline">Continue to Campus Home</button></form></div>}
-      {choices.length ? (
-        <section className="mt-6" aria-labelledby="own-universities-heading">
-          <h2 className="text-lg font-semibold text-slate-950" id="own-universities-heading">
-            {authContent.universitySelection.choicesHeading}
-          </h2>
-          <ul className="mt-3 grid gap-3">
-            {choices.map(({ slug, displayName }) => (
-              <li key={slug}>
-                <form
-                  action={action}
-                  onSubmitCapture={(event) => {
-                    setSubmissionKind("choice");
-                    const submitter = (event.nativeEvent as SubmitEvent).submitter;
-                    focusedSubmitterRef.current =
-                      submitter && submitter.ownerDocument.activeElement === submitter
-                        ? submitter
-                        : null;
-                  }}
-                >
-                  <input name="tenantSlug" type="hidden" value={slug} />
-                  <button
-                    aria-describedby={choiceError ? "university-selection-error" : undefined}
-                    className="min-h-12 w-full whitespace-normal break-words rounded-lg border border-slate-500 bg-white px-4 py-3 text-left font-semibold text-slate-950 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:cursor-wait disabled:opacity-60"
-                    disabled={pending}
-                    type="submit"
-                  >
-                    {displayName}
-                    {choices.some((choice) => choice.slug !== slug && choice.displayName === displayName) ? (
-                      <span className="mt-1 block break-all text-sm font-normal text-slate-700">{slug}</span>
-                    ) : null}
-                  </button>
-                </form>
-              </li>
-            ))}
-          </ul>
-          {choiceError ? (
-            <p className="mt-3 text-sm text-red-800" id="university-selection-error" role="alert">
-              {choiceError === authContent.universitySelection.errorMessage
-                ? authContent.universitySelection.choiceErrorMessage
-                : choiceError}
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-      {incomplete || unavailable ? (
-        <p className="mt-4 text-sm text-slate-700" role="status">
-          {authContent.universitySelection.choicesFallback}
-        </p>
-      ) : null}
-      <p
+  const completeChoices=choices.length>0&&!incomplete&&!unavailable;
+  const manualInstruction=(
+    <p
         className="mt-3 text-base leading-7 text-slate-700"
         id="university-selection-instruction"
       >
-        {choices.length ? authContent.universitySelection.manualAlternative : authContent.universitySelection.instruction}{" "}
+        {!completeChoices&&<>{choices.length ? authContent.universitySelection.manualAlternative : authContent.universitySelection.instruction}{" "}</>}
         {authContent.universitySelection.slugFormatInstruction}
       </p>
-      <form
+  );
+  const manualForm=(
+    <form
         action={action}
         className="mt-8 grid gap-5"
         onSubmitCapture={(event) => {
@@ -169,6 +117,76 @@ export function SelectUniversityForm({
           {pending ? authContent.universitySelection.pendingLabel : null}
         </p>
       </form>
+  );
+
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
+      <p className="brand-line"><Brand /></p>
+      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
+        {authContent.universitySelection.heading}
+      </h1>
+      {localSelectionConfirmed&&<div className="mt-4 rounded-lg bg-emerald-50 p-3"><p role="status">University selected.</p><form action="/" method="get"><button type="submit" className="min-h-11 font-semibold underline">Continue to Campus Home</button></form></div>}
+      {choices.length ? (
+        <section className="mt-6" aria-labelledby="own-universities-heading">
+          <h2 className="text-lg font-semibold text-slate-950" id="own-universities-heading">
+            {authContent.universitySelection.choicesHeading}
+          </h2>
+          {completeChoices&&<p className="mt-2 text-sm leading-6 text-slate-700">{authContent.universitySelection.knownChoiceInstruction}</p>}
+          <ul className="mt-3 grid gap-3">
+            {choices.map(({ slug, displayName }) => (
+              <li key={slug}>
+                <form
+                  action={action}
+                  onSubmitCapture={(event) => {
+                    setSubmissionKind("choice");
+                    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+                    focusedSubmitterRef.current =
+                      submitter && submitter.ownerDocument.activeElement === submitter
+                        ? submitter
+                        : null;
+                  }}
+                >
+                  <input name="tenantSlug" type="hidden" value={slug} />
+                  <button
+                    aria-describedby={choiceError ? "university-selection-error" : undefined}
+                    className={`min-h-12 w-full whitespace-normal break-words rounded-lg border px-4 py-3 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:cursor-wait disabled:opacity-60 ${completeChoices&&choices.length===1?"border-indigo-700 bg-indigo-700 text-white hover:bg-indigo-800":"border-slate-500 bg-white text-slate-950 hover:bg-slate-100"}`}
+                    disabled={pending}
+                    type="submit"
+                  >
+                    {displayName}
+                    {choices.some((choice) => choice.slug !== slug && choice.displayName === displayName) ? (
+                      <span className="mt-1 block break-all text-sm font-normal text-slate-700">{slug}</span>
+                    ) : null}
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+          {pending&&submissionKind==="choice"&&<p role="status" className="mt-3 text-sm text-slate-700">{authContent.universitySelection.pendingLabel}</p>}
+          {choiceError ? (
+            <p className="mt-3 text-sm text-red-800" id="university-selection-error" role="alert">
+              {choiceError === authContent.universitySelection.errorMessage
+                ? authContent.universitySelection.choiceErrorMessage
+                : choiceError}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {incomplete || unavailable ? (
+        <p className="mt-4 text-sm text-slate-700" role="status">
+          {authContent.universitySelection.choicesFallback}
+        </p>
+      ) : null}
+      {completeChoices ? (
+        <details className="mt-5 rounded-lg border border-slate-200 bg-white p-3" open={manualError ? true : undefined}>
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-slate-700 underline focus-visible:outline-2 focus-visible:outline-offset-4">
+            {authContent.universitySelection.manualAlternative}
+          </summary>
+          {manualInstruction}
+          {manualForm}
+        </details>
+      ) : manualInstruction}
+      {!completeChoices && manualForm}
       {extra ? <div className="mt-4">{extra}</div> : null}
       <form action={signOutAction} className="mt-4">
         <StudentSignOutSubmit

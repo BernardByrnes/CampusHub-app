@@ -20,6 +20,7 @@ export function PublicationDetail({
   returnCursor,
   browseUpdates = false,
   publicationQuery = "",
+  hostedReadOnly,
   reportSection,
 }: Readonly<{
   tenantSlug: string;
@@ -29,6 +30,7 @@ export function PublicationDetail({
   returnCursor?: string;
   browseUpdates?: boolean;
   publicationQuery?: string;
+  hostedReadOnly?: "local"|"remote";
   reportSection?: ReactNode;
 }>) {
   const returnHref = campusUpdatesHref(tenantSlug, returnCursor, browseUpdates, publicationQuery);
@@ -54,6 +56,7 @@ export function PublicationDetail({
         <p className="mt-8 text-sm font-medium text-slate-600 wrap-anywhere">
           {campusHomeContent.publicationDetail.universityLabel(tenantDisplayName)}
         </p>
+        {hostedReadOnly&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{hostedReadOnly==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof."} This notice is read-only.</p>}
         <p className="mt-5 text-sm font-semibold uppercase tracking-[0.16em] text-slate-600">
           {campusHomeContent.publicationTypes[publication.type]}
           {publication.priority === "priority"
@@ -79,7 +82,7 @@ export function PublicationDetail({
             <p key={index}>{paragraph}</p>
           ))}
         </div>
-        {reportSection}
+        {!hostedReadOnly&&reportSection}
       </article>
     </main>
   );

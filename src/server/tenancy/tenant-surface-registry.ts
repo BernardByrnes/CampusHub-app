@@ -2515,7 +2515,7 @@ export const tenantSurfaceRegistry = [
     surface: "GET /publications/:publicationId",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "The Server Component accepts no browser authority and independently reauthorizes the exact Tenant-bound Publication; denied or missing resources render the safe not-found path.",
+      "The Server Component accepts no browser authority and independently reauthorizes the exact Tenant-bound Publication, including separately admitted fictional hosted read-only context; denied or missing resources render the safe not-found path. Hosted report controls remain withheld.",
     requiredNegativeTestIds: ["home.detail"],
     operation: "default",
   },
@@ -2526,7 +2526,7 @@ export const tenantSurfaceRegistry = [
     surface: "generateMetadata /publications/:publicationId",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy:
-      "Dynamic Publication metadata resolves the trusted Tenant context and valid Publication ID before the Tenant-bound detail read; denied, missing, malformed, or failed reads return the fixed generic title without exposing resource values.",
+      "Dynamic Publication metadata resolves the trusted Tenant context (including separately admitted fictional hosted read-only context) and valid Publication ID before the Tenant-bound detail read; denied, missing, malformed, or failed reads return the fixed generic title without exposing resource values.",
     requiredNegativeTestIds: ["home.detail"],
     operation: "generateMetadata",
   },

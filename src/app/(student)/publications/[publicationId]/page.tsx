@@ -15,6 +15,7 @@ import { browseCampusUpdates, campusUpdatesHref, normalizeCampusUpdatesQuery } f
 import { decodePublicationCursor } from "@/domain/content/publication-collection";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { localPublicationFixture } from "@/server/publications/local-publication-fixture";
 import {headers} from "next/headers";
 import Link from "next/link";
@@ -42,10 +43,10 @@ function normalizeTenantHint(
       : "";
 }
 
-const resolvePublicationContext = cache(
-  (expectedTenantSlug: string | undefined) =>
-    resolveStudentHomeContext({ mode: "current", expectedTenantSlug }),
-);
+const resolvePublicationContext = cache((expectedTenantSlug: string | undefined) => {
+  const input={mode:"current" as const,expectedTenantSlug};
+  return readHostedStudentProofContract(process.env)?resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}):resolveStudentHomeContext(input);
+});
 
 const loadPublicationDetail = cache(
   async (
@@ -144,8 +145,9 @@ export default async function PublicationDetailPage({
     notFound();
   }
 
+  const hostedProof=readHostedStudentProofContract(process.env);
   let reportSection: ReactNode = null;
-  if(localModerationFixture()){
+  if(!hostedProof&&localModerationFixture()){
     const report=await (await import("@/server/publications/local-moderation")).readLocalModerationNotice(await headers(),access.tenantSlug,publicationId);
     if(report){
       const tenant=access.tenantSlug,id=publicationId,version=report.version;
@@ -156,7 +158,7 @@ export default async function PublicationDetailPage({
       }
       reportSection=<section aria-labelledby="moderation-report-heading" className="mt-8 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-6"><h2 id="moderation-report-heading" className="mb-3 text-xl font-semibold">Report publication</h2><p className="mb-3 text-sm">Fictional local report. Never include personal details.</p>{report.status?<p role="status">{report.status==="closed"?"Your report was closed.":"Your report was received and is pending review."}</p>:<LocalModerationForm mode="notice" action={submitNotice}/>}<Link href={"/my-reports?tenant="+encodeURIComponent(tenant)} className="mt-3 inline-flex min-h-11 items-center font-semibold underline">My reports</Link></section>;
     }
-  } else if (localPublicationFixture()?.reportEnabled) {
+  } else if (!hostedProof&&localPublicationFixture()?.reportEnabled) {
     const { readLocalPublicationReport } = await import("@/server/publications/local-publication-report");
     const report = await readLocalPublicationReport(access.tenantSlug,result.publication);
     if (report) {
@@ -179,6 +181,7 @@ export default async function PublicationDetailPage({
       returnCursor={returnCursor}
       browseUpdates={browse}
       publicationQuery={publicationQuery}
+      {...(hostedProof?{hostedReadOnly:hostedProof.mode}:{})}
       {...(reportSection ? { reportSection } : {})}
     />
   );

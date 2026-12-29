@@ -28,6 +28,7 @@ export type AuthContent = Readonly<{
     slugFormatInstruction: string;
     universitySlugLabel: string;
     choicesHeading: string;
+    knownChoiceInstruction: string;
     manualAlternative: string;
     choiceErrorMessage: string;
     choicesFallback: string;
@@ -74,6 +75,7 @@ export const authContent = {
       "Use up to 80 characters. Use lowercase letters and digits, with single hyphens between groups.",
     universitySlugLabel: "University code",
     choicesHeading: "Your universities",
+    knownChoiceInstruction: "Choose your university to continue. You do not need a code.",
     manualAlternative: "Or use your university code.",
     choiceErrorMessage: "We couldn’t verify that university. Choose another or try your university code.",
     choicesFallback: "You can still use your university code below.",

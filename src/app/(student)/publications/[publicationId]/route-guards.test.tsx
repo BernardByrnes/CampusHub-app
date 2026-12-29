@@ -5,6 +5,8 @@ import { encodePublicationCursor } from "@/domain/content/publication-collection
 
 const state = vi.hoisted(() => ({
   access: null as unknown,
+  hosted: null as null|{mode:"local"|"remote"},
+  contextOptions: [] as unknown[],
   contextRequests: [] as unknown[],
   detailFactoryModuleEvaluated: false,
   detailFactoriesCreated: 0,
@@ -26,9 +28,11 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+vi.mock("@/server/config/hosted-read-proof-contract",()=>({readHostedStudentProofContract:()=>state.hosted}));
 vi.mock("@/server/context/student-home-context", () => ({
-  resolveStudentHomeContext: async (input: unknown) => {
+  resolveStudentHomeContext: async (input: unknown,_dependencies?:unknown,options?:unknown) => {
     state.contextRequests.push(input);
+    state.contextOptions.push(options);
     return state.access;
   },
 }));
@@ -132,6 +136,7 @@ function expectState(output: unknown, componentName: string): void {
 
 function resetState(): void {
   state.access = { status: "DENIED" };
+  state.hosted=null;state.contextOptions.length=0;
   state.contextRequests.length = 0;
   state.detailFactoryModuleEvaluated = false;
   state.detailFactoriesCreated = 0;
@@ -571,4 +576,22 @@ describe("Student Publication detail route guards", () => {
     );
   });
 
+});
+
+
+describe("admitted fictional hosted publication detail",()=>{
+ beforeEach(()=>{vi.resetModules();resetState()});
+ it.each(["local","remote"] as const)("uses the existing fresh hosted student context and visible read-only disclosure for %s",async mode=>{
+   state.hosted={mode};state.access=readyAccess();state.detailResult={outcome:"FOUND",publication:foundPublication()};
+   const {default:route}=await import("./page");
+   const html=markup(await route({params:Promise.resolve({publicationId:validPublicationId}),searchParams:Promise.resolve({tenant:"trusted-campus",fromView:"updates",fromQ:"trusted"})}));
+   expect(state.contextOptions).toEqual([{localHostedReadOnly:true}]);expect(state.detailCalls).toHaveLength(1);
+   expect(html).toContain("A trusted publication body.");expect(html).toContain(mode==="remote"?"Fictional hosted-test proof":"Fictional local hosted-test proof");expect(html).toContain("This notice is read-only.");expect(html).not.toContain("Report publication");
+   expect(html).toContain("view=updates&amp;q=trusted");
+ });
+ it("keeps denied or anonymous context before any detail query",async()=>{
+   state.hosted={mode:"remote"};state.access={status:"AUTH_REQUIRED"};const {default:route}=await import("./page");
+   await expect(route({params:Promise.resolve({publicationId:validPublicationId}),searchParams:Promise.resolve({tenant:"trusted-campus"})})).rejects.toThrow("REDIRECT:/sign-in");
+   expect(state.contextOptions).toEqual([{localHostedReadOnly:true}]);expect(state.detailCalls).toEqual([]);
+ });
 });
