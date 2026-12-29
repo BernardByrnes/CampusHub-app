@@ -1,6 +1,7 @@
 import "server-only";
 import type {Pool} from "pg";
 import type {RemoteHostedTestContract} from "@/server/config/remote-hosted-proof-contract";
+import {buildFictionalHostedNoticeManifest,HOSTED_FICTIONAL_NOTICE_MISSION} from "@/domain/content/fictional-hosted-notice-manifest";
 // Exact immutable 0031 app table inventory; new tables require a revised stage
 // receipt. This is a deliberately narrow two-fictional-account server role.
 const stagePublicTables = [
@@ -85,7 +86,7 @@ export async function verifyRemoteHostedTestDatabase(pool:Pick<Pool,"query">,con
   // Client-side TLS is strictly certificate-verified by explicit pg configuration.
   // Do not infer client transport from provider-side backend socket metadata.
   const marker=await pool.query("select run_id,mission,site_id,source_commit,provider_project from campushub_hosted_fixture.admission");
-  const m=marker.rows[0];if(marker.rows.length!==1||m.run_id!==contract.run||m.mission!=="fictional-read-only"||m.site_id!==contract.siteId||m.source_commit!==contract.sourceCommit||m.provider_project!==contract.providerProject)return false;
+  const m=marker.rows[0];if(marker.rows.length!==1||m.run_id!==contract.run||(m.mission!=="fictional-read-only"&&m.mission!==HOSTED_FICTIONAL_NOTICE_MISSION)||m.site_id!==contract.siteId||m.source_commit!==contract.sourceCommit||m.provider_project!==contract.providerProject)return false;
   const expected=["alpha-"+contract.run+"@example.invalid","beta-"+contract.run+"@example.invalid"];
   const a=await pool.query(`select (select count(*)::int from auth_users) users,
     (select count(*)::int from auth_users where email=any($1::text[]) and email_verified and not two_factor_enabled) fictional,
@@ -101,8 +102,43 @@ export async function verifyRemoteHostedTestDatabase(pool:Pick<Pool,"query">,con
        ((u.email=$2 and t.slug=$4) or (u.email=$3 and t.slug=$5))) own_memberships,
     (select count(*)::int from events) events,
     (select count(*)::int from event_lifecycle_history) event_history,
-    (select count(*)::int from publications) publications`,[expected,...expected,"hosted-alpha-"+contract.run,"hosted-beta-"+contract.run]);
-  const x=a.rows[0];return a.rows.length===1&&x.users===2&&x.fictional===2&&x.accounts===2&&x.factors===0&&x.verifications===0&&x.grants===0&&
-    x.tenants===2&&x.campuses===2&&x.memberships===2&&x.own_memberships===2&&x.events===2&&x.event_history===2&&x.publications===0;
+    (select count(*)::int from publications) publications,
+    (select count(*)::int from publication_audience_criteria) publication_criteria`,[expected,...expected,"hosted-alpha-"+contract.run,"hosted-beta-"+contract.run]);
+  const x=a.rows[0];if(a.rows.length!==1||x.users!==2||x.fictional!==2||x.accounts!==2||x.factors!==0||x.verifications!==0||x.grants!==0||
+    x.tenants!==2||x.campuses!==2||x.memberships!==2||x.own_memberships!==2||x.events!==2||x.event_history!==2)return false;
+  if(m.mission==="fictional-read-only")return x.publications===0&&x.publication_criteria===0;
+  // Optional v2 is a separate exact fictional fixture, not a permissive row-count allowance.
+  const manifest=buildFictionalHostedNoticeManifest(contract.run);
+  if(!manifest||x.publications!==manifest.publications.length||x.publication_criteria!==manifest.criteria.length)return false;
+  const exact=await pool.query(`with input_publications as (
+    select * from jsonb_to_recordset($1::jsonb) as k(id uuid,tenant_slug text,type text,title text,body text,priority text,visibility text,lifecycle text,audience_mode text,author_office_label text,publish_at timestamptz,expires_at timestamptz,version int,created_at timestamptz,updated_at timestamptz)
+  ), scope as (
+    select t.id tenant_id,t.slug tenant_slug,c.id campus_id from tenants t
+      join (select distinct tenant_slug from input_publications) k on k.tenant_slug=t.slug
+      join memberships m on m.tenant_id=t.id join campuses c on c.tenant_id=t.id and c.id=m.campus_id
+      join auth_users u on u.id=m.identity_subject_id
+    where t.status='active' and c.status='active' and u.email=substring(t.slug from 8)||'@example.invalid'
+      and m.lifecycle='verified' and m.assurance_level='L2' and m.campus_provenance='institution_verified'
+      and m.academic_year is null and m.academic_year_provenance='optional'
+  ), wanted_publications as (
+    select k.id,s.tenant_id,k.type,k.title,k.body,k.priority,k.visibility,k.lifecycle,k.audience_mode,k.author_office_label,k.publish_at,k.expires_at,k.version,k.created_at,k.updated_at
+      from input_publications k join scope s on s.tenant_slug=k.tenant_slug
+  ), actual_publications as (
+    select id,tenant_id,type::text,title,body,priority::text,visibility::text,lifecycle::text,audience_mode::text,author_office_label,publish_at,expires_at,version,created_at,updated_at
+      from publications
+  ), wanted_criteria as (
+    select k.id,s.tenant_id,k.publication_id,k.dimension,k.provenance_policy,case when k.campus_scoped then s.campus_id else null::uuid end campus_id,
+      null::uuid academic_division_id,null::uuid programme_id,k.academic_year,null::text residence_target,null::uuid residence_id,k.created_at,k.updated_at
+    from jsonb_to_recordset($2::jsonb) as k(id uuid,tenant_slug text,publication_id uuid,dimension text,provenance_policy text,campus_scoped bool,academic_year int,created_at timestamptz,updated_at timestamptz)
+      join scope s on s.tenant_slug=k.tenant_slug
+  ), actual_criteria as (
+    select id,tenant_id,publication_id,dimension::text,provenance_policy::text,campus_id,academic_division_id,programme_id,academic_year,residence_target::text,residence_id,created_at,updated_at
+      from publication_audience_criteria
+  ) select (select count(*) from scope)=2 and (select count(distinct tenant_id) from scope)=2
+    and (select count(*) from wanted_publications)=jsonb_array_length($1::jsonb)
+    and not exists((select * from wanted_publications except all select * from actual_publications) union all (select * from actual_publications except all select * from wanted_publications)) exact_publications,
+    (select count(*) from wanted_criteria)=jsonb_array_length($2::jsonb)
+    and not exists((select * from wanted_criteria except all select * from actual_criteria) union all (select * from actual_criteria except all select * from wanted_criteria)) exact_criteria`,[JSON.stringify(manifest.publications),JSON.stringify(manifest.criteria)]);
+  const e=exact.rows[0];return exact.rows.length===1&&e.exact_publications===true&&e.exact_criteria===true;
  }catch{return false}
 }

@@ -6,7 +6,7 @@ const run="0123456789abcdef",role="campushub_stage_student_"+run;
 const contract={run,role,login:role+".fictional-provider",origin:"https://campushub-test.netlify.app",siteId:"c7c26be6-b6dd-43f9-a980-af0694b2a556",sourceCommit:"a".repeat(40),providerProject:"fictional-provider",database:"postgres",hostname:"db.example.invalid",port:6543,tls:"system" as const};
 const p={db:"postgres",role,login:role,restricted:true,no_role_membership:true,no_create:true,no_ownership:true,no_privileged_execution:true,read_only_domain:true,narrow_session_write:true,exact_rls_tables:true,exact_rls_policies:true,no_api_table_access:true};
 const m={run_id:run,mission:"fictional-read-only",site_id:contract.siteId,source_commit:contract.sourceCommit,provider_project:contract.providerProject};
-const a={users:2,fictional:2,accounts:2,factors:0,verifications:0,grants:0,tenants:2,campuses:2,memberships:2,own_memberships:2,events:2,event_history:2,publications:0};
+const a={users:2,fictional:2,accounts:2,factors:0,verifications:0,grants:0,tenants:2,campuses:2,memberships:2,own_memberships:2,events:2,event_history:2,publications:0,publication_criteria:0};
 function fixture(pr=[p],mr=[m],ar=[a]){const query=vi.fn().mockResolvedValueOnce({rows:pr}).mockResolvedValueOnce({rows:mr}).mockResolvedValueOnce({rows:ar});return {query,pool:{query} as unknown as Pick<Pool,"query">}}
 describe("remote hosted DB boolean proof",()=>{
  it("only admits exact role/catalog and independently bound fictional fixture, with parameterized count query",async()=>{
@@ -41,4 +41,39 @@ describe("remote hosted DB boolean proof",()=>{
   }
  });
  it("unavailable DB is never admission",async()=>{const f=fixture();f.query.mockReset().mockRejectedValueOnce(Error("unavailable"));expect(await verifyRemoteHostedTestDatabase(f.pool,contract)).toBe(false)});
+});
+
+
+describe("separately exact enriched fictional notice marker",()=>{
+ const updates={...m,mission:"fictional-read-only-updates-v2"},counts={...a,publications:54,publication_criteria:4};
+ const manifestProof={exact_publications:true,exact_criteria:true};
+ function updateFixture(marker=updates,summary=counts,proof=[manifestProof]){
+   const f=fixture([p],[marker],[summary]);f.query.mockResolvedValueOnce({rows:proof});return f;
+ }
+ it("keeps original zero fixture path but admits a separately bound exact optional enriched fixture",async()=>{
+   expect(await verifyRemoteHostedTestDatabase(fixture().pool,contract)).toBe(true);
+   const f=updateFixture();expect(await verifyRemoteHostedTestDatabase(f.pool,contract)).toBe(true);expect(f.query).toHaveBeenCalledTimes(4);
+   const parameters=f.query.mock.calls[3][1];expect(parameters).toHaveLength(2);
+   const publications=JSON.parse(parameters[0]),criteria=JSON.parse(parameters[1]);
+   expect(publications).toHaveLength(54);expect(criteria).toHaveLength(4);expect(new Set(publications.map((x:{id:string})=>x.id)).size).toBe(54);
+   expect(new Set(publications.map((x:{tenant_slug:string})=>x.tenant_slug))).toEqual(new Set(["hosted-alpha-"+run,"hosted-beta-"+run]));
+   expect(publications.filter((x:{lifecycle:string})=>x.lifecycle==="draft")).toHaveLength(2);
+   expect(publications.filter((x:{lifecycle:string})=>x.lifecycle==="scheduled")).toHaveLength(2);
+   expect(criteria.every((x:{publication_id:string,tenant_slug:string})=>publications.some((p:{id:string,tenant_slug:string})=>p.id===x.publication_id&&p.tenant_slug===x.tenant_slug))).toBe(true);
+   const reproducible=updateFixture();expect(await verifyRemoteHostedTestDatabase(reproducible.pool,contract)).toBe(true);expect(reproducible.query.mock.calls[3][1]).toEqual(parameters);
+   const differentRun="fedcba9876543210",otherRole="campushub_stage_student_"+differentRun,otherContract={...contract,run:differentRun,role:otherRole};
+   const other=fixture([{...p,role:otherRole,login:otherRole}],[{...updates,run_id:differentRun}],[counts]);other.query.mockResolvedValueOnce({rows:[manifestProof]});
+   expect(await verifyRemoteHostedTestDatabase(other.pool,otherContract)).toBe(true);expect(JSON.parse(other.query.mock.calls[3][1][0]).map((x:{id:string})=>x.id)).not.toEqual(publications.map((x:{id:string})=>x.id));
+ });
+ it("old marker never admits populated data and the new marker cannot admit empty, partial, extra or wrong criteria counts",async()=>{
+   const oldWithData=fixture([p],[m],[counts]);expect(await verifyRemoteHostedTestDatabase(oldWithData.pool,contract)).toBe(false);expect(oldWithData.query).toHaveBeenCalledTimes(3);
+   for(const summary of [a,{...counts,publications:53},{...counts,publications:55},{...counts,publication_criteria:3},{...counts,publication_criteria:5},{...counts,users:3}]){
+     const f=updateFixture(updates,summary);expect(await verifyRemoteHostedTestDatabase(f.pool,contract)).toBe(false);expect(f.query).toHaveBeenCalledTimes(3);
+   }
+ });
+ it("rejects changed, incomplete, nonboolean, missing or duplicate exact-row proofs",async()=>{
+   for(const proof of [[],[manifestProof,manifestProof],[{...manifestProof,exact_publications:false}],[{...manifestProof,exact_criteria:false}],[{exact_publications:undefined,exact_criteria:true}],[{exact_publications:"true",exact_criteria:true}]]){
+     const f=updateFixture(updates,counts,proof as typeof manifestProof[]);expect(await verifyRemoteHostedTestDatabase(f.pool,contract)).toBe(false);expect(f.query).toHaveBeenCalledTimes(4);
+   }
+ });
 });

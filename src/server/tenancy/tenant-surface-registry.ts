@@ -4845,9 +4845,9 @@ export const tenantSurfaceRegistry = [
     implementationPath: "src/server/auth/remote-hosted-proof-database.ts",
     surface: "verifyRemoteHostedTestDatabase",
     tenantScope: "GLOBAL_NON_TENANT",
-    isolationStrategy: "Restricted login/catalog, exact source/site/provider-bound marker, count-only two invented accounts/campuses/memberships, no grants or domain writes; dedicated stage only, fail closed.",
+    isolationStrategy: "Restricted login/catalog, exact source/site/provider-bound marker, count-only two invented accounts/campuses/memberships, exact original zero-notice mission OR separately exact deterministic fictional notice fixture revision; no grants or domain writes; dedicated stage only, fail closed.",
     requiredNegativeTestIds: [],
-    globalExemptionReason: "Returns boolean admission from metadata and count-only fixture assertions; no tenant resource record, personal field, role authority or real provider mutation.",
+    globalExemptionReason: "Returns boolean admission from metadata, exact fixture count and complete optional fictional row/criterion equality assertions; no resource record, personal field, role authority or provider mutation.",
     operation: "verifyRemoteHostedTestDatabase",
   },
   {
