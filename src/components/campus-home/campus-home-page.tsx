@@ -1,6 +1,6 @@
 import { Notice } from "@/components/ui/campus-print-v2/static";
 import { Icon } from "@/components/ui/icon";
-import { Brand } from "@/components/ui/brand";
+import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import type { SponsorshipCard } from "@/domain/sponsorship/sponsorship";
@@ -63,7 +63,7 @@ export function CampusHomePage({
   remoteHostedProof?: boolean;
 }>) {
   return (
-    <main className="home-screen min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+    <main className="home-screen learner-home-surface min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-3xl">
         <CampusHomeJumpLink
           className="sr-only rounded-sm bg-white px-5 py-3 text-sm font-semibold text-slate-950 underline underline-offset-4 focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:min-w-11 focus:items-center focus:justify-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
@@ -71,14 +71,7 @@ export function CampusHomePage({
         >
           {campusHomeContent.skipToCampusUpdates}
         </CampusHomeJumpLink>
-        <header className="hub-head mb-10 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
-          <div className="min-w-0">
-            <p className="brand-line"><Brand /></p>
-            <p className="mt-2 text-sm text-slate-600 wrap-anywhere">
-              {tenantDisplayName}
-            </p>
-          </div>
-          <div className="account-actions flex flex-wrap items-center gap-4">
+        <LearnerSurfaceHeader campusLabel={tenantDisplayName} wideActions={localNotificationUnread!==undefined || showLocalProfile || showLocalReports || showLocalPrivacy}>
             <p className="sr-only">
               {campusHomeContent.studentHome}
             </p>
@@ -96,8 +89,7 @@ export function CampusHomePage({
             <form action={signOutAction}>
               <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />
             </form>
-          </div>
-        </header>
+        </LearnerSurfaceHeader>
 
         <CampusHomeNavigation
           tenantSlug={tenantSlug}

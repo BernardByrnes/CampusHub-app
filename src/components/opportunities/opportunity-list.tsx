@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Icon } from "@/components/ui/icon";
+import { CampusButton, CampusCard, CampusLabel, CampusSelect } from "@/components/ui/campus-controls";
 import type { OpportunityCollectionItem } from "@/application/opportunities/read-opportunity";
 import { OPPORTUNITY_TYPES, type OpportunityType } from "@/domain/opportunities/opportunity-vocabulary";
 import { isUuid } from "@/domain/identifiers/uuid";
@@ -166,13 +168,24 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
   }
 
   return <section aria-label="Available opportunities" aria-busy={pending} className="mt-6">
-    <div className={hosted?"min-w-0":"grid min-w-0 gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"}>
-      <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="min-w-0">
+    <CampusCard variant="list" className="learner-opportunity-controls" aria-label="Opportunity filters">
+      {hosted && <form action="/opportunities" method="get" className="learner-opportunity-type-form">
+        <input type="hidden" name="tenant" value={tenantSlug} />
+        <CampusLabel className="cp-label" htmlFor="opportunity-board-type">Filter the board by type</CampusLabel>
+        <div className="learner-opportunity-field-row">
+          <CampusSelect id="opportunity-board-type" name="type" defaultValue={hostedType ?? ""} className="learner-opportunity-select">
+            <option value="">All types</option>
+            {OPPORTUNITY_TYPES.map(type => <option key={type} value={type}>{opportunityLabels[type]}</option>)}
+          </CampusSelect>
+          <CampusButton variant="outline" className="learner-type-submit" type="submit">Apply type filter</CampusButton>
+        </div>
+      </form>}
+      <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="learner-opportunity-keyword-form">
         <label htmlFor="opportunity-keyword" className="cp-label block text-sm font-semibold text-slate-800">{hosted ? "Search the opportunity board" : "Search loaded opportunities"}</label>
-        <div className="mt-2 flex min-w-0 flex-wrap gap-2">
+        <div className="learner-opportunity-field-row">
           <input ref={keywordRef} id="opportunity-keyword" type="search" maxLength={OPPORTUNITY_KEYWORD_LIMIT}
             aria-describedby="opportunity-keyword-help" disabled={!searchReady || pending} className={fieldStyle + " grow basis-36"} />
-          <button type="submit" disabled={!searchReady || pending} className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:opacity-60">Search</button>
+          <CampusButton variant="collectionSubmit" type="submit" disabled={!searchReady || pending}>Search</CampusButton>
         </div>
         <p id="opportunity-keyword-help" className="cp-caption mt-2 text-sm text-slate-600">Search by title or provider.{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
       </form>
@@ -184,8 +197,8 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
           {OPPORTUNITY_TYPES.map(type => <option key={type} value={type}>{opportunityLabels[type]}</option>)}
         </select>
       </div>}
-    </div>
-    <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+    </CampusCard>
+    <div className="learner-opportunity-results mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3">
       <p role="status" className="text-sm text-slate-700">{pending ? "Searching…" : hostedSearch?.unavailable ? "Search unavailable." : shown.length+" shown"+(checkedComplete ? "" : " in checked results")}</p>
       {keyword && !hostedSearch?.needsReload && <button type="button" disabled={pending} onClick={() => clearKeyword()} className={linkStyle}>Clear search</button>}
     </div>
@@ -199,14 +212,14 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
         updatePresentation(keyword, "all");
         filterRef.current?.focus();
       }} className={linkStyle + " mt-2"}>Show all types</button>}
-    </div> : <ul className="mt-5 space-y-4">
-      {shown.map(item => <li key={item.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{opportunityLabels[item.type]}</p>
-        <h2 className="cp-h3 mt-1 text-xl font-semibold wrap-anywhere"><Link className={linkStyle} prefetch={hosted ? false : undefined}
-          href={pagination?opportunityListHref(tenantSlug,filter,hostedSearch ? null : afterId).replace("/opportunities?","/opportunities/"+encodeURIComponent(item.id)+"?"):"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)}>{item.title}</Link></h2>
-        <p className="text-sm text-slate-700 wrap-anywhere">{item.providerName}</p>
-        <p className="mt-4 text-sm font-medium text-slate-700">Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline, tenantTimezone)}</time></p>
-      </li>)}
+    </div> : <ul className="learner-opportunity-card-list">
+      {shown.map(item => <CampusCard as="li" variant="list" key={item.id} className="learner-opportunity-card">
+        <p className="learner-opportunity-type cp-caption"><Icon name="opportunities"/><span>{opportunityLabels[item.type]}</span></p>
+        <h2 className="cp-h3 mt-2 font-semibold wrap-anywhere"><Link className={linkStyle+" learner-opportunity-card-link"} prefetch={hosted ? false : undefined}
+          href={pagination?opportunityListHref(tenantSlug,filter,hostedSearch ? null : afterId).replace("/opportunities?","/opportunities/"+encodeURIComponent(item.id)+"?"):"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)}><span>{item.title}</span><Icon name="arrow"/></Link></h2>
+        <p className="learner-opportunity-provider cp-body text-slate-700 wrap-anywhere">{item.providerName}</p>
+        <p className="learner-opportunity-deadline cp-caption"><Icon name="events"/><span>Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline, tenantTimezone)}</time></span></p>
+      </CampusCard>)}
     </ul>}
     {nav}
   </section>;

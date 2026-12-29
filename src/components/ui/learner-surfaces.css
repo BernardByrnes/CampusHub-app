@@ -1,0 +1,183 @@
+/* Scoped Campus Print adaptations for the already authorized learner
+   Home, Updates and reading/Opportunity surfaces. No global theme changes. */
+main .learner-surface-header.learner-surface-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "brand actions" "campus actions";
+  align-items: center;
+  gap: .35rem 1rem;
+  min-width: 0;
+  margin: 0 0 1.1rem;
+  padding: 0 0 1rem;
+  border-bottom: 1px solid var(--line);
+}
+main .learner-surface-header.learner-surface-header > div:first-child { display: contents; }
+main .learner-surface-header.learner-surface-header .brand-line { grid-area: brand; margin: 0; min-width: 0; }
+main .learner-surface-header.learner-surface-header > div:first-child > p:last-child {
+  grid-area: campus;
+  margin: 0;
+  color: var(--body);
+  font-size: .86rem;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+main .learner-surface-header.learner-surface-header > .learner-surface-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .5rem .8rem;
+  min-width: 0;
+}
+main .learner-surface-header .hub-brand { flex-wrap: wrap; min-width: 0; }
+main .learner-surface-header .hub-brand > span:not(.theme-switch) { white-space: nowrap; }
+main .learner-surface-header .hub-brand > svg,
+main .learner-surface-header .theme-switch { flex: 0 0 auto; }
+
+.learner-surface-inner { width: 100%; max-width: 71rem; margin-inline: auto; min-width: 0; }
+.learner-detail-back { display: flex; flex-wrap: wrap; gap: .6rem .9rem; margin: .6rem 0 1.25rem; align-items: center; }
+.learner-detail-back a { text-underline-offset: .22em; }
+.learner-opportunity-hero {
+  background: var(--lavender);
+  color: var(--ink);
+  border-radius: 1.15rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .45rem 1rem;
+  padding: 1.25rem 1.5rem;
+  align-items: center;
+}
+main .learner-opportunity-hero h1 { grid-column: 1; margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+main .learner-opportunity-hero p { grid-column: 1; margin: 0; color: var(--body); max-width: 45rem; }
+.learner-opportunity-hero::after {
+  content: "";
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: clamp(4.5rem, 10vw, 8rem);
+  aspect-ratio: 1;
+  background: url(/campus-static/campus-art-opportunity.7f281c8f9fefac45.webp) center / contain no-repeat;
+  pointer-events: none;
+}
+.learner-opportunity-controls {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 1rem;
+  padding: 1rem;
+}
+.learner-opportunity-type-form, .learner-opportunity-keyword-form { min-width: 0; }
+.learner-opportunity-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .45rem;
+  min-width: 0;
+}
+main .learner-opportunity-field-row > :is(input, select) {
+  width: auto;
+  flex: 1 1 8ch;
+  min-width: min(100%, 6rem);
+}
+.learner-opportunity-field-row > button {
+  flex: 0 0 auto;
+  white-space: normal;
+  min-height: 44px;
+}
+.learner-opportunity-controls .learner-type-submit { font-size: .875rem; }
+.learner-opportunity-card-list {
+  margin: .9rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: .9rem;
+}
+.learner-opportunity-card { padding: 1.15rem 1.3rem; min-width: 0; }
+.learner-opportunity-type, .learner-publication-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+  color: var(--accent);
+  margin: 0;
+}
+.learner-opportunity-type > span, .learner-publication-label > span {
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: .5rem;
+  font-weight: 720;
+  padding: .2rem .55rem;
+}
+.learner-publication-label > .hub-icon, .learner-opportunity-type > .hub-icon { flex: none; width: 1.25rem; height: 1.25rem; }
+.learner-reading-card[data-priority="priority"] .learner-publication-label > span { background: var(--amber-wash, #fff0c6); color: #764300; }
+[data-theme=dark] .learner-reading-card[data-priority="priority"] .learner-publication-label > span { background: #403320; color: #ffda86; }
+main .learner-opportunity-card-link { display: flex; justify-content: space-between; gap: .5rem; width: 100%; align-items: flex-start; }
+.learner-opportunity-card-link > span { min-width: 0; overflow-wrap: anywhere; }
+.learner-opportunity-card-link > svg { flex: none; }
+.learner-opportunity-provider { margin: .15rem 0 0; }
+.learner-opportunity-deadline {
+  display: flex;
+  gap: .5rem;
+  align-items: flex-start;
+  padding-top: .65rem;
+  margin-top: .75rem;
+  border-top: 1px solid var(--line);
+  color: var(--body);
+}
+.learner-opportunity-deadline > svg { color: var(--accent); flex: none; width: 1.1rem; height: 1.1rem; }
+.learner-reading-card {
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+  min-width: 0;
+}
+.learner-reading-notice { margin: 0 0 1rem; }
+.learner-reading-meta { margin: 1rem 0; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.learner-reading-card > div.whitespace-pre-wrap > p + p { margin-top: 1.2rem; }
+.learner-reading-card > div.whitespace-pre-wrap { line-height: 1.65; }
+@container app (19rem <= width < 50rem) {
+  main .learner-surface-header.learner-surface-header {
+    grid-template-areas: "brand actions" "campus campus";
+    padding-bottom: 0;
+    border: none;
+    column-gap: .45rem;
+  }
+  main .learner-surface-header.learner-surface-header[data-wide-actions=true] {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "brand" "campus" "actions";
+  }
+  main .learner-surface-header[data-wide-actions=true] .hub-brand { width: 100%; }
+  main .learner-surface-header[data-wide-actions=true] .theme-switch { margin-inline-start: auto; }
+  main .learner-surface-header.learner-surface-header[data-wide-actions=true] > .learner-surface-actions { justify-content: flex-start; }
+  main .learner-surface-header.learner-surface-header > .learner-surface-actions,
+  main .learner-surface-header.learner-surface-header .learner-surface-actions > div { gap: .4rem; }
+  /* Explicit ordering prevents a newly admitted warning from jumping above
+     the approved CampusHub masthead. The notice stays visible before content. */
+  main.learner-home-surface > div > .learner-surface-header { order: 0; }
+  main.learner-home-surface > div > .stage-mode-note { order: 1; margin: 0 0 .8rem; }
+  main.learner-home-surface > div > :is(.cover, .feed-intro) { order: 2; }
+  main.learner-home-surface > div > .hub-nav { order: 3; }
+  main.learner-home-surface > div > .feed-layout { order: 4; }
+  .learner-opportunity-hero { padding: .9rem 1rem; gap: .3rem .5rem; }
+  main .learner-opportunity-hero h1 { grid-column: 1 / -1; }
+  .learner-opportunity-hero::after { grid-row: 2; width: 4rem; }
+  .learner-opportunity-controls { grid-template-columns: minmax(0,1fr); gap: .8rem; padding: .8rem; }
+  .learner-opportunity-card-list { grid-template-columns: minmax(0,1fr); gap: .8rem; }
+  .learner-opportunity-card { padding: 1rem; }
+}
+@container app (width < 19rem) {
+  main .learner-surface-header.learner-surface-header {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "brand" "campus" "actions";
+  }
+  main .learner-surface-header.learner-surface-header > .learner-surface-actions { justify-content: flex-start; }
+  main .learner-surface-header .hub-brand > span:not(.theme-switch) { white-space: normal; overflow-wrap: anywhere; }
+  .learner-opportunity-hero, .learner-opportunity-controls, .learner-opportunity-card-list { grid-template-columns: minmax(0,1fr); }
+  .learner-opportunity-hero { padding: .8rem; }
+  .learner-opportunity-hero::after { display:none; }
+  .learner-opportunity-controls, .learner-opportunity-card, .learner-reading-card { padding: .75rem; }
+  main .learner-opportunity-field-row > :is(input,select), .learner-opportunity-field-row > button { flex: 1 1 100%; max-width:100%; }
+}

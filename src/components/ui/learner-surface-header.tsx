@@ -1,0 +1,17 @@
+import type { ReactNode } from "react";
+import { Brand } from "./brand";
+import "./learner-surfaces.css";
+
+/** Presentation-only signed header; the caller supplies already authorized
+ * account actions and campus label. No capability or navigation is inferred. */
+export function LearnerSurfaceHeader({ campusLabel, wideActions = false, publicationLabel = false, children }: Readonly<{
+  campusLabel: string; wideActions?: boolean; publicationLabel?: boolean; children: ReactNode;
+}>) {
+  return <header className="learner-surface-header hub-head" data-wide-actions={wideActions ? "true" : "false"}>
+    <div className="min-w-0">
+      <p className="brand-line"><Brand /></p>
+      <p className={publicationLabel ? "mt-8 text-sm font-medium text-slate-600 wrap-anywhere" : "mt-2 text-sm text-slate-600 wrap-anywhere"}>{campusLabel}</p>
+    </div>
+    <div className="learner-surface-actions account-actions">{children}</div>
+  </header>;
+}
