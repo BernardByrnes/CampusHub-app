@@ -7,6 +7,8 @@ import { and,eq } from "drizzle-orm";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
+import { readOwnXpSummaryReadOnly } from "@/server/repositories/own-xp-summary-repository";
+import type {OwnXpSummary} from "@/domain/xp/own-xp-summary";
 import { db } from "@/server/db/client";
 import { campuses } from "@/server/db/schema";
 import { profileAssuranceText,profileProvenanceText } from "@/domain/membership/own-profile-display";
@@ -33,11 +35,15 @@ export async function readOwnProfileRequest(expectedTenantSlug?:string) {
       if(!hosted&&(!plan||current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==("studentId" in plan?plan.studentId:plan.subjectId)))return null;
       const repository=new DrizzleMembershipRepository();
       let membership:Membership|null,facts:MembershipAudienceFacts|null,campusLabel:string;
+      let xpPreview:OwnXpSummary|null|undefined;
       if(hosted){
         // One server request, fresh exact session/context and one additional
         // scoped SQL statement independently re-checking own identity and campus.
-        const joined=await repository.findOwnMembershipCampusProfile(current.tenantId,current.membershipId,current.identitySubjectId);
+        const learner=hosted.mode==="local"&&hosted.learnerReadOnly===true;
+        // Both projections independently bind the same freshly verified membership; no extra auth or shared cache.
+        const [joined,xp]=await Promise.all([repository.findOwnMembershipCampusProfile(current.tenantId,current.membershipId,current.identitySubjectId),learner?readOwnXpSummaryReadOnly(db,current):undefined]);
         if(!joined)return null;
+        if(learner)xpPreview=xp?.kind==="OWN_XP_SUMMARY"?xp.summary:null;
         ({membership,facts,campusLabel}=joined);
       }else{
         membership=await repository.findMembershipByIdForTenant(current.tenantId,current.membershipId);
@@ -63,7 +69,7 @@ export async function readOwnProfileRequest(expectedTenantSlug?:string) {
         }
       }catch{/* optional private appearance unavailable; facts unchanged */}
       return {
-        tenantSlug,university:access.request.tenantDisplayName,...(presetScope?{presetScope}:{}),
+        tenantSlug,university:access.request.tenantDisplayName,...(presetScope?{presetScope}:{}),...(xpPreview!==undefined?{xpPreview}:{}),
         membershipState:"Current membership · Verified status",
         assurance:profileAssuranceText(membership.assuranceLevel),
         campus:{value:campusLabel,provenance:profileProvenanceText(facts.campus.provenance)},

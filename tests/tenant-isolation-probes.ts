@@ -91,7 +91,7 @@ import {
 } from "@/server/db/schema";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { finalizeOwnQuiz, readOwnQuizResultProjection, startOrResumeOwnQuiz } from "@/server/repositories/quiz-repository";
-import { readOwnXpSummary } from "@/server/repositories/own-xp-summary-repository";
+import { readOwnXpSummary,readOwnXpSummaryReadOnly } from "@/server/repositories/own-xp-summary-repository";
 import { createSponsor,changeSponsor,createSponsorPlacementDraft,changeSponsorPlacementDraft,approveSponsorPlacementDraft,suspendSponsorPlacement,type SyntheticSponsorshipPorts } from "@/server/repositories/sponsorship-draft-repository";
 import { lockTenantMembershipXpDayInTransaction } from "@/server/repositories/xp-ledger-repository";
 import { DrizzleFixtureRepository } from "@/server/repositories/fixture-repository";
@@ -3179,6 +3179,27 @@ async function ownXpSummaryScopeProbe(): Promise<void> {
 }
 
 
+async function ownReadOnlyXpSummaryScopeProbe():Promise<void>{
+ const context:TrustedRequestContext={tenantId:tenantAId,membershipId:membershipAId,identitySubjectId:"signed-subject-a",tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L1"};
+ const dialect=new PgDialect(),statements:unknown[]=[];
+ let rows:Record<string,unknown>[]=[];
+ const database={execute:async(statement:unknown)=>{statements.push(statement);return {rows}}} as unknown as CampusHubDatabase;
+ await expect(readOwnXpSummaryReadOnly(database,{...context,membershipStatus:"on_leave"})).resolves.toEqual({kind:"DENIED"});
+ await expect(readOwnXpSummaryReadOnly(database,{...context,identitySubjectId:""})).resolves.toEqual({kind:"DENIED"});
+ expect(statements).toHaveLength(0);
+ await expect(readOwnXpSummaryReadOnly(database,context)).resolves.toEqual({kind:"DENIED"});
+ expect(statements).toHaveLength(1);const compiled=dialect.sqlToQuery(statements[0] as never);
+ expect(compiled.params).toContain(tenantAId);expect(compiled.params).toContain(membershipAId);expect(compiled.params).toContain(context.identitySubjectId);
+ expect(compiled.sql).toContain("current_member as materialized");expect(compiled.sql).toContain("xp_ledger_entries");expect(compiled.sql).toContain("clock_timestamp()");expect(compiled.sql).not.toMatch(/for share|for update|insert into|update xp|delete from/i);
+ expect(compiled.sql).not.toMatch(/request_idempotency_key_digest|source_reference_id|actor_membership_id|reason_text|source_claim_id|quiz_retry_receipts/);
+ rows=[{tenantDay:"2026-12-25",totalXp:"0",awardedToday:"0",invalidCount:"0",cappedAwardToday:false,eventXp:"0",quizXp:"0",recent:[]}];
+ await expect(readOwnXpSummaryReadOnly(database,context)).resolves.toMatchObject({kind:"OWN_XP_SUMMARY",summary:{totalXp:0,achievements:{eventXp:false,quizXp:false}}});
+ rows=[{...rows[0],totalXp:"5",eventXp:"5",awardedToday:"5"}];
+ await expect(readOwnXpSummaryReadOnly(database,context)).resolves.toMatchObject({kind:"OWN_XP_SUMMARY",summary:{totalXp:5,achievements:{eventXp:true,quizXp:false}}});
+ rows=[{...rows[0],invalidCount:"1"}];await expect(readOwnXpSummaryReadOnly(database,context)).resolves.toEqual({kind:"UNAVAILABLE"});
+ rows=[];await expect(readOwnXpSummaryReadOnly(database,{...context,tenantId:tenantBId,membershipId:membershipBId})).resolves.toEqual({kind:"DENIED"});
+ const last=dialect.sqlToQuery(statements.at(-1) as never);expect(last.params).toContain(tenantBId);expect(last.params).toContain(membershipBId);expect(last.params).not.toContain(tenantAId);
+}
 async function quizCommonCapLockProbe(): Promise<void> {
   const statements:unknown[]=[];
   const transaction={execute:async (statement:unknown)=>{statements.push(statement);return {rows:[]};}} as unknown as Parameters<typeof lockTenantMembershipXpDayInTransaction>[0];
@@ -3716,6 +3737,7 @@ export const tenantIsolationProbeRegistry: Readonly<
   "play.local-scope": playLocalScopeProbe,
   "quiz.repository-own-scope": quizRepositoryOwnScopeProbe,
   "xp.own-summary-scope": ownXpSummaryScopeProbe,
+  "xp.own-read-only-summary-scope": ownReadOnlyXpSummaryScopeProbe,
   "quiz.cap-lock": quizCommonCapLockProbe,
   "event-audience.persistence": eventAudiencePersistenceProbe,
   "events.student-routes": eventsStudentRoutesProbe,

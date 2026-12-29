@@ -17,7 +17,7 @@ export const hostedTestConfigurationInventory = Object.freeze({
   // Metadata and variables are a plan, not enough to admit remote auth.
   runtimeOnly: Object.freeze(["DATABASE_URL", "CAMPUSHUB_AUTH_URL", "CAMPUSHUB_AUTH_SECRET"]),
   migrationOnly: Object.freeze(["DATABASE_MIGRATION_URL"]),
-  alwaysDisabled: Object.freeze(["CAMPUSHUB_AUTH_ENGINEERING_MODE", "CAMPUSHUB_HOSTED_TEST_MODE=local-proof (on a deployed host)"]),
+  alwaysDisabled: Object.freeze(["CAMPUSHUB_AUTH_ENGINEERING_MODE", "CAMPUSHUB_HOSTED_TEST_MODE=local-proof (on a deployed host)", "CAMPUSHUB_HOSTED_TEST_MODE=local-learner-proof (on a deployed host)"]),
   pendingProviderEvidence: Object.freeze([
     "Exact identified private project and available Free-team credits",
     "Verified provider endpoint and dedicated fictional database identity",

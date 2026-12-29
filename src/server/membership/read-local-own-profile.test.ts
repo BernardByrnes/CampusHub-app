@@ -1,8 +1,9 @@
 import { beforeEach,describe,expect,it,vi } from "vitest";
 vi.mock("server-only",()=>({}));
 const selected={tenantId:"a0000000-0000-4000-8000-000000000001",membershipId:"a0000000-0000-4000-8000-000000000002",identitySubjectId:"fictional-subject",tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L1"};
-const state=vi.hoisted(()=>({hosted:null as null|{mode:"local"|"remote"},access:null as unknown,resolve:vi.fn(),member:vi.fn(),facts:vi.fn(),joined:vi.fn(),campus:vi.fn(),auth:vi.fn(),fixture:vi.fn(),affiliation:vi.fn()}));
+const state=vi.hoisted(()=>({hosted:null as null|{mode:"local"|"remote";learnerReadOnly?:true},access:null as unknown,resolve:vi.fn(),member:vi.fn(),facts:vi.fn(),joined:vi.fn(),campus:vi.fn(),auth:vi.fn(),xp:vi.fn(),fixture:vi.fn(),affiliation:vi.fn()}));
 vi.mock("next/headers",()=>({headers:vi.fn()}));
+vi.mock("@/server/repositories/own-xp-summary-repository",()=>({readOwnXpSummaryReadOnly:state.xp}));
 vi.mock("@/server/auth/auth",()=>({getAuth:state.auth}));
 vi.mock("@/server/config/env",()=>({getServerEnv:()=>({})}));
 vi.mock("@/server/config/hosted-read-proof-contract",()=>({readHostedStudentProofContract:()=>state.hosted}));
@@ -62,4 +63,12 @@ it("admits only the opaque same-request appearance scope with unchanged fictiona
  const result=await readLocalOwnProfile("alpha-fictional");expect(result?.presetScope).toBe("b".repeat(64));expect(state.resolve).toHaveBeenCalledOnce();expect(state.joined).toHaveBeenCalledOnce();expect(state.auth).not.toHaveBeenCalled();
  state.resolve.mockResolvedValue({...ready(),profilePresetScope:"raw-session-id"});expect(await readLocalOwnProfile("alpha-fictional")).not.toHaveProperty("presetScope");
  state.resolve.mockResolvedValue({...ready(),profilePresetScope:"b".repeat(64)});state.joined.mockResolvedValue(null);expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();
+});
+
+it("only explicitly admitted local learner mode requests actual private XP; failure stays unknown",async()=>{
+ const summary={totalXp:5,tenantDay:"2026-12-29",awardedToday:5,dailyCap:50,remainingToday:45,capReached:false,cappedAwardToday:false,recent:[],hasMore:false,achievements:{eventXp:true,quizXp:false}};state.hosted={mode:"local",learnerReadOnly:true};state.xp.mockResolvedValue({kind:"OWN_XP_SUMMARY",summary});
+ expect(await readLocalOwnProfile("alpha-fictional")).toMatchObject({xpPreview:summary});expect(state.xp).toHaveBeenCalledExactlyOnceWith(expect.anything(),selected);expect(state.resolve).toHaveBeenCalledOnce();expect(state.auth).not.toHaveBeenCalled();
+ state.xp.mockResolvedValue({kind:"UNAVAILABLE"});expect(await readLocalOwnProfile("alpha-fictional")).toMatchObject({xpPreview:null});
+ state.xp.mockClear();state.hosted={mode:"remote",learnerReadOnly:true};expect(await readLocalOwnProfile("alpha-fictional")).not.toHaveProperty("xpPreview");expect(state.xp).not.toHaveBeenCalled();
+ state.hosted={mode:"local",learnerReadOnly:true};state.resolve.mockResolvedValue({status:"DENIED"});expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();expect(state.xp).not.toHaveBeenCalled();
 });

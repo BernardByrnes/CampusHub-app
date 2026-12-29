@@ -7,6 +7,7 @@ import { headers } from "next/headers";
 import {readLocalProfileYearEditor} from "@/server/membership/local-profile-year-correction";
 import {ProfileYearEditor} from "@/components/profile/profile-year-editor";
 import {PrivateProfilePreset} from "@/components/profile/private-profile-preset";
+import {PlayProgress} from "@/components/quiz/play-progress";
 import { notFound,redirect } from "next/navigation";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
@@ -61,6 +62,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
         {!hosted&&(fixture?.reviewEnabled||integratedReview?.status==="ready"&&integratedReview.kind==="student")&&<Link prefetch={false} href={"/profile-review?tenant="+encodeURIComponent(profile.tenantSlug)} className="mt-4 inline-flex min-h-11 items-center rounded-md border border-slate-400 px-4 py-2 font-semibold underline">Request university-provided correction or membership review<NavigationPendingHint /></Link>}
           {!hosted&&fixture?.correctionEnabled&&(editor?<ProfileYearEditor key={profile.tenantSlug} tenant={profile.tenantSlug} initial={editor.value} version={editor.version} years={editor.years}/>:<p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">University-provided details stay read-only. A verified correction needs the appropriate review; this local view cannot change them directly.</p>)}
       </section>
+      {hosted?.mode==="local"&&hosted.learnerReadOnly===true&&profile.xpPreview!==undefined&&<div className="mt-6">{profile.xpPreview?<PlayProgress summary={profile.xpPreview} readOnlyPreview/>:<p role="status" className="rounded-xl border border-slate-200 bg-white p-4">XP unavailable. We could not check your recorded XP right now.</p>}</div>}
       <p className="mt-5 text-sm leading-6 text-slate-700">You do not have to complete optional profile fields to read your campus information.</p>
     </div>
   </main>;

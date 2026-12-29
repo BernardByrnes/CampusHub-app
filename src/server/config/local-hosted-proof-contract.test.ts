@@ -20,3 +20,10 @@ describe("local production-mode hosted testing contract",()=>{
   expect(readLocalHostedTestContract({...base(),CAMPUSHUB_AUTH_SECRET:"weak"})).toBeNull();
  });
 });
+
+it("explicit broader fictional learner rehearsal is still local-only and rejects Netlify context",()=>{
+ const learner={...base(),CAMPUSHUB_HOSTED_TEST_MODE:"local-learner-proof"};
+ expect(readLocalHostedTestContract(learner)).toMatchObject({learnerReadOnly:true,run});
+ expect(readLocalHostedTestContract(base())).not.toHaveProperty("learnerReadOnly");
+ for(const extra of [{SITE_ID:"anything"},{NETLIFY:"true"},{URL:"https://campushub-test.netlify.app"},{CAMPUSHUB_AUTH_URL:"https://campushub-test.netlify.app"},{DATABASE_URL:learner.DATABASE_URL.replace("127.0.0.1","db.example.invalid")},{DATABASE_URL:learner.DATABASE_URL.replace("57891","55435")}])expect(readLocalHostedTestContract({...learner,...extra})).toBeNull();
+});
