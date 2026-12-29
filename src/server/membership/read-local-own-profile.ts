@@ -6,6 +6,7 @@ import { getServerEnv } from "@/server/config/env";
 import { and,eq } from "drizzle-orm";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { db } from "@/server/db/client";
 import { campuses } from "@/server/db/schema";
 import { profileAssuranceText,profileProvenanceText } from "@/domain/membership/own-profile-display";
@@ -15,14 +16,19 @@ import { localAffiliationFixture } from "./local-affiliation-fixture";
 /** A projection of existing current own fictional Membership facts, never an editor. */
 export async function readLocalOwnProfile(tenantSlug:string){
   try{
+    const hosted=readHostedStudentProofContract(process.env);
     const profile=localProfileFixture(),affiliation=localAffiliationFixture();
-    if(!profile&&!affiliation?.integrated)return null;
-    const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug:tenantSlug});
-    if(access.status!=="READY")return null;
+    if(hosted?(profile!==null||affiliation!==null):(!profile&&!affiliation?.integrated))return null;
+    const input={mode:"current" as const,expectedTenantSlug:tenantSlug};
+    const access=await (hosted?resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}):resolveStudentHomeContext(input));
+    if(access.status!=="READY"||access.tenantSlug!==tenantSlug)return null;
     const current=access.request.context;
     const plan=profile?.plans.find(p=>p.tenantSlug===tenantSlug)??(affiliation?.integrated?affiliation.plans.find(p=>p.tenantSlug===tenantSlug&&p.tenantId===current.tenantId&&p.membershipId===current.membershipId&&p.subjectId===current.identitySubjectId):null);
-    if(!plan||current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==("studentId" in plan?plan.studentId:plan.subjectId)||
-      current.tenantStatus!=="active"||current.membershipStatus!=="verified")return null;
+    // Hosted context resolves the live, separately admitted two-fictional-account
+    // session and selected current membership. The engineering fixture still
+    // requires its exact predeclared identity tuple. Neither accepts a client ID.
+    if(current.tenantStatus!=="active"||current.membershipStatus!=="verified")return null;
+    if(!hosted&&(!plan||current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==("studentId" in plan?plan.studentId:plan.subjectId)))return null;
     const repository=new DrizzleMembershipRepository();
     const membership=await repository.findMembershipByIdForTenant(current.tenantId,current.membershipId);
     if(!membership||membership.id!==current.membershipId||membership.tenantId!==current.tenantId||
@@ -38,7 +44,7 @@ export async function readLocalOwnProfile(tenantSlug:string){
     // verified own Membership and a fresh same-subject session read. Never
     // sends the raw session ID, membership ID, auth secret or token to UI.
     let presetScope:string|undefined;
-    try{
+    if(!hosted)try{
       const auth=getAuth(),secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;
       if(auth&&secret){
         const session=await auth.api.getSession({headers:await headers(),query:{disableCookieCache:true}});

@@ -1,0 +1,56 @@
+import { beforeEach,describe,expect,it,vi } from "vitest";
+vi.mock("server-only",()=>({}));
+const selected={tenantId:"a0000000-0000-4000-8000-000000000001",membershipId:"a0000000-0000-4000-8000-000000000002",identitySubjectId:"fictional-subject",tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L1"};
+const state=vi.hoisted(()=>({hosted:null as null|{mode:"local"|"remote"},access:null as unknown,resolve:vi.fn(),member:vi.fn(),facts:vi.fn(),campus:vi.fn(),auth:vi.fn(),fixture:vi.fn(),affiliation:vi.fn()}));
+vi.mock("next/headers",()=>({headers:vi.fn()}));
+vi.mock("@/server/auth/auth",()=>({getAuth:state.auth}));
+vi.mock("@/server/config/env",()=>({getServerEnv:()=>({})}));
+vi.mock("@/server/config/hosted-read-proof-contract",()=>({readHostedStudentProofContract:()=>state.hosted}));
+vi.mock("@/server/context/student-home-context",()=>({resolveStudentHomeContext:state.resolve}));
+vi.mock("@/server/repositories/membership-repository",()=>({DrizzleMembershipRepository:class {findMembershipByIdForTenant=state.member;findMembershipAudienceFactsByIdForTenant=state.facts;}}));
+vi.mock("@/server/db/client",()=>({db:{select:()=>({from:()=>({where:()=>({limit:state.campus})})})}}));
+vi.mock("./local-profile-fixture",()=>({localProfileFixture:state.fixture}));
+vi.mock("./local-affiliation-fixture",()=>({localAffiliationFixture:state.affiliation}));
+import { readLocalOwnProfile } from "./read-local-own-profile";
+function ready(context=selected){return {status:"READY",tenantSlug:"alpha-fictional",request:{tenantDisplayName:"Fictional Alpha",context}};}
+function member(changes:Record<string,unknown>={}){return {id:selected.membershipId,tenantId:selected.tenantId,identitySubjectId:selected.identitySubjectId,lifecycle:"verified",assuranceLevel:"L1",...changes};}
+function facts(changes:Record<string,unknown>={}){return {tenantId:selected.tenantId,membershipId:selected.membershipId,campus:{value:"a0000000-0000-4000-8000-000000000003",provenance:"institution_verified"},academicYear:{value:null,provenance:"optional"},...changes};}
+beforeEach(()=>{
+ vi.resetAllMocks();state.hosted=null;state.fixture.mockReturnValue(null);state.affiliation.mockReturnValue(null);
+ state.resolve.mockResolvedValue(ready());state.member.mockResolvedValue(member());state.facts.mockResolvedValue(facts());state.campus.mockResolvedValue([{label:"Fictional Alpha Campus"}]);
+});
+describe("explicit fictional hosted own-profile projection",()=>{
+ it.each(["local","remote"] as const)("returns only the current own verified membership in %s proof without enabling profile updates or appearance scope",async mode=>{
+   state.hosted={mode};
+   const result=await readLocalOwnProfile("alpha-fictional");
+   expect(result).toEqual({tenantSlug:"alpha-fictional",university:"Fictional Alpha",membershipState:"Current membership · Verified status",assurance:{label:expect.any(String),description:"Affiliation is not proof of student identity."},campus:{value:"Fictional Alpha Campus",provenance:"Confirmed by your university"},year:{value:"Not provided",provenance:"Not provided"}});
+   expect(state.resolve).toHaveBeenCalledWith({mode:"current",expectedTenantSlug:"alpha-fictional"},undefined,{localHostedReadOnly:true});
+   expect(state.member).toHaveBeenCalledWith(selected.tenantId,selected.membershipId);
+   expect(state.facts).toHaveBeenCalledWith(selected.tenantId,selected.membershipId);
+   expect(state.auth).not.toHaveBeenCalled();
+ });
+ it("does not read without an admitted fixture or hosted contract",async()=>{
+   expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();expect(state.resolve).not.toHaveBeenCalled();expect(state.member).not.toHaveBeenCalled();
+ });
+ it.each(["AUTH_REQUIRED","SELECTION_REQUIRED","DENIED","UNAVAILABLE"])("does not read profile facts when context is %s",async status=>{
+   state.hosted={mode:"remote"};state.resolve.mockResolvedValue({status});
+   expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();
+   expect(state.member).not.toHaveBeenCalled();expect(state.campus).not.toHaveBeenCalled();
+ });
+ it.each([{tenantId:"other"},{identitySubjectId:"other"},{lifecycle:"on_leave"},{assuranceLevel:"L2"}])("fails closed on inconsistent current membership %o",async changes=>{
+   state.hosted={mode:"remote"};state.member.mockResolvedValue(member(changes));
+   expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();expect(state.facts).not.toHaveBeenCalled();
+ });
+ it("requires the selected tenant argument to match the resolved current context",async()=>{
+   state.hosted={mode:"remote"};expect(await readLocalOwnProfile("beta-fictional")).toBeNull();expect(state.member).not.toHaveBeenCalled();
+ });
+ it("rejects half-configured local fixture alongside hosted mode",async()=>{
+   state.hosted={mode:"local"};state.fixture.mockReturnValue({plans:[]});
+   expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();expect(state.member).not.toHaveBeenCalled();
+ });
+ it("does not expose an unknown campus or a mismatched facts record",async()=>{
+   state.hosted={mode:"remote"};state.facts.mockResolvedValueOnce(facts({membershipId:"other"}));
+   expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();expect(state.campus).not.toHaveBeenCalled();
+   state.campus.mockResolvedValue([]);expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();
+ });
+});

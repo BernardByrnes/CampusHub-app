@@ -258,7 +258,7 @@ export default async function StudentHomePage({
       {...(ownPoll ? {showLocalPoll:true}: {})}
       {...(localSaveFixture() ? {showLocalSave:true}: {})}
       {...(unread!==null?{localNotificationUnread:unread}:{})}
-      {...(profilePlan||ownAffiliation?{showLocalProfile:true}:{})}
+      {...(localReadOnlyProof||profilePlan||ownAffiliation?{showLocalProfile:true}:{})}
       {...(moderation?{showLocalReports:true}:{})}
       {...(privacy?{showLocalPrivacy:true}:{})}
       {...(sponsorAdmin ? {showLocalSponsorAdmin:true}: {})}

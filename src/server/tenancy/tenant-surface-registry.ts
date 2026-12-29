@@ -5416,7 +5416,7 @@ export const tenantSurfaceRegistry = [
     operation: "readLocalOwnProfile",
     surface: "readLocalOwnProfile",
     tenantScope: "TENANT_SCOPED",
-    isolationStrategy: "Exact selected current fictional own verified Membership and canonical scoped member/audience readers; active same-tenant campus name and academic year only, no editing or raw identities.",
+    isolationStrategy: "Exact selected current fictional own verified Membership from isolated local fixture or separately admitted hosted read-only session and canonical scoped member/audience readers; active same-tenant campus name and academic year only, no editing or raw identities.",
     requiredNegativeTestIds: ["membership.id-tenant","membership.audience-facts"],
   },
   {
@@ -5426,7 +5426,7 @@ export const tenantSurfaceRegistry = [
     operation: "default",
     surface: "GET /profile",
     tenantScope: "TENANT_SCOPED",
-    isolationStrategy: "Actual current signed own fictional membership provenance and explicitly gated local own optional/self-declared academic-year correction; no client identity authority or derived edit.",
+    isolationStrategy: "Actual current signed own fictional membership provenance; exact hosted proof permits read-only projection only; explicitly gated engineering-local own optional/self-declared academic-year correction remains separate. No client identity authority or derived edit.",
     requiredNegativeTestIds: ["membership.id-tenant","membership.audience-facts"],
   },
   {

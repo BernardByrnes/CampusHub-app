@@ -155,7 +155,9 @@ describe("Student Campus Home route cursor guards", () => {
     state.access = readyAccess();
     const { default: route } = await import("./page");
     const html = markup(await route({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Campus Home and Events are read-only");
+    expect(html).toContain("Campus Home, Events and your profile are read-only");
+    expect(html).toContain("Your profile");
+    expect(html).toContain("/profile?tenant=trusted-campus");
     expect(html).not.toContain(">Fixtures<");
     expect(html).not.toContain(">Opportunities<");
     expect(state.opportunityReads).not.toHaveBeenCalled();
