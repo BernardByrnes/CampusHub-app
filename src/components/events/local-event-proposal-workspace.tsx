@@ -32,7 +32,7 @@ export async function LocalEventProposalWorkspace({ role, searchParams }: {
   if(!view)notFound();
   const timeZone=view.timeZone;
   const publisher=role==="publisher";
-  const parent=publisher?"/publisher/events":"/events",route=parent+"/proposals";
+  const parent="/events",route=publisher?"/publisher/events/proposals":"/events/proposals";
   const item=id?view.items[0]:undefined;
   const actionId=item?.id??(creating?randomUUID():undefined);
   const version=item?.version;

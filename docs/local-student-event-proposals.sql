@@ -38,7 +38,8 @@ CREATE TABLE public.local_student_event_proposals (
   FOREIGN KEY (tenant_id,event_id) REFERENCES public.events(tenant_id,id)
 );
 CREATE INDEX local_event_proposals_owned ON public.local_student_event_proposals(tenant_id,proposer_id,created_at DESC,id DESC);
-CREATE INDEX local_event_proposals_queue ON public.local_student_event_proposals(tenant_id,state,created_at DESC,id DESC);
+CREATE INDEX local_event_proposals_queue ON public.local_student_event_proposals(tenant_id,created_at DESC,id DESC);
+CREATE INDEX local_event_proposals_pending ON public.local_student_event_proposals(tenant_id,proposer_id) WHERE state='submitted';
 
 CREATE TABLE public.local_student_event_proposal_history (
   tenant_id uuid NOT NULL,

@@ -38,6 +38,9 @@ type ProposalRow = {
   event_id: string | null; change_request: string | null; event_lifecycle: string | null; event_version: number | null;
   event_starts_at: Date | null; event_ends_at: Date | null; event_completed: boolean | null;
 };
+type ProposalSqlRow = Omit<ProposalRow,"starts_at"|"ends_at"|"event_starts_at"|"event_ends_at"> & {
+  starts_at:number; ends_at:number|null; event_starts_at:number|null; event_ends_at:number|null;
+};
 export type ProposalView = Readonly<{
   id: string; campusId: string; category: EventCategory; customCategory: string | null; title: string;
   description: string; venue: string; startsAt: string; endsAt: string | null;
@@ -111,6 +114,28 @@ function visible(s: Scope, role: Role): SQL {
   return sql`p.tenant_id=${s.tenantId}::uuid ${role === "student" ? sql`and p.proposer_id=${s.member}::uuid` : sql``}`;
 }
 
+// Drizzle's raw PostgreSQL executor preserves timestamp fields as text.
+ // Explicit numeric epoch milliseconds keep the adapter independent of
+ // the server's timezone/DateStyle and preserve date/date-or-none contracts.
+function eventClock(value:number) {
+  const date=new Date(value);
+  if(!Number.isSafeInteger(value)||!Number.isFinite(date.getTime()))throw Error("Invalid local event clock");
+  return date;
+}
+function mapLocalProposal(row:ProposalSqlRow):ProposalRow {
+  return {...row,starts_at:eventClock(row.starts_at),ends_at:row.ends_at===null?null:eventClock(row.ends_at),
+    event_starts_at:row.event_starts_at===null?null:eventClock(row.event_starts_at),
+    event_ends_at:row.event_ends_at===null?null:eventClock(row.event_ends_at)};
+}
+function proposalDates(){
+  return sql`trunc(extract(epoch from p.starts_at)*1000)::float8 starts_at,
+    trunc(extract(epoch from p.ends_at)*1000)::float8 ends_at`;
+}
+function canonicalDates(){
+  return sql`trunc(extract(epoch from e.starts_at)*1000)::float8 event_starts_at,
+    trunc(extract(epoch from e.ends_at)*1000)::float8 event_ends_at`;
+}
+
 function projection(row: ProposalRow): ProposalView {
   const end=row.event_starts_at ? row.event_ends_at : row.ends_at;
   return {
@@ -142,10 +167,10 @@ export async function readLocalEventProposals(
         const cursor = after ? sql`and (p.created_at,p.id)<(
           select p.created_at,p.id from local_student_event_proposals p where ${base} and p.id=${after}::uuid
         )` : sql``;
-        const { rows } = await tx.execute<ProposalRow>(sql`
-          select p.id,p.campus_id,p.category,p.custom_category,p.title,p.description,p.venue,p.starts_at,p.ends_at,
+        const { rows } = await tx.execute<ProposalSqlRow>(sql`
+          select p.id,p.campus_id,p.category,p.custom_category,p.title,p.description,p.venue,${proposalDates()},
             p.rsvp_enabled,p.state,p.version,p.review_note,p.event_id,p.change_request,e.lifecycle event_lifecycle,e.version event_version,
-              e.starts_at event_starts_at,e.ends_at event_ends_at,
+              ${canonicalDates()},
               (coalesce(e.ends_at,e.starts_at+make_interval(hours=>${EVENT_NO_END_HOURS}::int))<=statement_timestamp()) event_completed
           from local_student_event_proposals p
           left join events e on e.tenant_id=p.tenant_id and e.id=p.event_id
@@ -153,7 +178,7 @@ export async function readLocalEventProposals(
           order by p.created_at desc,p.id desc limit ${id ? 1 : pageSize + 1}
         `);
         if (id && rows.length !== 1 || after && !rows.length) return null;
-        const items = rows.slice(0,pageSize).map(projection);
+        const items = rows.slice(0,pageSize).map(mapLocalProposal).map(projection);
         return { name:t[0].name,timeZone:t[0].timezone,campuses:c,items,next:rows.length>pageSize?items.at(-1)?.id??null:null };
       };
       if (scope.request) {
@@ -214,15 +239,15 @@ async function mutate(tx: Tx, s: Scope, role: Role, id: string, command: Proposa
     await addHistory(tx,s,id,1,"submit",time);
     return "submitted";
   }
-  const { rows } = await tx.execute<ProposalRow>(sql`
-    select p.id,p.campus_id,p.category,p.custom_category,p.title,p.description,p.venue,p.starts_at,p.ends_at,p.rsvp_enabled,
+  const { rows } = await tx.execute<ProposalSqlRow>(sql`
+    select p.id,p.campus_id,p.category,p.custom_category,p.title,p.description,p.venue,${proposalDates()},p.rsvp_enabled,
       p.state,p.version,p.review_note,p.event_id,p.change_request,e.lifecycle event_lifecycle,e.version event_version,
-              e.starts_at event_starts_at,e.ends_at event_ends_at,
+              ${canonicalDates()},
               (coalesce(e.ends_at,e.starts_at+make_interval(hours=>${EVENT_NO_END_HOURS}::int))<=statement_timestamp()) event_completed
     from local_student_event_proposals p left join events e on e.tenant_id=p.tenant_id and e.id=p.event_id
     where ${base} and p.id=${id}::uuid for update of p
   `);
-  const row = rows[0];
+  const row = rows[0]?mapLocalProposal(rows[0]):null;
   if (!row || row.version !== command.version) return "stale";
   let outcome: ProposalResult, set: SQL;
   switch (command.operation) {
@@ -316,9 +341,9 @@ export async function applyLocalEventProposal(
         return r.value;
       }
       if(!await lockStudentScope(tx,s))return "unavailable";
-      const clock=(await tx.execute<{now:Date}>(sql`select clock_timestamp() now`)).rows[0]?.now;
-      if(!clock)return "unavailable";
-      return mutateInTimeZone(clock);
+      const clock=(await tx.execute<{now_ms:number}>(sql`select trunc(extract(epoch from clock_timestamp())*1000)::float8 now_ms`)).rows[0]?.now_ms;
+      if(clock===undefined)return "unavailable";
+      return mutateInTimeZone(eventClock(clock));
     });
   }catch(error){return error instanceof Error && error.message===staleProposalError?"stale":"failed";}
 }
