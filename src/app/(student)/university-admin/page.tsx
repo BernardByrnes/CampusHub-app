@@ -16,7 +16,8 @@ export default async function LocalUniversityAdminPage({searchParams}:{searchPar
  return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm">{v.label} · {v.administrator==="primary"?"Primary":"Alternate"} fictional administrator</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold wrap-anywhere">University admin</h1><p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm leading-6">Invented local accounts only. These scoped permissions and guild terms are not real institutional grants. A student with publishing or approval permission is not a general administrator.</p>
- <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-lg font-semibold">Guild term</h2>
+ <p className="mt-4"><Link className="inline-flex min-h-11 items-center font-semibold underline" prefetch={false} href={"/university-admin/students?tenant="+encodeURIComponent(v.tenant)}>Student memberships</Link></p>
+   <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-lg font-semibold">Guild term</h2>
  {v.term?<p className="mt-2">{v.term.label} · {v.term.status==="active"?"Current":v.term.status==="expired"?"Expired":"Closed"} · Ends {date(v.term.ends)} EAT</p>:<p className="mt-2">No current term. Privileged actions are unavailable.</p>}
  {v.next&&<p className="mt-2">Next term: {v.next.label} · Upcoming</p>}</section>
  <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-lg font-semibold">Designated student account</h2>

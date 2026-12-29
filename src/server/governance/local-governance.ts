@@ -4,7 +4,7 @@ import {db,type CampusHubDatabase} from "@/server/db/client";
 import {readCurrentMfaSession} from "@/server/auth/auth";
 import {createRequestContextResolver} from "@/server/context/create-request-context-resolver";
 import {localGovernanceFixture,type GovernancePlan} from "./local-governance-fixture";
-import {parseGovernanceInput,parseGovernanceView,type GovernanceOutcome} from "@/domain/governance/local-governance";
+import {parseGovernanceInput,parseGovernanceView,type GovernanceOutcome,type GovernanceView} from "@/domain/governance/local-governance";
 type Reader=Pick<CampusHubDatabase,"execute">;
 type Fixture=NonNullable<ReturnType<typeof localGovernanceFixture>>;
 async function exactDatabase(r:Reader,f:Fixture){
@@ -25,6 +25,22 @@ export async function readLocalGovernance(headers:Headers,slug?:string){
   const a=await actor(headers,slug);if(!a||!await exactDatabase(db,a.f))return null;
   const row=(await db.execute<{view:unknown}>(sql`SELECT public.local_governance_view(${a.p.tenantId}::uuid,${a.subject},${a.member}::uuid,${a.session}) view`)).rows;
   return row.length===1?parseGovernanceView(row[0].view,a.p.tenantSlug):null;
+ }catch{return null}
+}
+/** Restrict optional fictional read surfaces to the same exact admin proof as the governance page. */
+export async function withLocalGovernanceRead<T>(
+ headers:Headers,slug:string|undefined,fromAction:boolean,
+ read:(tx:Parameters<Parameters<CampusHubDatabase["transaction"]>[0]>[0],plan:GovernancePlan,view:GovernanceView)=>Promise<T|null>,
+):Promise<T|null>{
+ try{
+  const a=await actor(headers,slug);
+  if(!a||(fromAction&&headers.get("origin")!==a.f.origin))return null;
+  return await db.transaction(async tx=>{
+   if(!await exactDatabase(tx,a.f))return null;
+   const rows=(await tx.execute<{view:unknown}>(sql`SELECT public.local_governance_view(${a.p.tenantId}::uuid,${a.subject},${a.member}::uuid,${a.session}) view`)).rows;
+   const view=rows.length===1?parseGovernanceView(rows[0].view,a.p.tenantSlug):null;
+   return view?read(tx,a.p,view):null;
+  },{isolationLevel:"repeatable read",accessMode:"read only"});
  }catch{return null}
 }
 export async function applyLocalGovernance(headers:Headers,raw:unknown):Promise<GovernanceOutcome>{

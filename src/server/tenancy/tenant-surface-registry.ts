@@ -5756,7 +5756,7 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Exclusive disposable fictional governance plan, fixed same-tenant operators and delegate, no actual role provisioning.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   })),
-  ...(["readLocalGovernance","applyLocalGovernance","localGovernanceInviteReviewerAllowed"] as const).map(operation=>({
+  ...(["readLocalGovernance","withLocalGovernanceRead","applyLocalGovernance","localGovernanceInviteReviewerAllowed"] as const).map(operation=>({
     id:`governance.local-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/governance/local-governance.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
     isolationStrategy:"Exact signed independent fictional admin or delegate current MFA/session and selected tenant, owned fixed permission/term operations only.",
@@ -5771,6 +5771,22 @@ export const tenantSurfaceRegistry = [
     id:"governance.local-admin-page",category:"route",
     implementationPath:"src/app/(student)/university-admin/page.tsx",operation:"default",surface:"GET /university-admin",tenantScope:"TENANT_SCOPED",
     isolationStrategy:"Minimal current fictional same-tenant admin settings and explicit prepared change only; no real role or contact data.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id:"governance.local-student-memberships-page",category:"route",
+    implementationPath:"src/app/(student)/university-admin/students/page.tsx",operation:"default",surface:"GET /university-admin/students",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact fictional verified university administrator with current MFA, authorized selected tenant only; no public directory or contact data.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },{
+    id:"governance.local-student-memberships-read",category:"application_service",
+    implementationPath:"src/server/governance/local-student-directory.ts",operation:"readLocalStudentDirectory",surface:"readLocalStudentDirectory",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Exact local governance admin and database checked for every request, existing scoped read transaction and bounded selective view.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },{
+    id:"governance.student-memberships-query",category:"application_service",
+    implementationPath:"src/server/governance/student-directory-query.ts",operation:"studentDirectoryPageQuery",surface:"studentDirectoryPageQuery",tenantScope:"TENANT_SCOPED",
+    isolationStrategy:"Parameterized tenant-scoped student membership projection and authorized matching anchor, no export or unbounded read.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
   ...(["localOnboardingConfigured","localOnboardingFixture"] as const).map(operation=>({
