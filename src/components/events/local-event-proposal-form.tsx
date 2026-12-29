@@ -2,7 +2,8 @@
 
 import { useActionState, useId, useState } from "react";
 import { CampusButton, CampusInput, CampusLabel, CampusSelect, CampusStatus, CampusTextarea } from "@/components/ui/campus-controls";
-import { EVENT_CATEGORIES, formatProposalMinute, type EventCategory } from "@/domain/events/student-event-proposal";
+import { formatProposalMinute } from "@/domain/events/student-event-proposal";
+import { ProposalCategoryPicker, type ProposalCategorySelection } from "./proposal-category-picker";
 import type { ProposalResult, ProposalView } from "@/server/events/local-student-event-proposals";
 
 export type ProposalFormState = "idle" | ProposalResult;
@@ -25,10 +26,10 @@ export function LocalProposalEditor({ action, campuses, item, submitLabel,timeZo
 }) {
   const [result,dispatch,pending]=useActionState(action,"idle");
   const fieldId=useId();
-  const [category,selectCategory]=useState<EventCategory| "">(item?.category??"");
+  const [categorySelection,setCategorySelection]=useState<ProposalCategorySelection>({id:item?.category??null,custom:item?.customCategory??""});
   const [values,change]=useState({
     title:item?.title??"",description:item?.description??"",venue:item?.venue??"",campus:item?.campusId??"",
-    customCategory:item?.customCategory??"",startsAt:item?formatProposalMinute(new Date(item.startsAt),timeZone):"",
+    startsAt:item?formatProposalMinute(new Date(item.startsAt),timeZone):"",
     endsAt:item?.endsAt?formatProposalMinute(new Date(item.endsAt),timeZone):"",
     reason:"",rsvp:item?.rsvpEnabled??false,
   });
@@ -38,15 +39,7 @@ export function LocalProposalEditor({ action, campuses, item, submitLabel,timeZo
     <CampusLabel stacked>Event title
       <CampusInput name="title" maxLength={160} value={values.title} onChange={e=>set("title", e.target.value)} required readOnly={pending}/>
     </CampusLabel>
-    <div className="grid min-w-0 gap-1 text-sm font-semibold">
-      <CampusLabel htmlFor={fieldId+"-category"}>Category</CampusLabel>
-      <CampusSelect id={fieldId+"-category"} name="category" value={category} onChange={e=>selectCategory(e.target.value as EventCategory|"")} required disabled={pending}>
-        <option value="">Choose a category</option>{Object.entries(EVENT_CATEGORIES).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-      </CampusSelect>
-    </div>
-    {category==="other" ? <CampusLabel stacked>Custom category
-      <CampusInput name="customCategory" value={values.customCategory} onChange={e=>set("customCategory",e.target.value)} maxLength={48} required readOnly={pending}/>
-    </CampusLabel> : <input type="hidden" name="customCategory" value=""/>}
+    <ProposalCategoryPicker value={categorySelection} onChange={setCategorySelection} disabled={pending}/>
     <CampusLabel stacked>Description
       <CampusTextarea name="description" maxLength={5000} rows={4} value={values.description} onChange={e=>set("description",e.target.value)} required readOnly={pending}/>
     </CampusLabel>
