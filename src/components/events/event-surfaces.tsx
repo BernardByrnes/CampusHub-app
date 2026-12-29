@@ -1,5 +1,6 @@
 import { Icon } from "@/components/ui/icon";
 import { Brand } from "@/components/ui/brand";
+import { CampusButton, CampusCard, CampusInput, CampusLabel, CampusPager, CampusStatus } from "@/components/ui/campus-controls";
 import { Suspense } from "react";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
@@ -227,11 +228,11 @@ export function EventsPage({
           {view !== "upcoming" && <input type="hidden" name="view" value={view} />}
           {view === "month" && <input type="hidden" name="month" value={month} />}
           {pagination?.afterId&&<input type="hidden" name="after" value={pagination.afterId}/>}
-          <label htmlFor="event-list-search" className="text-sm font-semibold">{studentEventsContent.list.searchLabel}</label>
+          <CampusLabel htmlFor="event-list-search" className="text-sm font-semibold">{studentEventsContent.list.searchLabel}</CampusLabel>
           <p id="event-list-search-help" className="mt-1 text-sm text-slate-600">{pagination?"Find by title, venue or organiser within this page.":studentEventsContent.list.searchHelp}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <input id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} aria-describedby="event-list-search-help" className="min-h-11 min-w-0 w-full flex-1 basis-52 rounded-lg border border-slate-500 px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" />
-            <button type="submit" className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">{studentEventsContent.list.searchButton}</button>
+            <CampusInput variant="collection" id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} aria-describedby="event-list-search-help" />
+            <CampusButton type="submit" variant="collectionSubmit">{studentEventsContent.list.searchButton}</CampusButton>
             {query && <a href={eventListHref(tenantSlug, view, "", month,pagination?.afterId)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
           </div>
         </form>
@@ -253,13 +254,8 @@ export function EventsPage({
                 <ul role="list" className="mt-3 space-y-4">
                   {group.events.map((event) => (
                     <li key={event.id}>
-                      <article className={"min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm "+(personal?"p-3 sm:p-5":"p-5")}>
-                        <p
-                          id={`event-status-${event.id}`}
-                          className="text-sm font-semibold text-slate-600"
-                        >
-                          {eventStatus(event, now)}
-                        </p>
+                      <CampusCard as="article" variant="list" className={personal?"p-3 sm:p-5":"p-5"}>
+                        <CampusStatus id={`event-status-${event.id}`} variant="event">{eventStatus(event, now)}</CampusStatus>
                         {eventCategories[event.id]&&<p className="mt-2 text-sm font-semibold text-slate-700 wrap-anywhere">
                           {eventCategories[event.id].customCategory??EVENT_CATEGORIES[eventCategories[event.id].category]}
                         </p>}
@@ -334,7 +330,7 @@ export function EventsPage({
                             {event.organiserName}
                           </p>
                         ) : null}
-                      </article>
+                      </CampusCard>
                     </li>
                   ))}
                 </ul>
@@ -342,10 +338,10 @@ export function EventsPage({
             ))}
           </div>
         )}
-        {pagination&&(pagination.afterId||pagination.nextAfterId)&&<nav aria-label="Event pages" className="mt-6 flex min-w-0 flex-wrap items-center gap-3">
+        {pagination&&(pagination.afterId||pagination.nextAfterId)&&<CampusPager aria-label="Event pages" variant="collection">
           {pagination.afterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">First page</Link>}
           {pagination.nextAfterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query,"",pagination.nextAfterId)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">{view==="past"?"Older events":"More upcoming events"}</Link>}
-        </nav>}
+        </CampusPager>}
       </div>
     </main>
   );

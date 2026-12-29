@@ -7,6 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { Brand } from "@/components/ui/brand";
+import { CampusCard, CampusStatus } from "@/components/ui/campus-controls";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { EVENT_CATEGORIES, formatProposalMinute, parseLocalProposalForm, type ProposalCommand, type ProposalStatus } from "@/domain/events/student-event-proposal";
 import { applyLocalEventProposal, readLocalEventProposals } from "@/server/events/local-student-event-proposals";
@@ -14,7 +15,6 @@ import { localStudentEventProposalMode } from "@/server/events/local-student-eve
 import { LocalProposalDecision, LocalProposalEditor, type ProposalFormState } from "./local-event-proposal-form";
 
 const status:Record<ProposalStatus,string>={submitted:"Pending review",published:"Published",declined:"Declined",withdrawn:"Withdrawn"};
-const card="mt-4 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5";
 const link="inline-flex min-h-11 items-center font-semibold underline";
 
 export async function LocalEventProposalWorkspace({ role, searchParams }: {
@@ -57,11 +57,11 @@ export async function LocalEventProposalWorkspace({ role, searchParams }: {
       {item?item.title:creating?publisher?"Create event":"Propose an event":publisher?"Event proposals":"Your event proposals"}
     </h1>
     <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test with fictional accounts and events only.</p>
-    {creating&&<section className={card}>
+    {creating&&<CampusCard variant="review">
       <p className="text-sm text-slate-700">This does not publish the event. Save it for university review first.</p>
       <LocalProposalEditor action={act.bind(null,"submit")} campuses={view.campuses} timeZone={timeZone} submitLabel={publisher?"Save event for review":"Submit for review"}/>
-    </section>}
-    {!item&&!creating&&<section className={card}>
+    </CampusCard>}
+    {!item&&!creating&&<CampusCard variant="review">
       <h2 className="text-lg font-semibold">{publisher?"University event queue":"Events you’ve submitted"}</h2>
       <p className="mt-2 text-sm text-slate-700">{publisher?"Review proposals and publish only the saved version.":"Only you and the authorized publisher can see pending proposals."}</p>
       {view.campuses.length>0&&<Link className={link} href={route+"?new=1"} prefetch={false}>{publisher?"Create an event":"Propose an event"}</Link>}
@@ -70,10 +70,10 @@ export async function LocalEventProposalWorkspace({ role, searchParams }: {
         <p className="text-sm wrap-anywhere">{status[proposal.state]} · {proposal.customCategory??EVENT_CATEGORIES[proposal.category]}</p>
       </li>)}</ul> : <p className="mt-4">No proposals here yet.</p>}
       {view.next&&<Link className={link} href={route+"?after="+encodeURIComponent(view.next)} prefetch={false}>Older proposals</Link>}
-    </section>}
+    </CampusCard>}
     {item&&<>
-      <section className={card} aria-label="Saved proposal">
-        <p role="status" className="font-semibold">{item.eventLifecycle==="cancelled"?"Cancelled":item.eventLifecycle==="postponed"?"Rescheduled":item.state==="published"&&item.eventCompleted?"Completed":status[item.state]}</p>
+      <CampusCard variant="review" aria-label="Saved proposal">
+        <CampusStatus variant="decision" role="status">{item.eventLifecycle==="cancelled"?"Cancelled":item.eventLifecycle==="postponed"?"Rescheduled":item.state==="published"&&item.eventCompleted?"Completed":status[item.state]}</CampusStatus>
         <dl className="mt-3 grid min-w-0 gap-2 text-sm sm:grid-cols-2">
           <div><dt className="font-semibold">Category</dt><dd className="wrap-anywhere">{item.customCategory??EVENT_CATEGORIES[item.category]}</dd></div>
           <div><dt className="font-semibold">Campus</dt><dd className="wrap-anywhere">{view.campuses.find(c=>c.id===item.campusId)?.label??"Not listed"}</dd></div>
@@ -85,39 +85,39 @@ export async function LocalEventProposalWorkspace({ role, searchParams }: {
         {item.reviewNote&&<p className="mt-3 wrap-anywhere"><strong>Publisher note:</strong> {item.reviewNote}</p>}
         {item.changeRequest&&<p className="mt-3 wrap-anywhere"><strong>Requested change:</strong> {item.changeRequest}</p>}
         {item.eventId&&<Link className={link} href={"/events/"+encodeURIComponent(item.eventId)} prefetch={false}>Open published event</Link>}
-      </section>
+      </CampusCard>
       {publisher&&item.state==="submitted"&&<>
-        <section className={card}><h2 className="text-lg font-semibold">Edit proposal details</h2>
+        <CampusCard variant="review"><h2 className="text-lg font-semibold">Edit proposal details</h2>
           <LocalProposalEditor key={item.version} item={item} action={act.bind(null,"edit")} campuses={view.campuses} timeZone={timeZone} submitLabel="Save edits"/>
-        </section>
-        <section className={card}><h2 className="text-lg font-semibold">Approve saved version</h2>
+        </CampusCard>
+        <CampusCard variant="review"><h2 className="text-lg font-semibold">Approve saved version</h2>
           <p className="mt-2 text-sm text-slate-700">This publishes the saved details above to members of this university. Unsaved edits are not included.</p>
           <LocalProposalDecision version={item.version} action={act.bind(null,"publish")} label="Approve and publish"
             confirmation="I reviewed these exact saved details."/>
-        </section>
-        <section className={card}><h2 className="text-lg font-semibold">Decline proposal</h2>
+        </CampusCard>
+        <CampusCard variant="review"><h2 className="text-lg font-semibold">Decline proposal</h2>
           <LocalProposalDecision version={item.version} action={act.bind(null,"decline")} label="Decline proposal" reason="Reason for declining"/>
-        </section>
+        </CampusCard>
       </>}
       {publisher&&item.state==="published"&&item.eventLifecycle!=="cancelled"&&<>
-        {item.eventLifecycle==="published"&&<section className={card}><h2 className="text-lg font-semibold">Reschedule event</h2>
+        {item.eventLifecycle==="published"&&<CampusCard variant="review"><h2 className="text-lg font-semibold">Reschedule event</h2>
           <p className="mt-2 text-sm text-slate-700">Use a valid later start. This saves the old schedule in history and reopens RSVPs if enabled for the event.</p>
           <LocalProposalDecision version={item.version} action={act.bind(null,"reschedule")} label="Reschedule and reopen"
             reason="Reason for rescheduling" confirmation="I reviewed the new dates." dateTimeZone={timeZone}/>
-        </section>}
-        <section className={card}><h2 className="text-lg font-semibold">Cancel or take down</h2>
+        </CampusCard>}
+        <CampusCard variant="review"><h2 className="text-lg font-semibold">Cancel or take down</h2>
           <p className="mt-2 text-sm text-slate-700">This closes RSVPs immediately and preserves the cancellation record.</p>
           <LocalProposalDecision version={item.version} action={act.bind(null,"cancel")} label="Cancel event"
             reason="Reason for cancelling" confirmation="I confirm cancelling this published event."/>
-        </section>
+        </CampusCard>
       </>}
-      {!publisher&&item.state==="submitted"&&<section className={card}><h2 className="text-lg font-semibold">Withdraw your proposal</h2>
+      {!publisher&&item.state==="submitted"&&<CampusCard variant="review"><h2 className="text-lg font-semibold">Withdraw your proposal</h2>
         <LocalProposalDecision version={item.version} action={act.bind(null,"withdraw")} label="Withdraw proposal"/>
-      </section>}
+      </CampusCard>}
       {!publisher&&item.state==="published"&&item.eventLifecycle!=="cancelled"&&!item.changeRequest&&
-        <section className={card}><h2 className="text-lg font-semibold">Ask the publisher for a change</h2>
+        <CampusCard variant="review"><h2 className="text-lg font-semibold">Ask the publisher for a change</h2>
           <LocalProposalDecision version={item.version} action={act.bind(null,"request_change")} label="Request change or cancellation" reason="What should change?"/>
-        </section>}
+        </CampusCard>}
     </>}
   </div></main>;
 }
