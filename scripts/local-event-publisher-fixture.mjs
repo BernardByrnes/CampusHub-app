@@ -37,6 +37,16 @@ export function eventPublisherGovernanceFixture(previousBytes) {
     AND g.role='publisher' AND g.capability='event.manage' AND g.revoked_at IS NULL RETURNING id INTO one_id;
   IF one_id IS NULL THEN RAISE EXCEPTION 'Fictional event revoke failed'; END IF;ids:=ARRAY[one_id];
  ELSIF resolved_command='grant_invite' THEN`);
+  // Project only the latest committed settings change already stored in the
+  // guarded tenant history. No raw identifiers or new routine/table access.
+  replace("pending_json jsonb;","pending_json jsonb;last_change_json jsonb;");
+  replace(" RETURN jsonb_build_object('tenant',slug_value",`
+   SELECT jsonb_build_object('command',h.command,'operator',o.kind,'recordedAt',h.recorded_at,'version',h.new_version)
+    INTO last_change_json FROM public.local_governance_history h
+    JOIN public.local_governance_operators o ON o.tenant_id=h.tenant_id AND o.membership_id=h.actor_member_id
+    WHERE h.tenant_id=tid AND h.new_version=st AND h.recorded_at<=now_value;
+   RETURN jsonb_build_object('tenant',slug_value`.slice(1));
+  replace("'pending',pending_json,'commands'", "'pending',pending_json,'lastChange',last_change_json,'commands'");
   return `DO $mode$ BEGIN
     IF current_database() !~ '^campushub_local_governance_[a-f0-9]{16}_auth_test$' THEN
       RAISE EXCEPTION 'Event publisher fixture requires the disposable governance exercise';

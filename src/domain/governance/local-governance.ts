@@ -27,14 +27,16 @@ export type GovernanceView=Readonly<{
  next:{id:string;label:string;status:"upcoming"}|null;
  publishing:"current"|"not_granted";invites:"current"|"not_granted";eventPublishing?:"current"|"not_granted";
  pending:{id:string;command:GovernanceCommand;fresh:boolean;stale:boolean}|null;commands:readonly GovernanceCommand[];
+ lastChange?:Readonly<{command:GovernanceCommand;operator:"primary"|"alternate";recordedAt:string;version:number}>|null;
 }>;
 /** Only exact closed and minimal scope projection; never expose session or account IDs. */
 export function parseGovernanceView(v:unknown,tenant:string):GovernanceView|null{
- if(!rec(v)||!exact(v,["tenant","label","administrator","version","term","next","publishing","invites","pending","commands",...(Object.hasOwn(v,"eventPublishing")?["eventPublishing"]:[])])||v.tenant!==tenant||
+ if(!rec(v)||!exact(v,["tenant","label","administrator","version","term","next","publishing","invites","pending","commands",...(Object.hasOwn(v,"eventPublishing")?["eventPublishing"]:[]),...(Object.hasOwn(v,"lastChange")?["lastChange"]:[])])||v.tenant!==tenant||
   typeof v.label!=="string"||!v.label.trim()||v.label.length>120||!(v.administrator==="primary"||v.administrator==="alternate")||typeof v.version!=="number"||!Number.isSafeInteger(v.version)||v.version<1||
   !(v.publishing==="current"||v.publishing==="not_granted")||!(v.invites==="current"||v.invites==="not_granted")||(Object.hasOwn(v,"eventPublishing")&&!(v.eventPublishing==="current"||v.eventPublishing==="not_granted"))||!Array.isArray(v.commands)||v.commands.length>governanceCommands.length||!v.commands.every(x=>parseGovernanceCommand(x))||new Set(v.commands).size!==v.commands.length)return null;
  if(v.term!==null&&(!rec(v.term)||!exact(v.term,["id","label","ends","status"])||!isUuid(v.term.id)||typeof v.term.label!=="string"||typeof v.term.ends!=="string"||!Number.isFinite(Date.parse(v.term.ends))||!["active","closed","expired"].includes(String(v.term.status))))return null;
  if(v.next!==null&&(!rec(v.next)||!exact(v.next,["id","label","status"])||!isUuid(v.next.id)||typeof v.next.label!=="string"||v.next.status!=="upcoming"))return null;
  if(v.pending!==null&&(!rec(v.pending)||!exact(v.pending,["id","command","fresh","stale"])||!isUuid(v.pending.id)||!parseGovernanceCommand(v.pending.command)||typeof v.pending.fresh!=="boolean"||typeof v.pending.stale!=="boolean"))return null;
+ if(Object.hasOwn(v,"lastChange")&&v.lastChange!==null&&(!rec(v.lastChange)||!exact(v.lastChange,["command","operator","recordedAt","version"])||!parseGovernanceCommand(v.lastChange.command)||!(v.lastChange.operator==="primary"||v.lastChange.operator==="alternate")||typeof v.lastChange.recordedAt!=="string"||!Number.isFinite(Date.parse(v.lastChange.recordedAt))||v.lastChange.version!==v.version||Number(v.lastChange.version)<2))return null;
  return v as GovernanceView;
 }

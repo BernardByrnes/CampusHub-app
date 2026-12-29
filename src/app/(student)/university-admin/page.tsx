@@ -7,6 +7,8 @@ import {notFound} from "next/navigation";
 import {StudentSessionActions} from "@/components/auth/student-session-actions";
 import {LocalGovernanceCommandForm} from "@/components/governance/local-governance-command-form";
 import {readLocalGovernance} from "@/server/governance/local-governance";
+import {commandLabels} from "@/domain/governance/local-governance";
+import {CampusCard} from "@/components/ui/campus-controls";
 export const metadata:Metadata={title:"University admin | CampusHub",robots:{index:false,follow:false}};
 export default async function LocalUniversityAdminPage({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
  await connection();const q=await searchParams;if(q&&Object.keys(q).some(k=>k!=="tenant"))notFound();
@@ -22,7 +24,9 @@ export default async function LocalUniversityAdminPage({searchParams}:{searchPar
  {v.next&&<p className="mt-2">Next term: {v.next.label} · Upcoming</p>}</section>
  <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-lg font-semibold">Designated student account</h2>
  <dl className="mt-3 grid gap-3 sm:grid-cols-2"><div><dt className="font-semibold">Ordinary publishing</dt><dd>{v.publishing==="current"?"Granted for current term":"Not granted"}</dd></div>{v.eventPublishing&&<div><dt className="font-semibold">Event publisher</dt><dd>{v.eventPublishing==="current"?"Granted for current term":"Not granted"}</dd></div>}<div><dt className="font-semibold">Membership-request approval</dt><dd>{v.invites==="current"?"Granted for current term":"Not granted"}</dd></div></dl><p className="mt-3 text-sm">Only this fictional account can receive these specific permissions. Nothing carries automatically to a new term.</p></section>
- <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="mb-3 text-lg font-semibold">Manage permissions and term</h2><LocalGovernanceCommandForm key={v.pending?.id??v.version} view={v}/></section>
+ {v.lastChange!==undefined&&<CampusCard><h2 className="text-lg font-semibold">Latest recorded permission change</h2>
+   {v.lastChange?<><dl className="mt-3 grid gap-3 sm:grid-cols-2"><div><dt className="font-semibold">Applied action</dt><dd>{commandLabels[v.lastChange.command]}</dd></div><div><dt className="font-semibold">Recorded time</dt><dd><time dateTime={v.lastChange.recordedAt}>{date(v.lastChange.recordedAt)} EAT</time></dd></div><div><dt className="font-semibold">Administrator</dt><dd>{v.lastChange.operator==="primary"?"Primary":"Alternate"} fictional administrator</dd></div><div><dt className="font-semibold">Settings revision</dt><dd>{v.lastChange.version}</dd></div></dl><p className="mt-3 text-sm">This shows the latest committed local settings change. Prepared or cancelled changes are not decisions.</p></>:<p className="mt-2 text-sm">No committed change is recorded at the current revision.</p>}</CampusCard>}
+  <CampusCard><h2 className="mb-3 text-lg font-semibold">Manage permissions and term</h2><p className="mb-3 text-sm">If an assigned permission is no longer appropriate, choose its specific revoke action below. Reauthenticate and check the current grant and recorded change after applying. Revoking a permission does not delete content or ban the account.</p><LocalGovernanceCommandForm key={v.pending?.id??v.version} view={v}/></CampusCard>
  <Link className="mt-4 inline-flex min-h-11 items-center font-semibold underline" href="/select-university">Choose university</Link>
  </div></main>
 }
