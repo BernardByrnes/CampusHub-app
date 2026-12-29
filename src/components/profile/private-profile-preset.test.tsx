@@ -8,7 +8,7 @@ describe("private personal appearance",()=>{
   expect(html).toContain("Make it yours");expect(html).toContain("Your profile avatar");
   expect(html).toContain("Book avatar · Campus blue");
   expect(html).toContain("They reset on a new sign-in");
-  expect(html.match(/type="radio"/g)).toHaveLength(8);
+  expect(html.match(/type="radio"/g)).toHaveLength(8);expect(html.match(/class="cp-profile-option cp-label/g)).toHaveLength(8);
   expect(html.match(/checked=""/g)).toHaveLength(2);
   expect(html).toContain("Reset appearance");
   expect(html).not.toContain("a".repeat(64));

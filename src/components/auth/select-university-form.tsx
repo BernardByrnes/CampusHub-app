@@ -1,4 +1,5 @@
 "use client";
+import { Mark } from "@/components/ui/campus-print-v2/static";
 import { Brand } from "@/components/ui/brand";
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
@@ -85,7 +86,7 @@ export function SelectUniversityForm({
               manualError === authContent.universitySelection.errorMessage ||
               undefined
             }
-            className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+            className="cp-input min-h-12 min-w-0 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
             name="tenantSlug"
             pattern={String.raw`\s*(?=[^\s]{1,80}\s*$)[a-z0-9]+(?:-[a-z0-9]+)*\s*`}
             readOnly={pending}
@@ -99,7 +100,7 @@ export function SelectUniversityForm({
         </label>
         {manualError ? (
           <p
-            className="text-sm text-red-800"
+            className="cp-auth-feedback cp-caption"
             id="university-selection-error"
             role="alert"
           >
@@ -120,15 +121,15 @@ export function SelectUniversityForm({
   );
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
+    <main className="cp-auth-fidelity mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
       <p className="brand-line"><Brand /></p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
+      <h1 className="cp-h1 mt-3 text-slate-950">
         {authContent.universitySelection.heading}
       </h1>
-      {localSelectionConfirmed&&<div className="mt-4 rounded-lg bg-emerald-50 p-3"><p role="status">University selected.</p><form action="/" method="get"><button type="submit" className="min-h-11 font-semibold underline">Continue to Campus Home</button></form></div>}
+      {localSelectionConfirmed&&<div className="cp-auth-feedback mt-4" data-tone="success"><Mark name="success"/><div><p role="status">University selected.</p><form action="/" method="get"><button type="submit" className="min-h-11 font-semibold underline">Continue to Campus Home</button></form></div></div>}
       {choices.length ? (
         <section className="mt-6" aria-labelledby="own-universities-heading">
-          <h2 className="text-lg font-semibold text-slate-950" id="own-universities-heading">
+          <h2 className="cp-h2 text-slate-950" id="own-universities-heading">
             {authContent.universitySelection.choicesHeading}
           </h2>
           {completeChoices&&<p className="mt-2 text-sm leading-6 text-slate-700">{authContent.universitySelection.knownChoiceInstruction}</p>}
@@ -164,7 +165,7 @@ export function SelectUniversityForm({
           </ul>
           {pending&&submissionKind==="choice"&&<p role="status" className="mt-3 text-sm text-slate-700">{authContent.universitySelection.pendingLabel}</p>}
           {choiceError ? (
-            <p className="mt-3 text-sm text-red-800" id="university-selection-error" role="alert">
+            <p className="cp-auth-feedback cp-caption mt-3" id="university-selection-error" role="alert">
               {choiceError === authContent.universitySelection.errorMessage
                 ? authContent.universitySelection.choiceErrorMessage
                 : choiceError}
@@ -173,7 +174,7 @@ export function SelectUniversityForm({
         </section>
       ) : null}
       {incomplete || unavailable ? (
-        <p className="mt-4 text-sm text-slate-700" role="status">
+        <p className="cp-auth-feedback cp-caption mt-4" data-tone="warning" role="status">
           {authContent.universitySelection.choicesFallback}
         </p>
       ) : null}

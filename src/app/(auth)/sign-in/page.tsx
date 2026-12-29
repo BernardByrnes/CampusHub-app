@@ -1,3 +1,5 @@
+import "@/components/ui/profile-inbox-auth-fidelity.css";
+import { Notice } from "@/components/ui/campus-print-v2/static";
 import { Brand } from "@/components/ui/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -35,9 +37,9 @@ export default function SignInPage() {
   const localReadOnlyProof=hostedProof!==null;
   if (getAuth() === null && !localReadOnlyProof) {
     return (
-      <main className="auth-screen mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 px-6 py-16">
+      <main className="auth-screen cp-auth-fidelity mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 px-6 py-16">
         <p className="brand-line"><Brand /></p>
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-950">
+        <h1 className="cp-h1 text-slate-950">
           {authContent.signIn.unavailableHeading}
         </h1>
         <p className="text-base leading-7 text-slate-700">
@@ -49,15 +51,15 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="auth-screen mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
+    <main className="auth-screen cp-auth-fidelity mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
       <p className="brand-line"><Brand /></p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
+      <h1 className="cp-h1 mt-3 text-slate-950">
         {authContent.signIn.heading}
       </h1>
       <p className="mt-3 text-base leading-7 text-slate-700">
         {authContent.signIn.instruction}
       </p>
-      {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{hostedProof?.mode==='remote'?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Use only the prepared fictional student accounts; no new registration or real student records.</p>}
+      {localReadOnlyProof&&<Notice tone="warning" note className="mt-4"><p className="cp-body">{hostedProof?.mode==='remote'?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Use only the prepared fictional student accounts; no new registration or real student records.</p></Notice>}
       <div className="mt-8">
         {localRegistrationFixture()||localGovernanceFixture()||localOpportunityFixture()?<LocalRegistrationSignIn/>:<SignInForm/>}
           {localRegistrationFixture()&&<div className="mt-4 grid gap-2"><Link href="/registration" prefetch={false} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-600 bg-white px-5 py-3 font-semibold">Create a fictional account</Link><Link href="/registration?mode=reset_request" prefetch={false} className="inline-flex min-h-11 items-center font-semibold underline">Recover password</Link></div>}

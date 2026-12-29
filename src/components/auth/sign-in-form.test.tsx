@@ -268,10 +268,11 @@ describe("SignInForm English copy", () => {
     expectAssociatedAlert(html, expectedMessage);
     expectFieldsReferenceAlert(html, false);
     expect(html).toContain(
-      `<p class="text-sm text-red-800" id="sign-in-error" role="alert">${expectedMessage}</p>`,
+      `<p class="cp-auth-feedback cp-caption" id="sign-in-error" role="alert" data-tone="warning">`,
     );
     expect(statusText(html)).toBe("");
     expect(html).toMatch(/<button\b[^>]*type="submit"[^>]*>Sign in<\/button>/);
+    expect(html).toContain("<span>"+expectedMessage+"</span>");
     expect(html).not.toContain(errorMessage);
     expect(html).not.toContain(responseBodyCanary);
     expect(hookState.router.replace).not.toHaveBeenCalled();

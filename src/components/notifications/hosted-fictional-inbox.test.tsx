@@ -70,7 +70,7 @@ describe("authenticated read-only notification route", () => {
     expect(content).toContain("Older updates");
     expect(content).toContain("/events/" + ownEvent);
     expect(content).toContain("noticeView=unread");
-    expect(content).toContain("aria-current=\"page\"");
+    expect(content).toContain("aria-current=\"page\"");expect(content.match(/aria-current="page"/g)).toHaveLength(1);expect(content).toContain("cp-inbox-filter cp-label");expect(content).toContain("data-unread=\"true\"");
     expect(content).not.toContain(missingId);
     expect(content).not.toContain("<preview>");
     expect(content).not.toContain("<form");
@@ -99,6 +99,7 @@ describe("authenticated read-only notification route", () => {
     expect(content).toContain("Start again from latest updates");
     expect(content).toContain("view=unread");
     expect(content).not.toContain("20 unread");
-    expect(content).not.toContain(missingId);
+    expect(content).not.toContain(missingId);expect(content).toContain("data-tone=\"warning\"");
   });
+  it("shows information rather than a fabricated unread or delivery state on a genuinely empty inbox",async()=>{inbox.mockResolvedValue({...snapshot,total:0,unread:0,nextAfterId:null,items:[]});const content=await page();expect(content).toContain("data-tone=\"info\"");expect(content).toContain("0 unread");expect(content).not.toContain("Event changed");expect(content).not.toContain("Mark all as read");expect(content).not.toContain("data-unread");});
 });

@@ -38,26 +38,26 @@ export function PrivateProfilePreset({scope}:{scope:string}){
       setNotice("Preview changed, but browser storage is unavailable. Your choice will not be remembered.");
     }
   }
-  return <section aria-labelledby="profile-preset-heading" className="mt-6 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-    <h2 id="profile-preset-heading" className="text-xl font-semibold">Make it yours</h2>
+  return <section aria-labelledby="profile-preset-heading" className="cp-profile-appearance mt-6 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+    <h2 id="profile-preset-heading" className="cp-h2">Make it yours</h2>
     <p className="mt-2 text-sm leading-6 text-slate-700">Choose a built-in avatar and a personal accent. They are private to this signed-in browser tab at your university, not an account or university theme change. They reset on a new sign-in and never affect your access or XP.</p>
     <div aria-label="Your personal appearance" data-profile-preset-preview className={"mt-4 flex min-w-0 flex-wrap items-center gap-3 rounded-xl border p-4 "+accents[preset.accent].className}>
       <span className="grid size-12 shrink-0 place-items-center rounded-full border border-current"><Avatar name={preset.avatar}/></span>
       <div className="min-w-0"><p className="font-semibold">Your profile avatar</p><p className="mt-1 text-sm wrap-anywhere">{avatars[preset.avatar].label} avatar · {accents[preset.accent].label}</p></div>
     </div>
     <fieldset className="mt-5 min-w-0">
-      <legend className="font-semibold">Avatar</legend>
-      <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
-        {PROFILE_AVATARS.map(avatar=><label key={avatar} className="flex min-h-11 min-w-0 cursor-pointer flex-wrap items-center gap-3 rounded-lg border border-slate-300 p-3 text-sm font-medium wrap-anywhere">
-          <input type="radio" name="private-avatar" value={avatar} checked={preset.avatar===avatar} onChange={()=>choose({...preset,avatar})} className="size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><Avatar name={avatar}/><span className="min-w-0 flex-1 basis-20 wrap-anywhere">{avatars[avatar].label}</span>
+      <legend className="cp-label">Avatar</legend>
+      <div className="cp-profile-options mt-2 grid min-w-0 gap-2">
+        {PROFILE_AVATARS.map(avatar=><label key={avatar} className="cp-profile-option cp-label min-w-0 cursor-pointer">
+          <input type="radio" name="private-avatar" value={avatar} checked={preset.avatar===avatar} onChange={()=>choose({...preset,avatar})} className="cp-profile-radio size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><Avatar name={avatar}/><span className="cp-profile-option-label min-w-0 wrap-anywhere">{avatars[avatar].label}</span>
         </label>)}
       </div>
     </fieldset>
     <fieldset className="mt-5 min-w-0">
-      <legend className="font-semibold">Personal accent</legend>
-      <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
-        {PROFILE_ACCENTS.map(accent=><label key={accent} className="flex min-h-11 min-w-0 cursor-pointer flex-wrap items-center gap-3 rounded-lg border border-slate-300 p-3 text-sm font-medium wrap-anywhere">
-          <input type="radio" name="private-accent" value={accent} checked={preset.accent===accent} onChange={()=>choose({...preset,accent})} className="size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><span aria-hidden="true" className={"size-6 shrink-0 rounded-full border-2 "+accents[accent].className}/><span className="min-w-0 flex-1 basis-20 wrap-anywhere">{accents[accent].label}</span>
+      <legend className="cp-label">Personal accent</legend>
+      <div className="cp-profile-options mt-2 grid min-w-0 gap-2">
+        {PROFILE_ACCENTS.map(accent=><label key={accent} className="cp-profile-option cp-label min-w-0 cursor-pointer">
+          <input type="radio" name="private-accent" value={accent} checked={preset.accent===accent} onChange={()=>choose({...preset,accent})} className="cp-profile-radio size-5 shrink-0 accent-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2"/><span aria-hidden="true" className={"size-6 shrink-0 rounded-full border-2 "+accents[accent].className}/><span className="cp-profile-option-label min-w-0 wrap-anywhere">{accents[accent].label}</span>
         </label>)}
       </div>
     </fieldset>

@@ -1,4 +1,5 @@
 "use client";
+import { Mark } from "@/components/ui/campus-print-v2/static";
 
 import { Fragment, type ClipboardEvent, type FormEvent, useEffect, useRef, useState, useTransition } from "react";
 
@@ -168,6 +169,10 @@ export function SignInForm() {
 
   const submitLabel = mfaRequired ? authContent.signIn.mfaSubmitLabel : authContent.signIn.submitLabel;
   const pendingLabel = mfaRequired ? authContent.signIn.mfaPendingLabel : authContent.signIn.pendingLabel;
+  // Use the exact existing copy, not a guess about which credentials failed.
+  const waitSeconds = error?.match(/\b([1-9]\d*)\b/)?.[1];
+  const recoverable = error === authContent.signIn.retryMessage || error === authContent.signIn.rateLimitMessage ||
+    Boolean(waitSeconds && Number.isSafeInteger(Number(waitSeconds)) && error === authContent.signIn.rateLimitWaitMessage(Number(waitSeconds)));
   const detailsErrorId =
     error === authContent.signIn.errorMessage ? signInErrorId : undefined;
 
@@ -189,7 +194,7 @@ export function SignInForm() {
               inputMode="numeric"
               pattern="[0-9]{6}"
               maxLength={6}
-              className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+              className="cp-input min-h-12 min-w-0 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
               aria-describedby={error ? signInErrorId : undefined}
               name="code"
               onPaste={pasteMfaCode}
@@ -211,7 +216,7 @@ export function SignInForm() {
             <input
               ref={emailInputRef}
               autoComplete="username"
-              className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+              className="cp-input min-h-12 min-w-0 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
               aria-describedby={detailsErrorId}
               name="email"
               readOnly={pending}
@@ -223,7 +228,7 @@ export function SignInForm() {
             {authContent.signIn.passwordLabel}
             <input
               autoComplete="current-password"
-              className="min-h-12 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
+              className="cp-input min-h-12 min-w-0 rounded-lg border border-slate-500 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
               aria-describedby={detailsErrorId}
               name="password"
               readOnly={pending}
@@ -234,12 +239,12 @@ export function SignInForm() {
         </Fragment>
       )}
       {error ? (
-        <p className="text-sm text-red-800" id={signInErrorId} role="alert">
-          {error}
+        <p className="cp-auth-feedback cp-caption" id={signInErrorId} role="alert" data-tone={recoverable?"warning":"error"}>
+          <Mark name={recoverable?"warning":"error"}/><span>{error}</span>
         </p>
       ) : null}
       <button
-        className="inline-flex min-h-12 items-center justify-center rounded-full bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 disabled:cursor-wait disabled:opacity-60"
+        className="cp-button inline-flex min-h-12 items-center justify-center rounded-full bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 disabled:cursor-wait disabled:opacity-60"
         disabled={pending}
         type="submit"
       >

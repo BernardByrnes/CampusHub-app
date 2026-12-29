@@ -1,3 +1,4 @@
+import "@/components/ui/profile-inbox-auth-fidelity.css";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 

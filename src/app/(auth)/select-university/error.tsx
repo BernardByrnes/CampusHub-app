@@ -6,11 +6,11 @@ export default function SelectUniversityError() {
   const copy = authContent.universitySelection;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
-      <h1 className="text-3xl font-semibold tracking-tight text-slate-950">
+    <main className="cp-auth-fidelity mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-16">
+      <h1 className="cp-h1 text-slate-950">
         {copy.heading}
       </h1>
-      <p className="mt-3 text-base leading-7 text-slate-700" role="alert">
+      <p className="cp-auth-feedback mt-3" data-tone="warning" role="alert">
         {copy.retryMessage}
       </p>
       <a
