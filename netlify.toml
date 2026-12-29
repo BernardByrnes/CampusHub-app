@@ -1,5 +1,4 @@
-# LOCAL PREPARATION ONLY. This build is intentionally held by preflight until
-# exact hosted-test source and provider configuration have been qualified.
+# Exact reviewed fictional-only stage. Preflight rejects any unpinned deployment.
 [build]
   command = "node scripts/hosted-test-preflight.mjs --assert-ready && npm run build"
   publish = ".next"

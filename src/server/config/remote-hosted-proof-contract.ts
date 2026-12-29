@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, X509Certificate } from "node:crypto";
 import { isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
 import type { PoolConfig } from "pg";
 
 export type ReviewedRemoteHostedIdentity = Readonly<{
@@ -15,6 +16,20 @@ export type RemoteHostedTestContract = Readonly<{
   tls:"system"|"pinned-ca"; caSha256?:string;
 }>;
 type RemoteEnv=Readonly<Record<string,string|undefined>>;
+function reviewedCA(env:RemoteEnv,pin:string|undefined):string|null{
+  const raw=env.CAMPUSHUB_DATABASE_CA,encoded=env.CAMPUSHUB_DATABASE_CA_B64;
+  if(!pin||!/^[a-f0-9]{64}$/.test(pin)||Boolean(raw)===Boolean(encoded))return null;
+  let bytes:Buffer;
+  if(encoded){
+    if(encoded.length>5464||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return null;
+    bytes=Buffer.from(encoded,"base64");
+    if(bytes.toString("base64")!==encoded)return null;
+  }else bytes=Buffer.from(raw!,"utf8");
+  if(bytes.length<1||bytes.length>4096||createHash("sha256").update(bytes).digest("hex")!==pin)return null;
+  const text=bytes.toString("utf8");
+  if(!Buffer.from(text,"utf8").equals(bytes))return null;
+  try{return new X509Certificate(text).ca?text:null}catch{return null}
+}
 const site=/^campushub-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const stage=/^[a-f0-9]{16}$/;
@@ -24,7 +39,7 @@ const dns=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[
 
 /** Only trusted server build admission and platform reserved identity participate.
  * Nothing from browser headers, query, request body or an ambient approval flag
- * supplies the reviewed identity. The shipped build admission is currently null. */
+ * supplies the reviewed identity. The artifact pins the independently qualified fictional staging identity. */
 export function readRemoteHostedTestContract(env:RemoteEnv,identity:ReviewedRemoteHostedIdentity|null):RemoteHostedTestContract|null{
   if(!identity || env.NODE_ENV!=="production" || env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof" ||
     env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="false" || !digest.test(env.CAMPUSHUB_AUTH_SECRET??"") ||
@@ -41,12 +56,9 @@ export function readRemoteHostedTestContract(env:RemoteEnv,identity:ReviewedRemo
     (id.login!==id.role&&id.login!==id.role+"."+id.providerProject)||
     env.URL!==id.origin||env.SITE_NAME!==id.siteName||env.SITE_ID!==id.siteId||env.CAMPUSHUB_AUTH_URL!==id.origin)return null;
   if(id.tls==="system") {
-    if(id.caSha256||env.CAMPUSHUB_DATABASE_CA)return null;
+    if(id.caSha256||env.CAMPUSHUB_DATABASE_CA||env.CAMPUSHUB_DATABASE_CA_B64)return null;
   }else if(id.tls==="pinned-ca"){
-    const ca=env.CAMPUSHUB_DATABASE_CA;
-    if(!ca||ca.length>4096||!digest.test(id.caSha256??"")||
-        createHash("sha256").update(ca).digest("hex")!==id.caSha256)return null;
-    try{if(!new X509Certificate(ca).ca)return null}catch{return null}
+    if(!reviewedCA(env,id.caSha256))return null;
   }else return null;
   try{
     const db=new URL(env.DATABASE_URL??"");
@@ -64,7 +76,21 @@ export function readRemoteHostedPoolConfig(env:RemoteEnv,identity:ReviewedRemote
   const contract=readRemoteHostedTestContract(env,identity);
   if(!contract)return null;
   const url=new URL(env.DATABASE_URL!);
+  const ca=contract.tls==="pinned-ca"?reviewedCA(env,contract.caSha256):null;
+  if(contract.tls==="pinned-ca"&&!ca)return null;
   return {host:contract.hostname,port:contract.port,database:contract.database,user:contract.login,password:url.password,
-    ssl:{rejectUnauthorized:true, ...(contract.tls==="pinned-ca"?{ca:env.CAMPUSHUB_DATABASE_CA}: {})},
-    max:2,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:10000,application_name:"campushub-fictional-hosted"};
+    ssl:{rejectUnauthorized:true,servername:contract.hostname,
+      checkServerIdentity:(_host,cert)=>checkServerIdentity(contract.hostname,cert),...(ca?{ca}:{})},
+    max:2,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,query_timeout:20000,
+    // Supavisor accepted the two equivalent SETs, but ignored startup fields.
+    // pg-pool waits for this hook before delivering a new checked-out client;
+    // if any command/confirmation fails, it discards that client.
+    onConnect:async(client)=>{
+      await client.query("set statement_timeout='10s'");
+      await client.query("set application_name='campushub-fictional-hosted'");
+      const proof=await client.query("select current_setting('statement_timeout') timeout,current_setting('application_name') name");
+      const row=proof.rows[0];
+      if(proof.rows.length!==1||!["10s","10000","10000ms"].includes(row?.timeout)||row?.name!=="campushub-fictional-hosted")
+        throw new Error("Hosted database session settings were not verified");
+    }};
 }

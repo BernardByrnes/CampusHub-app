@@ -1,7 +1,9 @@
-import {Pool} from "pg";
-import {reviewedRemoteHostedBuild} from "./remote-hosted-build-identity";
+import {Pool,type ClientBase} from "pg";
+import {createHash,X509Certificate} from "node:crypto";
+import {rootCertificates} from "node:tls";
+import {reviewedRemoteHostedBuild,parsePinnedReviewedIdentity} from "./remote-hosted-build-identity";
 import {readHostedStudentProofContract} from "./hosted-read-proof-contract";
-import {describe,it,expect} from "vitest";
+import {describe,it,expect,vi} from "vitest";
 import {readRemoteHostedTestContract,readRemoteHostedPoolConfig} from "./remote-hosted-proof-contract";
 const run="0123456789abcdef";
 const identity={origin:"https://campushub-test.netlify.app",siteName:"campushub-test",siteId:"c7c26be6-b6dd-43f9-a980-af0694b2a556",
@@ -53,5 +55,46 @@ describe("held artifact and explicit client configuration",()=>{
    const pinned={...identity,tls:"pinned-ca" as const,caSha256:"c".repeat(64)};
    expect(readRemoteHostedPoolConfig(base(),pinned)).toBeNull();
    expect(readRemoteHostedPoolConfig({...base(),CAMPUSHUB_DATABASE_CA:"not a certificate"},pinned)).toBeNull();
+ });
+});
+
+describe("verified provider connection setup and private immutable release binding",()=>{
+ it("admits canonical pinned CA bytes and rejects conflicting or unreviewed values",()=>{
+  const ca=rootCertificates.find(c=>new X509Certificate(c).ca)!;
+  const sha=createHash("sha256").update(ca).digest("hex");
+  const encoded=Buffer.from(ca).toString("base64");
+  const id={...identity,tls:"pinned-ca" as const,caSha256:sha};
+  expect(readRemoteHostedPoolConfig({...base(),CAMPUSHUB_DATABASE_CA_B64:encoded},id)?.ssl).toMatchObject({rejectUnauthorized:true,servername:identity.hostname,ca});
+  expect(readRemoteHostedPoolConfig({...base(),CAMPUSHUB_DATABASE_CA:ca},id)?.ssl).toMatchObject({ca});
+  expect(readRemoteHostedPoolConfig({...base(),CAMPUSHUB_DATABASE_CA_B64:encoded,CAMPUSHUB_DATABASE_CA:ca},id)).toBeNull();
+  expect(readRemoteHostedPoolConfig({...base(),CAMPUSHUB_DATABASE_CA_B64:encoded+"\n"},id)).toBeNull();
+  expect(readRemoteHostedPoolConfig({...base(),CAMPUSHUB_DATABASE_CA_B64:encoded},identity)).toBeNull();
+  expect(readRemoteHostedPoolConfig({...base(),CAMPUSHUB_DATABASE_CA_B64:encoded},{...id,caSha256:"f".repeat(64)})).toBeNull();
+ });
+ it("sets and checks session options after authentication, awaiting each query",async()=>{
+  const config=readRemoteHostedPoolConfig(base(),identity)!;
+  expect(config).not.toHaveProperty("statement_timeout");
+  expect(config).not.toHaveProperty("application_name");
+  const query=vi.fn().mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[{timeout:"10s",name:"campushub-fictional-hosted"}]});
+  await config.onConnect!({query} as unknown as ClientBase);
+  expect(query.mock.calls).toEqual([["set statement_timeout='10s'"],["set application_name='campushub-fictional-hosted'"],["select current_setting('statement_timeout') timeout,current_setting('application_name') name"]]);
+ });
+ it("fails the awaited hook closed when limits are ignored, missing or setup rejects",async()=>{
+  const hook=readRemoteHostedPoolConfig(base(),identity)!.onConnect!;
+  for(const rows of [[],[{timeout:"0",name:"campushub-fictional-hosted"}],[{timeout:"10s",name:"unknown"}],[{timeout:"10s",name:"campushub-fictional-hosted"},{timeout:"10s",name:"campushub-fictional-hosted"}]]){
+   const query=vi.fn().mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows});
+   await expect(hook({query} as unknown as ClientBase)).rejects.toThrow(/session settings were not verified/);
+  }
+  const error=vi.fn().mockRejectedValueOnce(new Error("fixture refused"));
+  await expect(hook({query:error} as unknown as ClientBase)).rejects.toThrow();
+  expect(error).toHaveBeenCalledTimes(1);
+ });
+ it("accepts exact identity bytes only, never a caller-selected unpinned fixture",()=>{
+  const bytes=Buffer.from(JSON.stringify(identity)),encoded=bytes.toString("base64"),sha=createHash("sha256").update(bytes).digest("hex");
+  expect(parsePinnedReviewedIdentity(encoded,sha)).toEqual(identity);
+  expect(parsePinnedReviewedIdentity(encoded+"\n",sha)).toBeNull();
+  expect(parsePinnedReviewedIdentity(Buffer.from(JSON.stringify({...identity,siteName:"campushub-other"})).toString("base64"),sha)).toBeNull();
+  vi.stubEnv("CAMPUSHUB_REVIEWED_STAGE_IDENTITY",encoded);
+  try{expect(reviewedRemoteHostedBuild()).toBeNull()}finally{vi.unstubAllEnvs()}
  });
 });
