@@ -20,11 +20,11 @@ main .hub-nav > a[href="/play"] {
   line-height: 1; font-weight: 800; letter-spacing: -.025em;
 }
 main .hub-nav > a[href="/play"]:hover { color: #151622; background: #f3e65f; }
-main .hub-nav > a[href="/play"]::before, .feed-layout li[data-kind]::before, .feed-intro::after,
+main .hub-nav > a[href="/play"]::before, .feed-intro::after,
 .events-screen h1::after, .event-ticket header::after,
 [data-quiz=ready] > div.bg-emerald-50::before, .membership-screen h1::after, .guest-screen section[aria-label]::before {
   display: block; content: ""; width: var(--size,4rem); aspect-ratio: 1; height: auto; flex: none;
-  background: url(/stickers.webp) var(--pos,50% 0%) / 300% 200% no-repeat; mask: none;
+  background: url(/campus-art-play.webp) center / contain no-repeat; mask: none;
   filter: drop-shadow(0 3px 1px #14102d21);
 }
 main .hub-nav > a[href="/play"]::before { --size: 2.1rem; rotate: -9deg; }
@@ -63,7 +63,7 @@ main :is(.cover,.feed-intro) a.underline:not(.text-white) {
 :is(.cover,.feed-intro) a::after { content: ""; width: 1.25rem; height: 1.25rem; background: currentColor; mask: var(--symbol-arrow) center/contain no-repeat; rotate: 45deg; }
 main .feed-intro { padding-right: 28%; }
 main .feed-intro h1 { font-size: clamp(2rem,4.5vw,4.4rem); }
-.feed-intro::after { --pos: 100% 0%; position: absolute; right: 4%; top: 50%; translate: 0 -50%; width: min(20%,12rem); rotate: -12deg; }
+.feed-intro::after { background-image: url(/campus-art-browse.webp); position: absolute; right: 4%; top: 50%; translate: 0 -50%; width: min(20%,12rem); rotate: -12deg; }
 .feed-layout h2 { font-weight: 850; letter-spacing: -.055em; font-size: 1.8rem; margin: 0; }
 .feed-layout > section[aria-labelledby=home-highlights-heading] { margin: 0; }
 .feed-layout > section > div:first-child { align-items: center; min-height: 44px; }
@@ -79,10 +79,8 @@ main .feed-intro h1 { font-size: clamp(2rem,4.5vw,4.4rem); }
 .feed-layout article[data-kind] > div:last-child { border-top: 1px solid var(--line); padding-top: .85rem; }
 .feed-layout article[data-kind] > div:last-child > span:first-child { font-weight: 730; color: var(--body); }
 .feed-layout li[data-kind] { min-height: 9rem; overflow: hidden; isolation: isolate; padding-right: 34%; }
-.feed-layout li[data-kind]::before { position: absolute; --size: 31%; top: 50%; right: .5rem; translate: 0 -50%; rotate: -8deg; z-index: -1; }
-.feed-layout li[data-kind=event] { --pos: 0% 100%; }
-.feed-layout li[data-kind=opportunity] { --pos: 100% 100%; --wash: var(--lavender); --tag: var(--accent); }
-.feed-layout li:is([data-kind=fixture],[data-kind=result]) { --pos: 50% 100%; }
+.hub-highlight-art { position: absolute; width: 31%; height: auto; aspect-ratio: 1; pointer-events: none; top: 50%; right: .5rem; translate: 0 -50%; rotate: -8deg; z-index: -1; filter: drop-shadow(0 3px 1px #14102d21); }
+.feed-layout li[data-kind=opportunity] { --wash: var(--lavender); --tag: var(--accent); }
 .feed-layout li[data-kind] > p:first-child .hub-icon, .feed-layout li[data-kind] > :first-child::after { display: none; }
 .feed-layout li[data-kind] h3 { font-size: 1.23rem; }
 .feed-layout li[data-kind] time { font-weight: 600; }
@@ -98,7 +96,7 @@ main .feed-intro h1 { font-size: clamp(2rem,4.5vw,4.4rem); }
   main .hub-nav > a[href="/play"]::after { content: ""; margin-left: auto; width: 1.35rem; height: 1.35rem; background: currentColor; mask: var(--symbol-arrow) center/contain no-repeat; }
   main .hub-nav > a[href="/play"]::before { --size: 2.6rem; }
   .cover, .feed-intro { border-radius: 1.15rem; padding: 1.3rem 1.05rem .65rem; min-height: 46cqw; align-content: center; }
-  .cover::after { inset: 0 0 0 40%; background-position: right top; background-size: cover; }
+  .cover::after { inset: 0 0 0 40%; background-image: url(/class-mobile.webp); background-position: right top; background-size: cover; }
   .cover::before { width: 69%; right: -10%; }
   main .cover h1 { font-size: 10.8cqw; margin-bottom: .25rem; }
   main .cover > h1 + p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -123,7 +121,7 @@ main .feed-intro h1 { font-size: clamp(2rem,4.5vw,4.4rem); }
 @container app (width < 19rem) {
   .cover, main .feed-intro { padding: .8rem; }
   main .cover h1 { font-size: 18cqw; max-width: 100%; }
-  .cover::after, .feed-intro::after, .feed-layout li[data-kind]::before { display: none; }
+  .cover::after, .feed-intro::after, .hub-highlight-art { display: none; }
   .feed-layout li[data-kind] { padding: .85rem; }
 }
 
@@ -155,14 +153,14 @@ main .feed-intro h1 { font-size: clamp(2rem,4.5vw,4.4rem); }
   text-transform: uppercase; letter-spacing: -.015em;
 }
 main.events-screen h1, .poll-screen h1, .membership-screen h1 { display: flex; gap: .85rem; align-items: center; }
-.events-screen h1::after { --pos: 0% 0%; --size: 1.3em; rotate: -12deg; }
+.events-screen h1::after { background-image: url(/campus-art-events.webp); --size: 1.3em; rotate: -12deg; }
 .poll-screen h1::after { --pos: 100% 0%; --size: 1.4em; }
-.membership-screen h1::after { --pos: 100% 100%; --size: 1.25em; }
+.membership-screen h1::after { background-image: url(/campus-art-opportunity.webp); --size: 1.25em; }
 .event-ticket header { position: relative; border-bottom: 2px dashed var(--field); }
-.event-ticket header::after { --pos: 0% 100%; --size: 5.2rem; position: absolute; right: .1rem; bottom: 1.1rem; rotate: 9deg; }
+.event-ticket header::after { background-image: url(/campus-art-ticket.webp); --size: 5.2rem; position: absolute; right: .1rem; bottom: 1.1rem; rotate: 9deg; }
 .event-ticket header h1 { padding-right: 5.1rem; font-size: clamp(1.65rem,3.8vw,2.4rem); }
 .event-ticket header > p:nth-last-child(2) { margin-right: 5rem; }
-.guest-screen section[aria-label]::before { float: right; --pos: 100% 100%; margin: 0 0 .3rem .3rem; }
+.guest-screen section[aria-label]::before { float: right; background-image: url(/campus-art-opportunity.webp); margin: 0 0 .3rem .3rem; }
 [data-quiz=ready] > div.bg-emerald-50 { position: relative; overflow: hidden; background: var(--blue); }
 [data-quiz=ready] > div.bg-emerald-50::before { --size: 37%; float: right; rotate: 6deg; }
 [data-quiz=ready] h2 { font-size: clamp(2.15rem,5.6vw,4.1rem); font-weight: 400; max-width: 7em; line-height: 1.06; }
@@ -176,10 +174,10 @@ main.events-screen h1, .poll-screen h1, .membership-screen h1 { display: flex; g
 @media (prefers-reduced-motion:no-preference) {
   .cover::after { animation: cutout-in .55s cubic-bezier(.16,.9,.32,1.15); }
   .cover h1 { animation: title-in .42s cubic-bezier(.16,.9,.32,1.15); }
-  .hub-nav a::before, .feed-layout li[data-kind]::before, .event-ticket header::after,
+  .hub-nav a::before, .hub-highlight-art, .event-ticket header::after,
   [data-quiz=ready] > div.bg-emerald-50::before { transition: rotate .28s,scale .3s; }
   .hub-nav a:hover::before { scale: 1.12; rotate: 7deg; }
-  .feed-layout li[data-kind]:hover::before, [data-quiz=ready]:hover > div.bg-emerald-50::before { rotate: 5deg; scale: 1.08; }
+  .feed-layout li[data-kind]:hover .hub-highlight-art, [data-quiz=ready]:hover > div.bg-emerald-50::before { rotate: 5deg; scale: 1.08; }
   .hub-nav a[aria-current=page]::before { animation: pop .32s ease-out; }
 }
 @keyframes title-in { from { translate: -1rem 0; rotate: 0deg; } }
@@ -210,3 +208,9 @@ main :is(.cover,.feed-intro) a:focus-visible { outline-color: var(--lemon); }
   .events-screen .nav-primary a { padding-inline: 8px; gap: .35em; }
   .events-screen .nav-primary a::before { --icon-size: 1rem; }
 }
+
+/* Link feedback occupies no layout space and never represents loaded data. */
+a:has(> .hub-nav-pending):not(.feed-layout h3 a, .events-screen article h3 a) { position: relative; }
+.hub-nav-pending { position: absolute; bottom: .15rem; left: 50%; width: 1.6rem; height: 3px; transform: translateX(-50%); border-radius: 1rem; background: var(--accent, #3045da); pointer-events: none; z-index: 2; }
+@media (prefers-reduced-motion:no-preference) { .hub-nav-pending { animation: hub-nav-progress .75s ease-in-out infinite alternate; } }
+@keyframes hub-nav-progress { from { opacity: .4; } to { opacity: 1; } }

@@ -759,3 +759,13 @@ describe("Student Campus Home route cursor guards", () => {
     ]);
   });
 });
+
+
+describe("browse intentionally skips nonrendered event highlights",()=>{
+ beforeEach(()=>{vi.resetModules();resetState();});
+ it("requests authorized DB-keyset publication feed without unused event read in browse mode",async()=>{
+   state.access=readyAccess();const {default:route}=await import("./page");
+   await route({searchParams:Promise.resolve({tenant:"trusted-campus",view:"updates"})});
+   expect(state.getFeedCalls[0]).toMatchObject({limit:20,includeHomeEvents:false});
+ });
+});

@@ -4,7 +4,7 @@ export default function StudentHomeLoading() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-3xl">
-        <p className="mb-4 text-sm font-medium text-slate-700" role="status">
+        <p className="mb-4 text-sm font-medium text-slate-700" role="status" data-campus-route-loading="true">
           {campusHomeContent.loadingStatus}
         </p>
         <noscript>

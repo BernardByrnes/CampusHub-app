@@ -35,6 +35,7 @@ export type CampusHomeFeedInput = CampusHomeRequest &
   Readonly<{
     cursor?: string | null;
     limit?: number;
+    includeHomeEvents?: boolean;
     now: Date;
   }>;
 
@@ -139,6 +140,7 @@ function isCampusHomeFeedInput(value: unknown): value is CampusHomeFeedInput {
   const candidate = value as CampusHomeFeedInput;
   return (
     isValidDate(candidate.now) &&
+    (candidate.includeHomeEvents === undefined || typeof candidate.includeHomeEvents === "boolean") &&
     (candidate.cursor === undefined ||
       candidate.cursor === null ||
       typeof candidate.cursor === "string")
@@ -259,7 +261,7 @@ export class CampusHomeService {
       );
 
     let eventResult: Awaited<ReturnType<ReadEventService["listEvents"]>> | null = null;
-    if (this.dependencies.events !== undefined && input.cursor == null) {
+    if (this.dependencies.events !== undefined && input.cursor == null && input.includeHomeEvents !== false) {
       try {
         eventResult = await this.dependencies.events.listEvents({
           tenantId: input.context.tenantId,

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import type { ReactNode } from "react";
 
 import type { CampusHomePublicationDetail } from "@/application/content/campus-home";
@@ -42,12 +43,12 @@ export function PublicationDetail({
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <article className="mx-auto w-full max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <Link
+          <Link prefetch={false}
             className="inline-flex min-h-11 items-center rounded-full border border-slate-500 px-4 py-2 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
             href={returnHref}
           >
             {browseUpdates ? "Back to campus updates" : campusHomeContent.publicationDetail.backToCampusHome}
-          </Link>
+          <NavigationPendingHint /></Link>
           <StudentUniversitySwitchLink />
           <form action={signOutAction}>
             <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />

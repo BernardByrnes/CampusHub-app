@@ -169,6 +169,8 @@ describe("CampusHomeService", () => {
     const older = await home.getFeed({ ...homeRequest, now, cursor });
     expect(older).toMatchObject({ outcome: "READY" });
     expect(older).not.toHaveProperty("events");
+    const browse=await home.getFeed({...homeRequest,now,includeHomeEvents:false});
+    expect(browse).toMatchObject({outcome:"READY"});expect(browse).not.toHaveProperty("events");
     expect(listEvents).toHaveBeenCalledOnce();
   });
 

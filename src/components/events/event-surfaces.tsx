@@ -3,6 +3,7 @@ import { Brand } from "@/components/ui/brand";
 import { CampusButton, CampusCard, CampusInput, CampusLabel, CampusPager, CampusStatus } from "@/components/ui/campus-controls";
 import { Suspense } from "react";
 import Link from "next/link";
+import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
@@ -68,7 +69,7 @@ function TenantHomeLink({
   tenantSlug,
 }: Readonly<{ tenantSlug?: string }>) {
   return (
-    <Link
+    <Link prefetch={false}
       href={
         tenantSlug === undefined
           ? "/"
@@ -77,7 +78,7 @@ function TenantHomeLink({
       className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
     >
       {studentEventsContent.campusHome}
-    </Link>
+    <NavigationPendingHint /></Link>
   );
 }
 
@@ -201,22 +202,22 @@ export function EventsPage({
         </p>
 
         {proposalAccess&&!localReadOnlyProof&&<nav aria-label="Event proposals" className="mt-3 flex min-w-0 flex-wrap gap-x-4">
-          <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals?new=1" prefetch={false}>Propose an event</Link>
-          <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals" prefetch={false}>Your proposals</Link>
-          <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/notifications" prefetch={false}>Event notifications</Link>
-          {proposalAccess.canReview&&<Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/publisher/events/proposals" prefetch={false}>Review event proposals</Link>}
+          <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals?new=1">Propose an event<NavigationPendingHint /></Link>
+          <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals">Your proposals<NavigationPendingHint /></Link>
+          <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/notifications">Event notifications<NavigationPendingHint /></Link>
+          {proposalAccess.canReview&&<Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/publisher/events/proposals">Review event proposals<NavigationPendingHint /></Link>}
         </nav>}
         <div className="event-tabs">
           <nav aria-label={studentEventsContent.list.timeFilterLabel} className="mt-5 flex flex-wrap gap-2">
             {timeTabs.map(([tab, label]) => (
-              <Link
+              <Link prefetch={false}
                 key={tab}
                 href={eventListHref(tenantSlug, tab, query, view === "month" ? month : "")}
                 aria-current={view === tab ? "page" : undefined}
                 className={"inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 " + (view === tab ? "border-slate-950 bg-slate-950 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}
               >
                 {label}
-              </Link>
+              <NavigationPendingHint /></Link>
             ))}
           </nav>
           {!localReadOnlyProof && <nav aria-label="Personal event participation" className="mt-3 flex min-w-0 flex-wrap">
@@ -261,8 +262,7 @@ export function EventsPage({
                         </p>}
                         {personal&&responseStates[event.id]&&<p className="mt-2 rounded-lg bg-teal-50 p-2 text-sm font-semibold text-teal-950">{listContent.recordedResponse(studentEventsContent.participation.stateLabels[responseStates[event.id]!])}</p>}
                         <h3 className="mt-2 text-xl font-semibold">
-                          <Link
-                            prefetch={personal?false:undefined}
+                          <Link prefetch={false}
                             href={
                               "/events/" +
                               encodeURIComponent(event.id) +
@@ -291,7 +291,7 @@ export function EventsPage({
                             }
                           >
                             <span id={`event-title-${event.id}`}>{event.title}</span>
-                          </Link>
+                          <NavigationPendingHint /></Link>
                         </h3>
                         <p
                           id={`event-schedule-${event.id}`}
@@ -339,8 +339,8 @@ export function EventsPage({
           </div>
         )}
         {pagination&&(pagination.afterId||pagination.nextAfterId)&&<CampusPager aria-label="Event pages" variant="collection">
-          {pagination.afterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">First page</Link>}
-          {pagination.nextAfterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query,"",pagination.nextAfterId)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">{view==="past"?"Older events":"More upcoming events"}</Link>}
+          {pagination.afterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">First page<NavigationPendingHint /></Link>}
+          {pagination.nextAfterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query,"",pagination.nextAfterId)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">{view==="past"?"Older events":"More upcoming events"}<NavigationPendingHint /></Link>}
         </CampusPager>}
       </div>
     </main>
@@ -488,14 +488,14 @@ export function EventDetailPage({
 
         <p className="mt-8 flex flex-wrap gap-x-4">
           {returnToNotifications && (
-            <Link href={notificationCentreHref(tenantSlug, returnNotificationView)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}</Link>
+            <Link prefetch={false} href={notificationCentreHref(tenantSlug, returnNotificationView)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}<NavigationPendingHint /></Link>
           )}
-          {returnView==="responses"?<a href={eventListHref(tenantSlug,returnView,query)} className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToResponses}</a>:<Link
+          {returnView==="responses"?<a href={eventListHref(tenantSlug,returnView,query)} className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToResponses}</a>:<Link prefetch={false}
             href={eventListHref(tenantSlug, returnView, query, normalizeEventMonth(searchMonth),searchAfterId)}
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {returnView === "past" ? studentEventsContent.detail.backToPast : returnView === "week" ? studentEventsContent.detail.backToWeek : returnView === "month" ? studentEventsContent.detail.backToMonth : studentEventsContent.detail.backToEvents}
-          </Link>}
+          <NavigationPendingHint /></Link>}
         </p>
       </article>
     </main>
@@ -509,7 +509,7 @@ export function EventsUnavailableState({restartHref}:Readonly<{restartHref?:stri
         <h1 className="text-2xl font-semibold">{studentEventsContent.eventsUnavailable.heading}</h1>
         <p className="mt-3 leading-7 text-slate-700">
           {studentEventsContent.eventsUnavailable.message}
-          {restartHref&&<span className="block mt-3"><Link href={restartHref} className="inline-flex min-h-11 items-center underline font-semibold">Restart event list</Link></span>}
+          {restartHref&&<span className="block mt-3"><Link prefetch={false} href={restartHref} className="inline-flex min-h-11 items-center underline font-semibold">Restart event list<NavigationPendingHint /></Link></span>}
         </p>
         <p className="mt-5">
           <TenantHomeLink />
@@ -545,14 +545,14 @@ export function EventsErrorState({
             {studentEventsContent.eventsError.tryAgain}
           </a>
           {returnToEventsTenantSlug === undefined ? null : (
-            <Link
+            <Link prefetch={false}
               href={
                 "/events?tenant=" + encodeURIComponent(returnToEventsTenantSlug)
               }
               className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
             >
               {studentEventsContent.detail.backToEvents}
-            </Link>
+            <NavigationPendingHint /></Link>
           )}
           <TenantHomeLink />
         </p>
@@ -572,12 +572,12 @@ export function EventUnavailableState({
           {studentEventsContent.eventUnavailable.message}
         </p>
         <p className="mt-5">
-          <Link
+          <Link prefetch={false}
             href={"/events?tenant=" + encodeURIComponent(tenantSlug)}
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {studentEventsContent.eventUnavailable.backToEvents}
-          </Link>
+          <NavigationPendingHint /></Link>
         </p>
       </div>
     </main>

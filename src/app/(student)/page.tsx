@@ -76,6 +76,7 @@ const loadCampusHomeFeed = cache(
         ...trustedRequest,
         cursor,
         limit: browseUpdates ? DEFAULT_PUBLICATION_PAGE_SIZE : HOME_PUBLICATION_PAGE_SIZE,
+        ...(browseUpdates?{includeHomeEvents:false}:{}),
         now: new Date(),
       });
     } catch {

@@ -180,3 +180,31 @@ describe("student Home Auth context", () => {
   });
 });
 
+
+
+describe("fresh single-statement hosted student membership snapshot",()=>{
+ const member={id:contextA.membershipId,tenantId:tenantA.id,identitySubjectId:contextA.identitySubjectId,assuranceLevel:"L1" as const,lifecycle:"verified" as const,createdAt:tenantA.createdAt,updatedAt:tenantA.updatedAt};
+ type SnapshotReader=NonNullable<StudentHomeContextDependencies["readHostedMembershipSnapshot"]>;
+ function deps(snapshot:SnapshotReader){
+   const legacy=vi.fn<RequestContextResolver["resolve"]>().mockResolvedValue({resolved:true,context:contextA});
+   const reread=vi.fn().mockResolvedValue(tenantA);
+   return {input:{...createDependencies({contextResolver:{resolve:legacy},readTenantBySlug:reread}),readHostedMembershipSnapshot:snapshot},legacy,reread};
+ }
+ it("fresh joined snapshot avoids both separate tenant/membership read and duplicate tenant lookup",async()=>{
+   const snapshot=vi.fn<SnapshotReader>().mockResolvedValue({tenant:tenantA,membership:member});const d=deps(snapshot);
+   expect(await resolveStudentHomeContext({mode:"current",expectedTenantSlug:tenantA.slug},d.input)).toMatchObject({status:"READY",request:{context:contextA,tenantDisplayName:tenantA.displayName}});
+   expect(snapshot).toHaveBeenCalledExactlyOnceWith(contextA.identitySubjectId,tenantA.slug);expect(d.legacy).not.toHaveBeenCalled();expect(d.reread).not.toHaveBeenCalled();
+ });
+ it("re-resolves each request; revoked, wrong identity and wrong tenant never reuse an old ready snapshot",async()=>{
+   const snapshot=vi.fn<SnapshotReader>().mockResolvedValueOnce({tenant:tenantA,membership:member}).mockResolvedValueOnce({tenant:tenantA,membership:{...member,lifecycle:"on_leave"}}).mockResolvedValueOnce({tenant:tenantA,membership:{...member,identitySubjectId:"other"}}).mockResolvedValueOnce({tenant:{...tenantA,slug:"campus-b"},membership:member}).mockResolvedValueOnce(null);
+   const d=deps(snapshot);expect(await resolveStudentHomeContext({mode:"current"},d.input)).toMatchObject({status:"READY"});
+   for(let i=0;i<4;i++)expect(await resolveStudentHomeContext({mode:"current"},d.input)).toEqual({status:"DENIED"});
+   expect(snapshot).toHaveBeenCalledTimes(5);expect(d.legacy).not.toHaveBeenCalled();
+ });
+ it("absent live identity and mismatched URL tenant hint do not call the snapshot",async()=>{
+   const snapshot=vi.fn<SnapshotReader>().mockResolvedValue({tenant:tenantA,membership:member});const d=deps(snapshot);
+   expect(await resolveStudentHomeContext({mode:"current"},{...d.input,readIdentity:async()=>null})).toEqual({status:"AUTH_REQUIRED"});
+   expect(await resolveStudentHomeContext({mode:"current",expectedTenantSlug:"campus-b"},d.input)).toEqual({status:"DENIED"});
+   expect(snapshot).not.toHaveBeenCalled();
+ });
+});

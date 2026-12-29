@@ -103,3 +103,5 @@ main.events-screen li article h3 a:is(:hover,:active) {
   filter: none;
   transform: none;
 }
+
+@media (max-width: 49.99rem) { .guest-screen h1::after, .auth-screen::before { background-image: url(/campus-mobile.webp); } }

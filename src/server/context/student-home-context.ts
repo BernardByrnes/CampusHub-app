@@ -9,6 +9,9 @@ import { getAuth, getLocalHostedStudentAuth, getRemoteHostedStudentAuth } from "
 import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { createRequestContextResolver } from "@/server/context/create-request-context-resolver";
 import { DrizzleTenantRepository } from "@/server/repositories/tenant-repository";
+import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
+import type { Membership } from "@/domain/membership/membership";
+import { validateRequestContext } from "@/domain/authorization/context-policy";
 
 const STUDENT_TENANT_COOKIE_NAME = "campushub-selected-tenant";
 
@@ -38,12 +41,13 @@ export type StudentHomeContextDependencies = Readonly<{
   readSelectedTenantSlug: () => Promise<string | null>;
   contextResolver: RequestContextResolver;
   readTenantBySlug: (slug: string) => Promise<Tenant | null>;
+  readHostedMembershipSnapshot?: (identitySubjectId:string, slug:string)=>Promise<Readonly<{tenant:Tenant;membership:Membership}>|null>;
 }>;
 
 function createProductionDependencies(localHostedReadOnly = false): StudentHomeContextDependencies {
+  const hosted=localHostedReadOnly?readHostedStudentProofContract(process.env):null;
   return {
     async readIdentity() {
-      const hosted=localHostedReadOnly?readHostedStudentProofContract(process.env):null;
       const auth=getAuth()??(hosted?(hosted.mode==="remote"?await getRemoteHostedStudentAuth(await headers()):await getLocalHostedStudentAuth(await headers())):null);
       if (auth === null) {
         return null;
@@ -63,6 +67,9 @@ function createProductionDependencies(localHostedReadOnly = false): StudentHomeC
     contextResolver: createRequestContextResolver(),
     readTenantBySlug: (slug) =>
       new DrizzleTenantRepository().findTenantBySlug(slug),
+    // These exact fictional contracts exclude all affiliation/roster fixture
+    // modes. Other deployments retain the original resolver and overlays.
+    ...(hosted?{readHostedMembershipSnapshot:(subject:string,slug:string)=>new DrizzleMembershipRepository().findMembershipTenantSnapshotForIdentityAndSlug(subject,slug)}:{}),
   };
 }
 
@@ -101,9 +108,16 @@ export async function resolveStudentHomeContext(
       return { status: "DENIED" };
     }
 
-    const resolution = await readers.contextResolver.resolve(identity, {
-      slug: tenantSlug,
-    });
+    // Never cache authentication, tenant membership or authorization across
+    // requests. In the isolated hosted read-only contract, one SQL snapshot
+    // avoids multiple round-trips and preserves the canonical context guard.
+    const snapshot = readers.readHostedMembershipSnapshot
+      ? await readers.readHostedMembershipSnapshot(identity.identitySubjectId,tenantSlug)
+      : undefined;
+    if(readers.readHostedMembershipSnapshot && (!snapshot || snapshot.tenant.slug!==tenantSlug)) return {status:"DENIED"};
+    const resolution = snapshot
+      ? validateRequestContext({identitySubjectId:identity.identitySubjectId,tenant:snapshot.tenant,membership:snapshot.membership})
+      : await readers.contextResolver.resolve(identity,{slug:tenantSlug});
     if (!resolution.resolved) {
       return resolution.code==="VERIFICATION_CLAIM_FROZEN"||resolution.code==="MEMBERSHIP_RENEWAL_DUE"?{status:"DENIED",reason:resolution.code}:{ status: "DENIED" };
     }
@@ -116,7 +130,7 @@ export async function resolveStudentHomeContext(
       return { status: "DENIED" };
     }
 
-    const tenant = await readers.readTenantBySlug(tenantSlug);
+    const tenant = snapshot?.tenant ?? await readers.readTenantBySlug(tenantSlug);
     if (
       tenant === null ||
       tenant.id !== context.tenantId ||

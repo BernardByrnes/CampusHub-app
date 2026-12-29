@@ -155,3 +155,22 @@ describe("DrizzleMembershipRepository audience facts", () => {
     ).resolves.toBeNull();
   });
 });
+
+
+describe("single bounded tenant+identity membership snapshot",()=>{
+ const now=new Date("2026-12-01T00:00:00Z"),tenant={id:tenantId,slug:"alpha",displayName:"Fictional Alpha",status:"active",timezone:"Africa/Kampala",createdAt:now,updatedAt:now},membership={id:membershipId,tenantId,identitySubjectId:"fictional-subject",assuranceLevel:"L2",lifecycle:"verified",createdAt:now,updatedAt:now};
+ function setup(rows:unknown[]){
+   const limit=vi.fn().mockResolvedValue(rows),where=vi.fn(()=>({limit})),join=vi.fn(()=>({where})),from=vi.fn(()=>({innerJoin:join})),select=vi.fn(()=>({from}));
+   return {repository:new DrizzleMembershipRepository({select} as unknown as CampusHubDatabase),select,join,where,limit};
+ }
+ it("uses one joined bounded query and returns only canonical expected scope",async()=>{
+   const x=setup([{tenant,membership}]);expect(await x.repository.findMembershipTenantSnapshotForIdentityAndSlug("fictional-subject","alpha")).toEqual({tenant,membership});
+   expect(x.select).toHaveBeenCalledTimes(1);expect(x.join).toHaveBeenCalledTimes(1);expect(x.where).toHaveBeenCalledTimes(1);expect(x.limit).toHaveBeenCalledExactlyOnceWith(2);
+ });
+ it.each([{rows:[]},{rows:[{tenant,membership},{tenant,membership}]},{rows:[{tenant,membership:{...membership,identitySubjectId:"foreign"}}]},{rows:[{tenant:{...tenant,slug:"beta"},membership}]},{rows:[{tenant,membership:{...membership,tenantId:"99999999-9999-4999-8999-999999999999"}}]}])("rejects no row, duplicate or inconsistent snapshot %o",async({rows})=>{
+   const x=setup(rows);expect(await x.repository.findMembershipTenantSnapshotForIdentityAndSlug("fictional-subject","alpha")).toBeNull();
+ });
+ it("rejects malformed or empty hints before SQL",async()=>{
+   const x=setup([]);expect(await x.repository.findMembershipTenantSnapshotForIdentityAndSlug("","alpha")).toBeNull();expect(await x.repository.findMembershipTenantSnapshotForIdentityAndSlug("fictional-subject","bad slug")).toBeNull();expect(x.select).not.toHaveBeenCalled();
+ });
+});

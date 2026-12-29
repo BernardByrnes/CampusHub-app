@@ -1,5 +1,6 @@
 import { Icon } from "@/components/ui/icon";
 import Link from "next/link";
+import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 
 import { campusHomeContent, formatPublicationTimeLabel } from "./campus-home-content";
 
@@ -43,13 +44,16 @@ export function CampusHomeHighlights({
               <Link prefetch={false} href={href(item)}
                 className="inline-flex min-h-11 items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">
                 {item.title}
-              </Link>
+              <NavigationPendingHint /></Link>
             </h3>
             {item.kind === "result" ? (
               <p className="mt-2 text-sm font-medium text-slate-700">{item.homeScore}–{item.awayScore}</p>
             ) : (
               <time className="mt-2 block text-sm text-slate-700" dateTime={item.at.toISOString()}>{dateLabel(item.at)}</time>
             )}
+              {/* Fixed local decorative tile; browser loads it only near the viewport. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="hub-highlight-art" src={item.kind==="event"?"/campus-art-ticket.webp":item.kind==="opportunity"?"/campus-art-opportunity.webp":"/campus-art-sports.webp"} width={252} height={252} alt="" aria-hidden="true" loading="lazy" decoding="async" />
           </li>
         ))}
       </ul>

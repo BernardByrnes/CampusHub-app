@@ -1635,6 +1635,16 @@ export const tenantSurfaceRegistry = [
     operation: "DrizzleMembershipRepository.findMembershipForIdentityAndTenant",
   },
   {
+    id: "membership.repository.hosted-identity-slug",
+    category: "repository",
+    implementationPath: "src/server/repositories/membership-repository.ts",
+    surface: "DrizzleMembershipRepository.findMembershipTenantSnapshotForIdentityAndSlug",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Fresh bounded SQL join requires server-owned identity and exact tenant slug; duplicate, malformed, or mismatched scope is denied before canonical context validation.",
+    requiredNegativeTestIds: ["membership.identity-tenant","membership.context"],
+    operation: "DrizzleMembershipRepository.findMembershipTenantSnapshotForIdentityAndSlug",
+  },
+  {
     id: "membership.repository.tenant-id",
     category: "repository",
     implementationPath: "src/server/repositories/membership-repository.ts",

@@ -1,5 +1,6 @@
 import { Icon } from "@/components/ui/icon";
 import Link from "next/link";
+import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
 import { publicationCardHref } from "./campus-updates-browse";
@@ -51,7 +52,7 @@ export function PublicationCard({
         ) : null}
       </div>
       <h3 className="mt-3 text-xl font-semibold tracking-tight text-slate-950">
-        <Link
+        <Link prefetch={false}
           aria-describedby={publicationTypeId}
           aria-labelledby={`publication-title-${publication.id}${priority ? ` publication-priority-${publication.id}` : ""} publication-office-${publication.id} publication-time-${publication.id}`}
           className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline decoration-slate-500 underline-offset-4 hover:decoration-slate-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
@@ -60,7 +61,7 @@ export function PublicationCard({
           <span id={`publication-title-${publication.id}`}>
             {publication.title}
           </span>
-        </Link>
+        <NavigationPendingHint /></Link>
       </h3>
       <p className="mt-3 text-base leading-7 text-slate-700 wrap-anywhere">
         {publication.excerpt}

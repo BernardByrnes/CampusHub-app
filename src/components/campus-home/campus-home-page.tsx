@@ -1,6 +1,7 @@
 import { Icon } from "@/components/ui/icon";
 import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
+import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import type { SponsorshipCard } from "@/domain/sponsorship/sponsorship";
 import { SponsoredPlacementCard } from "@/components/sponsorship/sponsorship-presentation";
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
@@ -83,11 +84,11 @@ export function CampusHomePage({
               className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
               {localNotificationUnread>0&&<span aria-hidden="true" className="rounded-full bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-950">{localNotificationUnread}</span>}
-            </Link>}
-            {showLocalProfile&&<Link href={"/profile?tenant="+encodeURIComponent(tenantSlug)} prefetch={false}
-              className="inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Your profile</Link>}
-            {showLocalReports&&<Link href={"/my-reports?tenant="+encodeURIComponent(tenantSlug)} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline">My reports</Link>}
-            {showLocalPrivacy&&<Link href={"/privacy?tenant="+encodeURIComponent(tenantSlug)} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-4">Privacy &amp; my data</Link>}
+            <NavigationPendingHint /></Link>}
+            {showLocalProfile&&<Link prefetch={false} href={"/profile?tenant="+encodeURIComponent(tenantSlug)}
+              className="inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Your profile<NavigationPendingHint /></Link>}
+            {showLocalReports&&<Link prefetch={false} href={"/my-reports?tenant="+encodeURIComponent(tenantSlug)} className="inline-flex min-h-11 items-center text-sm font-semibold underline">My reports<NavigationPendingHint /></Link>}
+            {showLocalPrivacy&&<Link prefetch={false} href={"/privacy?tenant="+encodeURIComponent(tenantSlug)} className="inline-flex min-h-11 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-4">Privacy &amp; my data<NavigationPendingHint /></Link>}
             <StudentUniversitySwitchLink />
             <form action={signOutAction}>
               <StudentSignOutSubmit idleLabel={campusHomeContent.signOut} />
@@ -116,7 +117,7 @@ export function CampusHomePage({
               ? campusHomeContent.campus.introduction
               : campusHomeContent.campus.olderUpdatesIntroduction}
           </p>
-          {browseUpdates && <Link href={campusUpdatesHref(tenantSlug)} className="mt-3 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Back to Campus Home</Link>}
+          {browseUpdates && <Link prefetch={false} href={campusUpdatesHref(tenantSlug)} className="mt-3 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Back to Campus Home<NavigationPendingHint /></Link>}
           {!browseUpdates && returnCursor === undefined && highlights.length > 0 ? (
             <CampusHomeJumpLink className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950" target="home-highlights-heading">
               {campusHomeContent.highlights.jump}
@@ -124,8 +125,8 @@ export function CampusHomePage({
           ) : null}
         </div>
 
-        {!browseUpdates && showLocalPoll && <Link prefetch={false} href={"/polls?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4"><Icon name="poll" />Campus polls<Icon name="arrow" /></Link>}
-        {!browseUpdates && showLocalSponsorAdmin && <Link prefetch={false} href={"/publisher/sponsorship?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage sponsorship</Link>}
+        {!browseUpdates && showLocalPoll && <Link prefetch={false} href={"/polls?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4"><Icon name="poll" />Campus polls<Icon name="arrow" /><NavigationPendingHint /></Link>}
+        {!browseUpdates && showLocalSponsorAdmin && <Link prefetch={false} href={"/publisher/sponsorship?tenant="+encodeURIComponent(tenantSlug)} className="mt-5 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage sponsorship<NavigationPendingHint /></Link>}
         {!browseUpdates && localSponsorCard && <section aria-label="Fictional sponsored placement" className="mt-8"><p className="mb-2 text-sm font-semibold text-slate-700">Local test · Fictional sponsorship · No tracking</p><SponsoredPlacementCard card={localSponsorCard}/></section>}
         <div className={!browseUpdates && returnCursor === undefined && highlights.length ? "feed-layout with-highlights" : "feed-layout"}>
           <PublicationFeed

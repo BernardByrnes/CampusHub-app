@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/server/auth/actions",()=>({signOutAction:vi.fn()}));
 vi.mock("@/server/events/student-rsvp-action",()=>({changeStudentEventParticipationAction:vi.fn()}));
 import { CampusHomeNavigation } from "./campus-home-navigation";
+import { CampusHomeHighlights } from "./campus-home-highlights";
 import { EventsPage, EventsUnavailableState } from "@/components/events/event-surfaces";
 import { OpportunityCollectionPage, OpportunitiesUnavailable } from "@/components/opportunities/opportunity-surfaces";
 import { StudentFixturesPage } from "@/components/sports/fixture-surfaces";
@@ -44,5 +45,14 @@ describe("compact unified signed student list navigation",()=>{
   it("generic denied surfaces do not get scoped module navigation",()=>{
   expect(nav(renderToStaticMarkup(<EventsUnavailableState/>))).toBe("");
   expect(nav(renderToStaticMarkup(<OpportunitiesUnavailable/>))).toBe("");
+ });
+});
+
+
+describe("decorative highlight artwork is lazy and does not block card semantics",()=>{
+ it("renders the existing own event card and an independently lazy decorative tile",()=>{
+  const html=renderToStaticMarkup(<CampusHomeHighlights items={[{kind:"event",id:"00000000-0000-4000-8000-000000000011",title:"Fictional event",at:new Date("2027-01-05T12:00:00Z")}]} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone}/>);
+  expect(html).toContain("Fictional event");expect(html).toContain('href="/events/00000000-0000-4000-8000-000000000011?tenant=campus-a"');
+  const image=html.match(/<img\b[^>]*>/)?.[0];expect(image).toBeDefined();expect(image).toContain('loading="lazy"');expect(image).toContain('decoding="async"');expect(image).toContain('alt=""');expect(image).toContain('width="252"');expect(image).toContain('height="252"');
  });
 });

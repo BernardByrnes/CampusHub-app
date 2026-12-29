@@ -1,5 +1,6 @@
 import { Icon } from "@/components/ui/icon";
 import Link from "next/link";
+import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 
 import type { CampusHomePublicationCard } from "@/application/content/campus-home";
 
@@ -46,9 +47,9 @@ export function PublicationFeed({
             {campusHomeContent.feed.heading}
           </h2>
         </div>
-        {!browseUpdates && items.length > 0 && <Link aria-label="Browse campus updates" href={campusUpdatesHref(tenantSlug, undefined, true)} className="inline-flex min-h-11 min-w-11 items-center rounded-md text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">
+        {!browseUpdates && items.length > 0 && <Link prefetch={false} aria-label="Browse campus updates" href={campusUpdatesHref(tenantSlug, undefined, true)} className="inline-flex min-h-11 min-w-11 items-center rounded-md text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">
           Browse <Icon name="arrow" />
-        </Link>}
+        <NavigationPendingHint /></Link>}
       </div>
 
       {browseUpdates && <form key={JSON.stringify([returnCursor, query])} method="get" action="/" className="mt-5 min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
@@ -61,7 +62,7 @@ export function PublicationFeed({
           className="mt-3 block min-h-11 w-full min-w-0 rounded-md border border-slate-400 p-2 focus-visible:outline-2 focus-visible:outline-offset-4"/>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="submit" className="inline-flex min-h-11 min-w-11 items-center rounded-md bg-slate-900 px-4 py-2 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-4">Search</button>
-          {query && <Link href={campusUpdatesHref(tenantSlug, returnCursor, true)} className="inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Clear search</Link>}
+          {query && <Link prefetch={false} href={campusUpdatesHref(tenantSlug, returnCursor, true)} className="inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Clear search<NavigationPendingHint /></Link>}
         </div>
       </form>}
 
@@ -94,23 +95,23 @@ export function PublicationFeed({
 
       {nextCursor ? (
         <div className="mt-6">
-          <Link
+          <Link prefetch={false}
             className="inline-flex min-h-11 items-center rounded-full border border-slate-500 bg-white px-5 py-3 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
             aria-describedby={emptyContinuationId}
             href={campusUpdatesHref(tenantSlug, nextCursor, browseUpdates, query)}
           >
             {campusHomeContent.feed.viewOlderUpdates}
-          </Link>
+          <NavigationPendingHint /></Link>
         </div>
       ) : returnCursor !== undefined ? (
         <div className="mt-6">
-          <Link
+          <Link prefetch={false}
             className="inline-flex min-h-11 min-w-11 items-center rounded-full border border-slate-500 bg-white px-5 py-3 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
             aria-describedby={emptyContinuationId}
             href={campusUpdatesHref(tenantSlug, undefined, browseUpdates, query)}
           >
             {campusHomeContent.viewLatestUpdates}
-          </Link>
+          <NavigationPendingHint /></Link>
         </div>
       ) : null}
     </section>
