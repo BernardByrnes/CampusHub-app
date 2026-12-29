@@ -8,6 +8,7 @@ import { notificationCentreHref, type NotificationListView } from "@/components/
 
 import type { EventReadProjection } from "@/application/events/read-events";
 import { EVENT_CATEGORIES, type EventCategory } from "@/domain/events/student-event-proposal";
+import { eventCompletionInstant } from "@/domain/events/events";
 import type { ListedOwnEventResponses } from "@/application/events/manage-event-rsvp";
 
 import { EventParticipationControls } from "./event-participation-controls";
@@ -383,10 +384,11 @@ export function EventDetailPage({
   const descriptionParagraphs = event.description
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
     .filter((paragraph) => paragraph.trim().length > 0);
+  const completion = eventCompletionInstant(event);
   const canRespond =
     event.rsvpEnabled &&
     event.lifecycle === "published" &&
-    now.getTime() < event.startsAt.getTime();
+    completion !== null && now.getTime() < completion.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
   const calendarFile = localReadOnlyProof ? null : eventCalendarFile(event,now);
   const query = normalizeEventListSearch(searchQuery);

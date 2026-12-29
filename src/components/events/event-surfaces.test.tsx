@@ -1779,17 +1779,21 @@ describe("Student Event presentation", () => {
   });
 
   it.each([
-    { label: "just before startsAt", now: new Date("2026-12-01T08:29:59.999Z"), actions: true },
-    { label: "exactly at startsAt", now: new Date("2026-12-01T08:30:00.000Z"), actions: false },
-    { label: "after startsAt before endsAt", now: new Date("2026-12-01T09:00:00.000Z"), actions: false },
-  ])("uses startsAt to close RSVP controls $label while the Event is not past", ({ now, actions }) => {
+    { label: "just before start", now: new Date("2026-12-01T08:29:59.999Z"), actions: true, badge: "Upcoming" },
+    { label: "at start", now: new Date("2026-12-01T08:30:00.000Z"), actions: true, badge: "In progress" },
+    { label: "just before explicit end", now: new Date("2026-12-01T09:59:59.999Z"), actions: true, badge: "In progress" },
+    { label: "at explicit end", now: new Date("2026-12-01T10:00:00.000Z"), actions: false, badge: "Past event" },
+    { label: "no end just before 12 hours", now: new Date("2026-12-01T20:29:59.999Z"), actions: true, badge: "In progress", noEnd: true },
+    { label: "no end at 12 hours", now: new Date("2026-12-01T20:30:00.000Z"), actions: false, badge: "Past event", noEnd: true },
+    { label: "in a multi-day event", now: new Date("2026-12-02T10:00:00.000Z"), actions: true, badge: "In progress", multiDay: true },
+  ])("uses the actual completion rule for RSVP controls $label", ({ now, actions, badge, noEnd, multiDay }) => {
     const html = renderToStaticMarkup(
       createElement(EventDetailPage, {
         event: event({
           rsvpEnabled: true,
           startsAt: new Date("2026-12-01T08:30:00.000Z"),
-          endsAt: new Date("2026-12-01T10:00:00.000Z"),
-          past: false,
+          endsAt: noEnd ? null : new Date(multiDay ? "2026-12-03T10:00:00.000Z" : "2026-12-01T10:00:00.000Z"),
+          past: !actions,
         }),
         now,
         tenantSlug: "campus-a",
@@ -1805,13 +1809,9 @@ describe("Student Event presentation", () => {
     );
 
     expect(html).toContain("Your response: Interested.");
-    expect(html).toContain(actions ? "Upcoming" : "In progress");
+    expect(html).toContain(badge);
     expect(html.includes('name="requestedState"')).toBe(actions);
-    if (actions) {
-      expect(html).not.toContain("Responses are closed for this event.");
-    } else {
-      expect(html).toContain("Responses are closed for this event.");
-    }
+    expect(html.includes("Responses are closed for this event.")).toBe(!actions);
   });
 
   it.each([
