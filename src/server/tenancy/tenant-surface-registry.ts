@@ -2574,6 +2574,44 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["home.detail"],
     operation: "default",
   },
+    {
+      "id": "fresh-list-json.repository",
+      "category": "repository",
+      "implementationPath": "src/server/repositories/fresh-list-json.ts",
+      "surface": "Explicit scoped read-only metadata projection transport",
+      "tenantScope": "TENANT_SCOPED",
+      "isolationStrategy": "Only server-owned caller scope predicates and explicit projected columns/order enter a current SQL aggregate; no DB execution, authorization decision, caching or tenant identity inference in the helper. Canonical caller validates scope and returned history/audience before exposing records.",
+      "requiredNegativeTestIds": [
+        "events.collection",
+        "publication.audience-definition-batch"
+      ]
+    },
+    {
+      "id": "fresh-list-json-aggregate.repository",
+      "category": "repository",
+      "implementationPath": "src/server/repositories/fresh-list-json.ts",
+      "surface": "orderedScopedRowsJson",
+      "tenantScope": "TENANT_SCOPED",
+      "isolationStrategy": "Constructs parameterized, deterministic SQL for the caller's exact candidate and Tenant predicates. Does not execute or widen the read.",
+      "requiredNegativeTestIds": [
+        "events.collection",
+        "publication.audience-definition-batch"
+      ],
+      "operation": "orderedScopedRowsJson"
+    },
+    {
+      "id": "fresh-list-json-decode.repository",
+      "category": "repository",
+      "implementationPath": "src/server/repositories/fresh-list-json.ts",
+      "surface": "decodeScopedJsonRows",
+      "tenantScope": "TENANT_SCOPED",
+      "isolationStrategy": "Decodes only the exact declared projection and timestamps; malformed shape fails closed, no authority, storage, I/O or tenant inference.",
+      "requiredNegativeTestIds": [
+        "events.collection",
+        "publication.audience-definition-batch"
+      ],
+      "operation": "decodeScopedJsonRows"
+    },
   {
     id: "student.presentation.layout.route",
     category: "route",

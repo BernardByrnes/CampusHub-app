@@ -47,37 +47,6 @@ import {
   type EventLifecycleHistoryRow,
 } from "@/server/db/schema";
 
-const eventHistoryJsonFields={
-  id:eventLifecycleHistory.id,
-  tenantId:eventLifecycleHistory.tenantId,
-  eventId:eventLifecycleHistory.eventId,
-  sequence:eventLifecycleHistory.sequence,
-  eventVersion:eventLifecycleHistory.eventVersion,
-  fromLifecycle:eventLifecycleHistory.fromLifecycle,
-  toLifecycle:eventLifecycleHistory.toLifecycle,
-  startsAt:eventLifecycleHistory.startsAt,
-  endsAt:eventLifecycleHistory.endsAt,
-  postponedFromStartsAt:eventLifecycleHistory.postponedFromStartsAt,
-  reason:eventLifecycleHistory.reason,
-  cancellationRetentionUntil:eventLifecycleHistory.cancellationRetentionUntil,
-  occurredAt:eventLifecycleHistory.occurredAt
-};
-const eventAudienceJsonFields={
-  id:eventAudienceCriteria.id,
-  tenantId:eventAudienceCriteria.tenantId,
-  eventId:eventAudienceCriteria.eventId,
-  dimension:eventAudienceCriteria.dimension,
-  provenancePolicy:eventAudienceCriteria.provenancePolicy,
-  campusId:eventAudienceCriteria.campusId,
-  academicDivisionId:eventAudienceCriteria.academicDivisionId,
-  programmeId:eventAudienceCriteria.programmeId,
-  academicYear:eventAudienceCriteria.academicYear,
-  residenceTarget:eventAudienceCriteria.residenceTarget,
-  residenceId:eventAudienceCriteria.residenceId,
-  createdAt:eventAudienceCriteria.createdAt,
-  updatedAt:eventAudienceCriteria.updatedAt
-};
-
 export type EventRecord = Readonly<{
   event: Event;
   audience: EventAudienceDefinition;
@@ -1015,6 +984,36 @@ export class DrizzleEventRepository {
     // One fresh database snapshot for two independently aggregated metadata sets.
     // Same exact already bounded tenant/event candidate IDs; no authority or
     // contents are cached. History still gates every audience projection below.
+    const eventHistoryJsonFields={
+      id:eventLifecycleHistory.id,
+      tenantId:eventLifecycleHistory.tenantId,
+      eventId:eventLifecycleHistory.eventId,
+      sequence:eventLifecycleHistory.sequence,
+      eventVersion:eventLifecycleHistory.eventVersion,
+      fromLifecycle:eventLifecycleHistory.fromLifecycle,
+      toLifecycle:eventLifecycleHistory.toLifecycle,
+      startsAt:eventLifecycleHistory.startsAt,
+      endsAt:eventLifecycleHistory.endsAt,
+      postponedFromStartsAt:eventLifecycleHistory.postponedFromStartsAt,
+      reason:eventLifecycleHistory.reason,
+      cancellationRetentionUntil:eventLifecycleHistory.cancellationRetentionUntil,
+      occurredAt:eventLifecycleHistory.occurredAt
+    };
+    const eventAudienceJsonFields={
+      id:eventAudienceCriteria.id,
+      tenantId:eventAudienceCriteria.tenantId,
+      eventId:eventAudienceCriteria.eventId,
+      dimension:eventAudienceCriteria.dimension,
+      provenancePolicy:eventAudienceCriteria.provenancePolicy,
+      campusId:eventAudienceCriteria.campusId,
+      academicDivisionId:eventAudienceCriteria.academicDivisionId,
+      programmeId:eventAudienceCriteria.programmeId,
+      academicYear:eventAudienceCriteria.academicYear,
+      residenceTarget:eventAudienceCriteria.residenceTarget,
+      residenceId:eventAudienceCriteria.residenceId,
+      createdAt:eventAudienceCriteria.createdAt,
+      updatedAt:eventAudienceCriteria.updatedAt
+    };
     const h=eventLifecycleHistory,a=eventAudienceCriteria;
     const historyJson=orderedScopedRowsJson(h,eventHistoryJsonFields,and(eq(h.tenantId,tenantId),inArray(h.eventId,ids))!,[asc(h.eventId),asc(h.sequence)]);
     const audienceJson=orderedScopedRowsJson(a,eventAudienceJsonFields,and(eq(a.tenantId,tenantId),inArray(a.eventId,ids))!,[asc(a.eventId),asc(a.dimension),asc(a.id)]);

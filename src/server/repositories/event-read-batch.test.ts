@@ -21,25 +21,29 @@ function setup(eventRows:EventRow[],histories:EventLifecycleHistoryRow[],criteri
   const data=(table===events?eventRows:table===eventLifecycleHistory?histories.filter(r=>includes(r.eventId)&&(r.tenantId===t||injectUnexpected)):table===eventAudienceCriteria?criteria.filter(r=>includes(r.eventId)&&(r.tenantId===t||injectUnexpected)):table===organisers?organiserRows.filter(r=>includes(r.id)&&(r.tenantId===t||injectUnexpected)):[]);
   const query={orderBy:()=>query,limit:(n:number)=>Promise.resolve(data.slice(0,n)),then:Promise.resolve(data).then.bind(Promise.resolve(data))};
   return query;
- }})})};
+  }})}),execute:async(statement:SQL)=>{
+    const q=dialect.sqlToQuery(statement);records.push({table:"scoped metadata",params:q.params,sql:q.sql});
+    const includes=(id:string)=>q.params.includes(id);
+    return {rows:[{history:JSON.parse(JSON.stringify(histories.filter(r=>includes(r.eventId)&&(r.tenantId===t||injectUnexpected)))),audience:JSON.parse(JSON.stringify(criteria.filter(r=>includes(r.eventId)&&(r.tenantId===t||injectUnexpected))))}]};
+   }};
+
  return {repo:new DrizzleEventRepository(database as never),records};
 }
 const options={now,surface:"home" as const,limit:50,includePast:false};
 describe("bounded tenant event list hydration",()=>{
- it("returns ordered exact valid records including targeted criteria and shared organiser with at most four SELECTs",async()=>{
+ it("returns ordered exact valid records including targeted criteria and shared organiser with at most three fresh statements",async()=>{
   const a=row(10),b=row(11,{audienceMode:"targeted"}),c=row(12,{organiserId:null});
   const {repo,records}=setup([a,b,c],[history(a),history(b),history(c)],[criterion(b)],[organiser(org,t)]);
   const result=await repo.listEventsForTenant(t,options);
   expect(result.map(r=>r.event.id)).toEqual([a.id,b.id,c.id]);
   expect(result[0].audience.mode).toBe("entire_tenant");expect(result[1].audience.groups).toEqual([{dimension:"campus",provenancePolicy:"allow_self_declared",campusIds:[campus]}]);
   expect(result[2].organiser).toBeNull();expect(result[0].organiser?.id).toBe(org);expect(result[1].organiser?.id).toBe(org);
-  expect(records.length).toBeLessThanOrEqual(4);
-  expect(records.map(r=>r.table)).toEqual([events,eventLifecycleHistory,eventAudienceCriteria,organisers]);
+  expect(records.length).toBeLessThanOrEqual(3);
+  expect(records.map(r=>r.table)).toEqual([events,"scoped metadata",organisers]);
   expect(records.every(r=>r.params.includes(t)&&r.sql.includes("tenant_id"))).toBe(true);
-  for(const table of [eventLifecycleHistory,eventAudienceCriteria]){
-    const params=records.find(r=>r.table===table)!.params;
-    expect(params).toEqual(expect.arrayContaining([t,a.id,b.id,c.id]));
-  }
+    const metadata=records.find(r=>r.table==="scoped metadata")!;
+    for(const candidate of [t,a.id,b.id,c.id])expect(metadata.params.filter(v=>v===candidate)).toHaveLength(2);
+    expect(metadata.sql).toContain("event_lifecycle_history");expect(metadata.sql).toContain("event_audience_criteria");
   expect(records.at(-1)?.params).toEqual([t,org]);
  });
  it("retains fail-closed missing/invalid history, audience and organiser checks and excludes foreign event",async()=>{
@@ -50,7 +54,7 @@ describe("bounded tenant event list hydration",()=>{
   const result=await repo.listEventsForTenant(t,options);
   expect(result.map(r=>r.event.id)).toEqual([a.id,goodTarget.id]);
   expect(result.every(r=>r.event.tenantId===t&&r.history.every(h=>h.tenantId===t))).toBe(true);
-  expect(records.length).toBeLessThanOrEqual(4);
+  expect(records.length).toBeLessThanOrEqual(3);
   expect(records.every(r=>r.params.includes(t)&&r.sql.includes("tenant_id"))).toBe(true);
  });
  it("no dependent reads for empty candidates and no query for invalid tenant",async()=>{

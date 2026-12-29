@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { drizzle } from "drizzle-orm/node-postgres";
 
 vi.mock("@/server/db/client", () => ({ db: {} }));
 
@@ -384,6 +385,9 @@ describe("DrizzlePublicationRepository audience persistence mapping", () => {
       select: (selection:unknown) => {
         selectCalls += 1;
         expect(selection).toMatchObject({publication:publications});
+        const compiled=drizzle.mock().select(selection as never).from(publications).toSQL();
+        expect(compiled.sql).toContain('"publication_audience_criteria"."tenant_id" = "publications"."tenant_id"');
+        expect(compiled.sql).toContain('"publication_audience_criteria"."publication_id" = "publications"."id"');
         return {from:(table:unknown)=>{
           expect(table).toBe(publications);
           return {where:()=>({limit:async(limit:number)=>{

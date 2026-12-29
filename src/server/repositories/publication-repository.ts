@@ -313,22 +313,6 @@ function isAudienceCriteriaPayloadEmpty(row: PublicationAudienceCriteriaRow): bo
   );
 }
 
-const publicationCriterionJsonFields={
-  id:publicationAudienceCriteria.id,
-  tenantId:publicationAudienceCriteria.tenantId,
-  publicationId:publicationAudienceCriteria.publicationId,
-  dimension:publicationAudienceCriteria.dimension,
-  provenancePolicy:publicationAudienceCriteria.provenancePolicy,
-  campusId:publicationAudienceCriteria.campusId,
-  academicDivisionId:publicationAudienceCriteria.academicDivisionId,
-  programmeId:publicationAudienceCriteria.programmeId,
-  academicYear:publicationAudienceCriteria.academicYear,
-  residenceTarget:publicationAudienceCriteria.residenceTarget,
-  residenceId:publicationAudienceCriteria.residenceId,
-  createdAt:publicationAudienceCriteria.createdAt,
-  updatedAt:publicationAudienceCriteria.updatedAt
-};
-
 function mapAudienceCriteria(
   tenantId: string,
   publicationId: string,
@@ -1476,6 +1460,21 @@ export class DrizzlePublicationRepository {
       // Re-read the exact current publication row and its child criteria in a
       // single statement. Separate per-publication aggregates avoid repeating
       // body text for every criterion or changing the original ordered ID cap.
+      const publicationCriterionJsonFields={
+        id:publicationAudienceCriteria.id,
+        tenantId:publicationAudienceCriteria.tenantId,
+        publicationId:publicationAudienceCriteria.publicationId,
+        dimension:publicationAudienceCriteria.dimension,
+        provenancePolicy:publicationAudienceCriteria.provenancePolicy,
+        campusId:publicationAudienceCriteria.campusId,
+        academicDivisionId:publicationAudienceCriteria.academicDivisionId,
+        programmeId:publicationAudienceCriteria.programmeId,
+        academicYear:publicationAudienceCriteria.academicYear,
+        residenceTarget:publicationAudienceCriteria.residenceTarget,
+        residenceId:publicationAudienceCriteria.residenceId,
+        createdAt:publicationAudienceCriteria.createdAt,
+        updatedAt:publicationAudienceCriteria.updatedAt
+      };
       const criterion=publicationAudienceCriteria;
       const criteriaJson=orderedScopedRowsJson(criterion,publicationCriterionJsonFields,and(
         eq(criterion.tenantId,tenantId),
