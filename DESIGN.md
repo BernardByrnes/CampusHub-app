@@ -1,4 +1,8 @@
-# CampusHub design language — Campus Print (web and future Flutter)
+# CampusHub design language — Campus Print V2 (web and future Flutter)
+
+[Jump to the V2 proposal](#campus-print-v2--isolated-proposal) · Isolated design review, 29 December 2026
+
+## Approved Campus Print foundation
 Revision 1 · 2026-12-28 · Owner selected Astra direction; implementation is web-first. This is an implementation reference, not a product specification, affiliation decision, readiness certificate or a Flutter rewrite. Source of truth for the current web visual system: `src/app/globals.css`, `student.css`, `workspaces.css`, `campus-print.css`, `symbols.css`, and the UI primitives in `src/components/ui/`. Preserve the approved same CampusHub brand across universities; show university name and scoped content from the actual app. Do not invent additional student permissions, XP, ticketing, notification or sponsor features for visual parity.
 
 ## Design direction
@@ -57,3 +61,86 @@ The `src/components/ui/campus-controls.tsx` composition layer is the repeatable 
 - `CampusPager` wraps existing cursor links or forms in a named navigation region. It never generates pages, fetches data or interprets cursors. Keep the existing desktop calendar’s native table semantics; this pass does not replace cards or the student-membership list with a grid, or introduce a new dialog.
 
 First adoption: Student memberships (filters, statuses, page changes), student/publisher proposal forms and review panels, Events browse (search/cards/paging) and Notifications (read/preferences buttons, visible receipt state and paging). Do not add a visual variant for a permission. Test representative native interactions in light and dark with keyboard focus and at a narrow viewport before applying these recipes more broadly.
+
+## Campus Print V2 · isolated proposal
+
+**29 December 2026 · Design review only.** The sections above describe the existing application. The new examples live in `design/campus-print-v2/`. They have no routes, mutations, access checks or production imports into the app. The app still owns identity, availability, membership checks, moderation and every final result. Approval is required before adoption. Preserve Astra’s Home poster, solid fills, original sprites, compact mobile navigation and existing light/dark behaviour.
+
+### Typography
+
+Keep the two checked local faces. Load DM Sans variable once for readable words and numerals. Use Anton regular for a short poster line when it earns its place. Use sentence case for forms and labels. Never simulate a heavier Anton weight. Keep the text legible while a face loads, with system sans-serif and Impact/display fallbacks. The existing versioned files are `dm-sans.b5f52e5eba8007b1.woff2` (35,512 bytes) and `anton.5868ee5347e6afb5.woff2` (19,640 bytes) in `public/campus-static/`. Keep the two SIL OFL files with redistributions.
+
+The class for each role is `.cp-<role>`. Sizes below are reference CSS pixels at a 16px root. CSS uses rem. Desktop styles start at 50rem. Effective container width controls the layout separately. A line-height is a multiplier. Tracking is in em.
+
+| Role | Family | Mobile / desktop | Weight | Line height | Tracking |
+| --- | --- | ---: | ---: | ---: | ---: |
+| display | Anton | 46 / 76 | 400 | 1.04 | -0.014 |
+| h1 | DM Sans | 32 / 44 | 850 | 1.12 | -0.05 |
+| h2 | DM Sans | 24 / 30 | 800 | 1.18 | -0.04 |
+| h3 | DM Sans | 20 / 23 | 760 | 1.24 | -0.03 |
+| h4 | DM Sans | 17 / 19 | 735 | 1.3 | -0.02 |
+| body | DM Sans | 16 / 17 | 450 | 1.52 | 0 |
+| label | DM Sans | 15 / 16 | 720 | 1.32 | -0.012 |
+| caption | DM Sans | 13 / 14 | 550 | 1.45 | 0.006 |
+| numbers | DM Sans | 26 / 36 | 800 | 1.12 | -0.035 |
+| button | DM Sans | 16 / 16 | 740 | 1.3 | -0.012 |
+| navigation | DM Sans | 14 / 15 | 680 | 1.32 | -0.012 |
+
+Use H1 once per screen, then H2 for sections, H3 for cards within a section and H4 for grouped details. Visual style does not determine semantic level. Labels remain visible above fields. Captions support other text. Use tabular numerals for comparable times, scores and counts. Short poster headlines can scale with card width. In very narrow space stack the art above the words and let the words wrap. Preserve normal body copy and all necessary information at large text sizes.
+
+### Event illustration kit
+
+All seven files in `assets/` share a transparent 200 × 180 SVG viewBox. A cream contour holds the silhouette against light and dark surfaces. Ink outlines, halftone shadows and a limited colour set echo the original Astra sprite. The orbiting football is a vector refinement. Keep the whole drawing visible with contain fit. Never crop a crown tip or shrink labels to fit. The illustration is decorative beside a visible category name. The following IDs are design keys only, with no implied database or API mapping.
+
+| Visual key | Asset | Visible label | Motif |
+| --- | --- | --- | --- |
+| `pageants` | `event-pageants.svg` | Pageants & Talent Shows | Crown and gem |
+| `music` | `event-music.svg` | Music & Arts | Boombox and note |
+| `culture` | `event-culture.svg` | Culture & Social | Drum and beaters |
+| `clubs` | `event-clubs.svg` | Clubs, Debates & Competitions | Debate bubbles and star |
+| `careers` | `event-careers.svg` | Careers, Workshops & Hackathons | Laptop and lightning |
+| `sports` | `event-sports.svg` | Sports | Orbiting football |
+| `other` | `event-other.svg` | Other / Custom Event | Ticket and plus |
+
+**Picker.** Use `CategoryPicker` inside the caller’s form with a unique native name, visible legend, `value={{id,custom}}`, `onChange`, required/disabled and explicit error strings. Start at null for a new required choice. The gallery preselects a fictional example only. One fieldset, one radio group and seven complete tap targets. Use the check, outline and native checked state together. Keep the group’s arrow navigation. Tab reaches the required custom input only for Other. Its native name appends `Custom` to the group name. Trim and validate in the caller. The picker clears stale custom text on category change. Keep the field mounted while correcting errors. Use the existing application’s validation rules and an announced summary for blocked submission.
+
+A picker under 17rem uses one column, below 32rem it uses two, otherwise three. Other spans the row. Avoid nested selection menus. For filtering, `CategoryFilters` adds an unfiltered null choice. Filter the permitted loaded subset only. Keep the label and check space stable. `EventCard` uses the same `CategoryArt`, an optional explicit heading level, and supplied day, time and venue strings. Pass authored short top and bottom poster lines. For arbitrary long titles, retain the full title in a normal heading and place the illustration beside it. Keep localized times, sponsorship markers, status and current access semantics. The ticket silhouette carries no entry entitlement.
+
+### Feedback contract
+
+Use paired colours in `tokens.json` and `tokens.css`. V2 strengthens the field edge (#747e96 / #8996b7) and adds dedicated error ink (#9b223d / #ffc0cc) with pale rose / wine surfaces. The primary button stays white on cobalt. Use paper for forms and body text for instructions. Leave accent blue for focus, active choices and actionable information. Use 4, 8, 12, 16, 20, 24, 32, 40 and 48 units of spacing. Prefer 13px control and 20px card radii. Use 48px touch targets for new controls, retaining the 44px minimum for compact existing actions. Pair every status with words and a recognizable icon or shape. No database text, exception messages or identifiers appear in error copy.
+
+| Situation | Presentation and action | Focus and announcement |
+| --- | --- | --- |
+| Field issue | `FieldError` with a short correction such as “Enter an event name.” Keep the entered text. | Visible label, aria-invalid on the text field and aria-describedby pointing to the error. |
+| Blocked submit | `ErrorSummary` lists links to invalid controls in form order. | Mount with a fresh key per failed submit, focus once, then leave focus in the field during editing. |
+| Success | Mint `Notice` with check and a named result. | Announce a new confirmed state politely once. Keep important receipts inline. |
+| Toast | `Toast` with a brief update and dismiss control. | Use its persistent status region. Avoid duplicate announcements, timers and focus theft. Restore focus if the dismiss button disappears. |
+| Information / warning | Info circle on blue wash or triangle on amber. State what changed and how to proceed. | Static guidance is ordinary content. A time-critical new problem can use alert. |
+| Empty | `EmptyState` with matching art, a specific explanation and a recovery action. | Show only after a successful empty result. Preserve context when changing filters. |
+| Loading | `EventSkeleton` with static blocks and readable loading text. | Announce status outside a busy results region. Replace promptly when data resolves. |
+| Offline / retry | Offline icon, explain the interruption, offer “Try again”, then show the retry label. | Keep edits. Prevent duplicate actions. Retry reads only when safe. Never infer a write succeeded. |
+| Disabled | Real disabled control, lock and a visible explanation. | Associate the reason via aria-describedby. Never make access depend on colour or hover. |
+| Confirmation | Controlled native `ConfirmDialog`, specific consequence and named action. | Start on the safe option. Escape cancels, focus stays inside, close returns focus to the invoker. Keep the dialog mounted for exit. |
+
+### Motion audit and adoption
+
+Daily tasks favour restraint. Change text, state, focus and availability synchronously. Use the following CSS durations from `tokens.css` or the same integers in `tokens.json`. Standard easing uses cubic Bézier (0.2, 0, 0, 1), entrance (0.16, 1, 0.3, 1), exit (0.4, 0, 1, 1).
+
+| Trigger | Existing observation | Proposed V2 treatment |
+| --- | --- | --- |
+| Repeated navigation | `globals.css` applies 320ms arrival to many regions. `campus-print.css` pops the active icon to 120%. | Keep content still. Transition only the selected control or check for 120ms with standard easing. Tap feedback can move 1px for 80ms. |
+| Pick a category, filter or correct a field | Existing generic hover and press effects compete with selection. | Fixed check space, 120ms border or check cue. No slide, shake, hover zoom or stagger. |
+| Dialog and status | New components need entry and dismissal cues. | Enter for 160ms over 3–5px, exit a dialog in 100ms. Clear errors immediately. Browsers without discrete transitions close immediately. |
+| Waiting | Existing pending line pulses continuously. | Use stable status text and reserved skeleton space. The gallery shows only one cycle of the old behaviour for comparison. |
+| Activity completion | Existing celebrations occur in quiz, vote and RSVP components. | Reserve one 620ms burst for a confirmed first completion. Do not replay when returning to a screen, changing tabs, toggling a preference or reloading a receipt. Retain a plain confirmation. |
+
+Use the gallery’s Motion panel to run both comparisons. The before examples reproduce the existing timing on sample content. The after examples change state immediately. The gallery’s short retry delay simulates a network response only. Keyboard actions should change instantly. Respect OS reduced motion and use 0ms, no translation and no confetti. Never wait for animation events to publish content or update focus. Keep animation local to the changed element. Use opacity or transforms for movement, with no blur, permanent layers or JS frame loops. Keep the Home poster artwork and audit its existing 420/550ms entrance independently before live changes.
+
+This review adapted the frequency, accessibility and gap checks from [Design Motion Principles](https://github.com/kylezantos/design-motion-principles/blob/main/skills/design-motion-principles/workflows/audit.md). The [Hallmark review criteria](https://github.com/Nutlope/hallmark), [Astryx composable controls](https://github.com/meta/astryx) and [Unslop review approach](https://github.com/heydamir/unslop) informed the small-screen and hierarchy checks. Pointer-driven ornament and third-party component retrieval add little to a touch-first picker. No skill or animation dependency was installed.
+
+### Integration after approval
+
+**Next.js.** Run `node design/campus-print-v2/build.mjs <outside-output-directory>` from the checkout with the pinned development dependencies. This generates a single offline gallery with all artwork and fonts embedded. The working application does not import it. Keep `components.tsx`, `components.css`, `tokens.css` and `assets/` together, resolving the shared controls import if moved. Import the component CSS once, after the app’s global styles. Preserve its relative SVG URLs. Reuse CampusButton, CampusInput and CampusLabel. Where a server list needs a static card, split its pure artwork and card markup from the interactive boundary. Never import gallery fixtures, zoom control, demo delays or sample completion logic into a student route. Verify styling in the final production CSS order.
+
+**Flutter.** Transfer the semantic pairs to a ThemeExtension. Map sizes to logical font sizes, height to TextStyle.height and tracking to size × em. Use variable weight axes where supported and tabular figures for numbers. Keep the platform text scaler, scroll padding and SafeArea. Package equivalent licensed DM Sans and Anton native font files if required by the target engine, preserving the OFL notices. Reuse these SVG masters. If a native renderer omits patterns, rasterize them offline into transparent density variants. Use a single radio group with labeled semantics and an excluded decorative image. Use wrapping layouts and natural heights at 320dp and 200% text. Keep the selected mark visible. Use live regions for status, managed focus on validation and safe default dialog actions. Map durations to Duration and the three curves to Cubic. When MediaQuery.disableAnimationsOf(context) is true, snap to the final state and omit the burst. Validate with TalkBack, VoiceOver, on-device text scaling and a constrained connection before shipping.

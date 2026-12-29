@@ -1,0 +1,85 @@
+/* Campus Print V2 · standalone review scope. Values mirrored in tokens.json. */
+:root {
+  --cp-canvas: #f8f8f5;
+  --cp-paper: #ffffff;
+  --cp-ink: #15172b;
+  --cp-body: #38425d;
+  --cp-muted: #57617b;
+  --cp-line: #dfe3ee;
+  --cp-field: #747e96;
+  --cp-accent: #3044ce;
+  --cp-tint: #e8edff;
+  --cp-success: #096044;
+  --cp-successSurface: #d9f5e9;
+  --cp-warning: #764300;
+  --cp-warningSurface: #fff0c6;
+  --cp-error: #9b223d;
+  --cp-errorSurface: #ffe5ec;
+  --cp-primary: #3449d7;
+  --cp-onPrimary: #ffffff;
+  --cp-blue: #3045da;
+  --cp-lemon: #f6fa56;
+}
+[data-theme="dark"] {
+  --cp-canvas: #10131f;
+  --cp-paper: #1b2031;
+  --cp-ink: #f6f7ff;
+  --cp-body: #d0d6ea;
+  --cp-muted: #acb6d2;
+  --cp-line: #343c56;
+  --cp-field: #8996b7;
+  --cp-accent: #abbaff;
+  --cp-tint: #2a3462;
+  --cp-success: #86efc8;
+  --cp-successSurface: #143e36;
+  --cp-warning: #ffda86;
+  --cp-warningSurface: #403320;
+  --cp-error: #ffc0cc;
+  --cp-errorSurface: #502238;
+  --cp-primary: #3449d7;
+  --cp-onPrimary: #ffffff;
+  --cp-blue: #3045da;
+  --cp-lemon: #f6fa56;
+}
+.cp-display { font: 400 2.875rem/1.04 "Anton", Impact, system-ui, sans-serif; letter-spacing: -0.014em; text-transform: uppercase; }
+.cp-h1 { font: 850 2rem/1.12 "DM Sans", system-ui, sans-serif; letter-spacing: -0.05em; }
+.cp-h2 { font: 800 1.5rem/1.18 "DM Sans", system-ui, sans-serif; letter-spacing: -0.04em; }
+.cp-h3 { font: 760 1.25rem/1.24 "DM Sans", system-ui, sans-serif; letter-spacing: -0.03em; }
+.cp-h4 { font: 735 1.0625rem/1.3 "DM Sans", system-ui, sans-serif; letter-spacing: -0.02em; }
+.cp-body { font: 450 1rem/1.52 "DM Sans", system-ui, sans-serif; letter-spacing: 0em; }
+.cp-label { font: 720 0.9375rem/1.32 "DM Sans", system-ui, sans-serif; letter-spacing: -0.012em; }
+.cp-caption { font: 550 0.8125rem/1.45 "DM Sans", system-ui, sans-serif; letter-spacing: 0.006em; }
+.cp-numbers { font: 800 1.625rem/1.12 "DM Sans", system-ui, sans-serif; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.cp-button { font: 740 1rem/1.3 "DM Sans", system-ui, sans-serif; letter-spacing: -0.012em; }
+.cp-navigation { font: 680 0.875rem/1.32 "DM Sans", system-ui, sans-serif; letter-spacing: -0.012em; }
+@media (min-width:50rem) {
+  .cp-display { font-size: 4.75rem; }
+  .cp-h1 { font-size: 2.75rem; }
+  .cp-h2 { font-size: 1.875rem; }
+  .cp-h3 { font-size: 1.4375rem; }
+  .cp-h4 { font-size: 1.1875rem; }
+  .cp-body { font-size: 1.0625rem; }
+  .cp-label { font-size: 1rem; }
+  .cp-caption { font-size: 0.875rem; }
+  .cp-numbers { font-size: 2.25rem; }
+  .cp-button { font-size: 1rem; }
+  .cp-navigation { font-size: 0.9375rem; }
+}
+.cp-art[data-art="pageants"] { background-image:url("./assets/event-pageants.svg"); }
+.cp-art[data-art="music"] { background-image:url("./assets/event-music.svg"); }
+.cp-art[data-art="culture"] { background-image:url("./assets/event-culture.svg"); }
+.cp-art[data-art="clubs"] { background-image:url("./assets/event-clubs.svg"); }
+.cp-art[data-art="careers"] { background-image:url("./assets/event-careers.svg"); }
+.cp-art[data-art="sports"] { background-image:url("./assets/event-sports.svg"); }
+.cp-art[data-art="other"] { background-image:url("./assets/event-other.svg"); }
+:root {
+  --cp-instant: 0ms;
+  --cp-press: 80ms;
+  --cp-change: 120ms;
+  --cp-enter: 160ms;
+  --cp-exit: 100ms;
+  --cp-celebrate: 620ms;
+  --cp-ease-standard: cubic-bezier(0.2,0,0,1);
+  --cp-ease-out: cubic-bezier(0.16,1,0.3,1);
+  --cp-ease-in: cubic-bezier(0.4,0,1,1);
+}
