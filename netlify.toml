@@ -5,3 +5,64 @@
 
 [build.environment]
   NODE_VERSION = "24"
+
+# Exact content-addressed PUBLIC artwork/fonts only, not dynamic or private responses.
+[[headers]]
+  for = "/campus-static/anton.5868ee5347e6afb5.woff2"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/dm-sans.b5f52e5eba8007b1.woff2"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus.13b2f0f0b2b178f9.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus-mobile.2d0254d267ccbeac.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/class.bdaf908f8b36cf72.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/class-mobile.ae82dd5b7fa1eb0b.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus-art-browse.e0f5999b9682a196.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus-art-events.91111804b69ed168.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus-art-opportunity.7f281c8f9fefac45.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus-art-play.a4cd9d28934210ee.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus-art-sports.f8f3340d2f79b866.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/campus-art-ticket.24a823765426fb03.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

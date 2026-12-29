@@ -9,12 +9,11 @@ import {ProfileYearEditor} from "@/components/profile/profile-year-editor";
 import {PrivateProfilePreset} from "@/components/profile/private-profile-preset";
 import { notFound,redirect } from "next/navigation";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
-import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { localProfileFixture } from "@/server/membership/local-profile-fixture";
 import { localAffiliationFixture } from "@/server/membership/local-affiliation-fixture";
 import { readLocalDerivedReview } from "@/server/membership/local-derived-review";
-import { readLocalOwnProfile } from "@/server/membership/read-local-own-profile";
+import { readOwnProfileRequest } from "@/server/membership/read-local-own-profile";
 
 export const metadata:Metadata={title:"Your profile | CampusHub",robots:{index:false,follow:false}};
 
@@ -25,11 +24,10 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
   if(hosted?(fixture!==null||affiliation!==null):(!fixture&&!integrated))notFound();
   const value=(await searchParams)?.tenant;
   const expectedTenantSlug=typeof value==="string"||value===undefined?value:"";
-  const input={mode:"current" as const,expectedTenantSlug};
-  const access=await (hosted?resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}):resolveStudentHomeContext(input));
+  const access=await readOwnProfileRequest(expectedTenantSlug);
   if(access.status==="AUTH_REQUIRED")redirect("/sign-in");
   if(access.status==="SELECTION_REQUIRED")redirect("/select-university");
-  const profile=access.status==="READY"?await readLocalOwnProfile(access.tenantSlug):null;
+  const profile=access.status==="READY"?access.profile:null;
   if(!profile)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Profile unavailable</h1>
     <p className="mt-4">We could not check your profile right now.</p><Link prefetch={false} href="/" className="mt-4 inline-flex min-h-11 items-center underline">Campus Home<NavigationPendingHint /></Link></main>;
   const integratedReview=!hosted&&integrated?await readLocalDerivedReview(await headers(),profile.tenantSlug):null;

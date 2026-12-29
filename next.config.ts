@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import immutablePublicAssets from "./public-static-assets.json";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -22,6 +23,7 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+        ...immutablePublicAssets.map(asset=>({source:asset.path,headers:[{key:"Cache-Control",value:"public, max-age=31536000, immutable"}]})),
     ];
   },
 };

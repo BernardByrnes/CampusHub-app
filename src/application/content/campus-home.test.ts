@@ -426,3 +426,8 @@ describe("CampusHomeService", () => {
     expect(publications.listPublicationCandidatesForTenant).not.toHaveBeenCalled();
   });
 });
+
+describe("isolated hosted independent read concurrency",()=>{
+ it("starts the independent optional event read before primary publication round-trip completes",async()=>{let finish!:(r:{outcome:"OK";items:Publication[];nextCursor:null})=>void;const list=vi.fn(()=>new Promise<{outcome:"OK";items:Publication[];nextCursor:null}>(r=>finish=r));const event=vi.fn(async()=>({outcome:"OK" as const,items:[]}));const svc=new CampusHomeService({listPublications:{listPublications:list},readPublication:{getPublicationForRead:vi.fn()},events:{listEvents:event},parallelIndependentReads:true});const result=svc.getFeed({...homeRequest,now});expect(list).toHaveBeenCalledOnce();expect(event).toHaveBeenCalledOnce();finish({outcome:"OK",items:[],nextCursor:null});expect(await result).toMatchObject({outcome:"READY",items:[],events:[]})});
+ it("never renders optional data when primary publication is denied, and browse never starts event work",async()=>{const list=vi.fn().mockResolvedValue({outcome:"DENIED",code:"EXPOSURE_UNAVAILABLE"});const event=vi.fn().mockRejectedValue(Error("owned fixture"));const svc=new CampusHomeService({listPublications:{listPublications:list},readPublication:{getPublicationForRead:vi.fn()},events:{listEvents:event},parallelIndependentReads:true});expect(await svc.getFeed({...homeRequest,now})).toEqual({outcome:"UNAVAILABLE"});expect(event).toHaveBeenCalledOnce();list.mockResolvedValue({outcome:"OK",items:[],nextCursor:null});expect(await svc.getFeed({...homeRequest,now,includeHomeEvents:false})).toMatchObject({outcome:"READY",items:[]});expect(event).toHaveBeenCalledOnce()});
+});

@@ -45,7 +45,7 @@ main .hub-nav a[aria-current=page] { font-weight: 820; }
   main .nav-primary { position: static; padding: .4rem; border-radius: 1rem; display: grid; width: 100%; grid-template-columns: minmax(0,1fr); }
   main .nav-primary a { justify-content: flex-start; flex-direction: row; font-size: .85rem; }
 }
-.guest-screen h1::after, .auth-screen::before { content: ""; display: block; background: #849df8 url(/campus.webp) center 37% / cover no-repeat; aspect-ratio: 2.5; }
+.guest-screen h1::after, .auth-screen::before { content: ""; display: block; background: #849df8 url(/campus-static/campus.13b2f0f0b2b178f9.webp) center 37% / cover no-repeat; aspect-ratio: 2.5; }
 main.home-screen { --page-gap: clamp(1.4rem,3vw,2.2rem); }
 main.home-screen a[href^="/polls?"] { gap: .6rem; padding-inline: 1rem; color: var(--pine); background: var(--mint); border-radius: .8rem; text-decoration: none; }
 .feed-layout { display: grid; align-items: start; gap: var(--page-gap); margin-top: var(--page-gap); }
@@ -104,4 +104,4 @@ main.events-screen li article h3 a:is(:hover,:active) {
   transform: none;
 }
 
-@media (max-width: 49.99rem) { .guest-screen h1::after, .auth-screen::before { background-image: url(/campus-mobile.webp); } }
+@media (max-width: 49.99rem) { .guest-screen h1::after, .auth-screen::before { background-image: url(/campus-static/campus-mobile.2d0254d267ccbeac.webp); } }

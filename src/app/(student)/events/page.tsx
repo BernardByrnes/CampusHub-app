@@ -75,7 +75,7 @@ export default async function StudentEventsRoute({
     const { createEventServices } = await import(
       "@/server/events/create-event-services"
     );
-    result = await createEventServices().reads.listEvents({
+    result = await createEventServices(access.request).reads.listEvents({
       tenantId: access.request.context.tenantId,
       viewer: { kind: "membership", context: access.request.context },
       tenantFacts: access.request.tenantFacts,

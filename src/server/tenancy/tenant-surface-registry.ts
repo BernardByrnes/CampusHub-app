@@ -1645,6 +1645,16 @@ export const tenantSurfaceRegistry = [
     operation: "DrizzleMembershipRepository.findMembershipTenantSnapshotForIdentityAndSlug",
   },
   {
+    id: "membership.repository.own-campus-profile",
+    category: "repository",
+    implementationPath: "src/server/repositories/membership-repository.ts",
+    surface: "DrizzleMembershipRepository.findOwnMembershipCampusProfile",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Fresh bounded SQL join requires exact current tenant, membership and authenticated identity plus active campus. Canonical facts, verified lifecycle and exact join equality fail closed.",
+    requiredNegativeTestIds: ["membership.id-tenant","membership.audience-facts","membership.context"],
+    operation: "DrizzleMembershipRepository.findOwnMembershipCampusProfile",
+  },
+  {
     id: "membership.repository.tenant-id",
     category: "repository",
     implementationPath: "src/server/repositories/membership-repository.ts",
@@ -5427,6 +5437,16 @@ export const tenantSurfaceRegistry = [
     surface: "readLocalOwnProfile",
     tenantScope: "TENANT_SCOPED",
     isolationStrategy: "Exact selected current fictional own verified Membership from isolated local fixture or separately admitted hosted read-only session and canonical scoped member/audience readers; active same-tenant campus name and academic year only, no editing or raw identities.",
+    requiredNegativeTestIds: ["membership.id-tenant","membership.audience-facts"],
+  },
+  {
+    id: "membership.local-own-profile-read.single-request",
+    category: "application_service",
+    implementationPath: "src/server/membership/read-local-own-profile.ts",
+    operation: "readOwnProfileRequest",
+    surface: "readOwnProfileRequest",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Single fresh current own server request combines guarded profile projection; foreign, unavailable or unverified scope is denied.",
     requiredNegativeTestIds: ["membership.id-tenant","membership.audience-facts"],
   },
   {

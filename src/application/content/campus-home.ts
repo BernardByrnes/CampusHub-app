@@ -11,6 +11,7 @@ import {
 } from "@/domain/authorization/publication-read-contract";
 import type { TrustedRequestContext } from "@/domain/authorization/trusted-request-context";
 import type { Publication } from "@/domain/content/publication";
+import type { MembershipAudienceFacts } from "@/domain/membership/membership-audience";
 import { isValidIanaTimezone } from "@/domain/tenancy/tenant";
 import {
   ListPublicationsService,
@@ -29,6 +30,8 @@ export type CampusHomeRequest = Readonly<{
   tenantFacts: ResolvedTenantReadFacts;
   tenantDisplayName: string;
   tenantTimezone: string;
+  /** Optional server-only fresh read from this render, never serialized or reused across requests. */
+  sameRequestAudienceReader?: Readonly<{findMembershipAudienceFactsByIdForTenant:(tenantId:string,membershipId:string)=>Promise<MembershipAudienceFacts|null>}>;
 }>;
 
 export type CampusHomeFeedInput = CampusHomeRequest &
@@ -95,6 +98,7 @@ export type CampusHomeServiceDependencies = Readonly<{
   listPublications: Pick<ListPublicationsService, "listPublications">;
   readPublication: Pick<ReadPublicationService, "getPublicationForRead">;
   events?: Pick<ReadEventService, "listEvents">;
+  parallelIndependentReads?: boolean;
 }>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -241,10 +245,18 @@ export class CampusHomeService {
       limit: input.limit,
       now: input.now,
     };
-    const result: ListPublicationsResult =
-      await this.dependencies.listPublications.listPublications(listInput);
+    const readEvents=async():Promise<Awaited<ReturnType<ReadEventService["listEvents"]>>|null>=>{
+      if(this.dependencies.events===undefined||input.cursor!=null||input.includeHomeEvents===false)return null;
+      try{return await this.dependencies.events.listEvents({tenantId:input.context.tenantId,viewer:membershipViewer(input.context),tenantFacts:input.tenantFacts,now:input.now,surface:"home",limit:50})}catch{return null}
+    };
+    const publicationsPromise=this.dependencies.listPublications.listPublications(listInput);
+    // Isolated hosted read-only paths only: both services independently enforce the same fresh trusted scope.
+    const earlyEvents=this.dependencies.parallelIndependentReads===true?readEvents():null;
+    const result: ListPublicationsResult=await publicationsPromise;
+
 
     if (result.outcome !== "OK") {
+      if(earlyEvents)await earlyEvents;
       return { outcome: "UNAVAILABLE" };
     }
 
@@ -260,23 +272,7 @@ export class CampusHomeService {
           publication !== null,
       );
 
-    let eventResult: Awaited<ReturnType<ReadEventService["listEvents"]>> | null = null;
-    if (this.dependencies.events !== undefined && input.cursor == null && input.includeHomeEvents !== false) {
-      try {
-        eventResult = await this.dependencies.events.listEvents({
-          tenantId: input.context.tenantId,
-          viewer: membershipViewer(input.context),
-          tenantFacts: input.tenantFacts,
-          now: input.now,
-          surface: "home",
-          // Read a bounded candidate window before audience filtering so the
-          // first ineligible Event does not hide the next eligible one.
-          limit: 50,
-        });
-      } catch {
-        eventResult = null;
-      }
-    }
+    const eventResult=earlyEvents?await earlyEvents:await readEvents();
 
     return {
       outcome: "READY",

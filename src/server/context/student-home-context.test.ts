@@ -208,3 +208,16 @@ describe("fresh single-statement hosted student membership snapshot",()=>{
    expect(snapshot).not.toHaveBeenCalled();
  });
 });
+
+ describe("fresh same-request hosted audience reader",()=>{
+  it("resolves new facts each request and refuses every other tenant/member",async()=>{
+    const membership={id:contextA.membershipId,tenantId:contextA.tenantId,identitySubjectId:contextA.identitySubjectId,assuranceLevel:"L1" as const,lifecycle:"verified" as const,createdAt:tenantA.createdAt,updatedAt:tenantA.updatedAt};
+    const facts={tenantId:contextA.tenantId,membershipId:contextA.membershipId,campus:{value:"00000000-0000-4000-8000-0000000000c1",provenance:"institution_verified" as const},academicDivision:{value:null,provenance:"optional" as const},programme:{value:null,provenance:"optional" as const},academicYear:{value:null,provenance:"optional" as const},residence:{state:"unknown" as const,residenceId:null,provenance:"optional" as const}};
+    const changed={...facts,campus:{value:"00000000-0000-4000-8000-0000000000c2",provenance:"institution_verified" as const}};
+    const read=vi.fn().mockResolvedValueOnce({tenant:tenantA,membership,audienceFacts:facts}).mockResolvedValueOnce({tenant:tenantA,membership,audienceFacts:changed}).mockResolvedValueOnce({tenant:tenantA,membership,audienceFacts:{...facts,tenantId:"wrong"}});
+    const deps=createDependencies({readHostedMembershipSnapshot:read});
+    const one=await resolveStudentHomeContext({mode:"current"},deps);expect(one.status).toBe("READY");if(one.status!=="READY")throw Error("expected ready");const first=one.request.sameRequestAudienceReader;expect(first).toBeDefined();expect(await first?.findMembershipAudienceFactsByIdForTenant(contextA.tenantId,contextA.membershipId)).toEqual(facts);expect(await first?.findMembershipAudienceFactsByIdForTenant("wrong",contextA.membershipId)).toBeNull();expect(await first?.findMembershipAudienceFactsByIdForTenant(contextA.tenantId,"wrong")).toBeNull();
+    const two=await resolveStudentHomeContext({mode:"current"},deps);expect(two.status).toBe("READY");if(two.status!=="READY")throw Error("expected ready");expect(await two.request.sameRequestAudienceReader?.findMembershipAudienceFactsByIdForTenant(contextA.tenantId,contextA.membershipId)).toEqual(changed);
+    const three=await resolveStudentHomeContext({mode:"current"},deps);expect(three.status).toBe("READY");if(three.status!=="READY")throw Error("expected ready");expect(await three.request.sameRequestAudienceReader?.findMembershipAudienceFactsByIdForTenant(contextA.tenantId,contextA.membershipId)).toBeNull();expect(read).toHaveBeenCalledTimes(3);
+  });
+ });

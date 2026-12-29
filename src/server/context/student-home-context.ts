@@ -11,6 +11,7 @@ import { createRequestContextResolver } from "@/server/context/create-request-co
 import { DrizzleTenantRepository } from "@/server/repositories/tenant-repository";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import type { Membership } from "@/domain/membership/membership";
+import {isMembershipAudienceFacts,type MembershipAudienceFacts} from "@/domain/membership/membership-audience";
 import { validateRequestContext } from "@/domain/authorization/context-policy";
 
 const STUDENT_TENANT_COOKIE_NAME = "campushub-selected-tenant";
@@ -41,7 +42,7 @@ export type StudentHomeContextDependencies = Readonly<{
   readSelectedTenantSlug: () => Promise<string | null>;
   contextResolver: RequestContextResolver;
   readTenantBySlug: (slug: string) => Promise<Tenant | null>;
-  readHostedMembershipSnapshot?: (identitySubjectId:string, slug:string)=>Promise<Readonly<{tenant:Tenant;membership:Membership}>|null>;
+  readHostedMembershipSnapshot?: (identitySubjectId:string, slug:string)=>Promise<Readonly<{tenant:Tenant;membership:Membership;audienceFacts?:MembershipAudienceFacts|null}>|null>;
 }>;
 
 function createProductionDependencies(localHostedReadOnly = false): StudentHomeContextDependencies {
@@ -150,6 +151,13 @@ export async function resolveStudentHomeContext(
       },
       tenantDisplayName: tenant.displayName,
       tenantTimezone: tenant.timezone,
+      // Fresh facts from the same bounded joined SQL row as the current verified Membership.
+      // The closure admits only this exact server-owned scope within this request.
+      ...(snapshot?.audienceFacts!==undefined?{sameRequestAudienceReader:{async findMembershipAudienceFactsByIdForTenant(tenantId:string,membershipId:string){
+        if(tenantId!==context.tenantId||membershipId!==context.membershipId)return null;
+        const facts=snapshot.audienceFacts;
+        return isMembershipAudienceFacts(facts)&&facts.tenantId===tenantId&&facts.membershipId===membershipId?facts:null;
+      }}}:{}),
     };
 
     return { status: "READY", tenantSlug, request };

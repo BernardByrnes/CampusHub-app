@@ -72,7 +72,7 @@ const loadCampusHomeFeed = cache(
       const { createCampusHomeService } = await import(
         "@/server/home/create-campus-home-service"
       );
-      return await createCampusHomeService().getFeed({
+      return await createCampusHomeService(trustedRequest).getFeed({
         ...trustedRequest,
         cursor,
         limit: browseUpdates ? DEFAULT_PUBLICATION_PAGE_SIZE : HOME_PUBLICATION_PAGE_SIZE,

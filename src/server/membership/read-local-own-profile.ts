@@ -10,56 +10,71 @@ import { readHostedStudentProofContract } from "@/server/config/hosted-read-proo
 import { db } from "@/server/db/client";
 import { campuses } from "@/server/db/schema";
 import { profileAssuranceText,profileProvenanceText } from "@/domain/membership/own-profile-display";
+import type { Membership } from "@/domain/membership/membership";
+import type { MembershipAudienceFacts } from "@/domain/membership/membership-audience";
 import { localProfileFixture } from "./local-profile-fixture";
 import { localAffiliationFixture } from "./local-affiliation-fixture";
 
-/** A projection of existing current own fictional Membership facts, never an editor. */
-export async function readLocalOwnProfile(tenantSlug:string){
-  try{
+/** One freshly resolved request and own fictional Membership projection, never an editor. */
+export async function readOwnProfileRequest(expectedTenantSlug?:string) {
+  try {
     const hosted=readHostedStudentProofContract(process.env);
     const profile=localProfileFixture(),affiliation=localAffiliationFixture();
-    if(hosted?(profile!==null||affiliation!==null):(!profile&&!affiliation?.integrated))return null;
-    const input={mode:"current" as const,expectedTenantSlug:tenantSlug};
+    if(hosted?(profile!==null||affiliation!==null):(!profile&&!affiliation?.integrated))return {status:"UNAVAILABLE" as const};
+    const input={mode:"current" as const,expectedTenantSlug};
     const access=await (hosted?resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}):resolveStudentHomeContext(input));
-    if(access.status!=="READY"||access.tenantSlug!==tenantSlug)return null;
-    const current=access.request.context;
-    const plan=profile?.plans.find(p=>p.tenantSlug===tenantSlug)??(affiliation?.integrated?affiliation.plans.find(p=>p.tenantSlug===tenantSlug&&p.tenantId===current.tenantId&&p.membershipId===current.membershipId&&p.subjectId===current.identitySubjectId):null);
-    // Hosted context resolves the live, separately admitted two-fictional-account
-    // session and selected current membership. The engineering fixture still
-    // requires its exact predeclared identity tuple. Neither accepts a client ID.
-    if(current.tenantStatus!=="active"||current.membershipStatus!=="verified")return null;
-    if(!hosted&&(!plan||current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==("studentId" in plan?plan.studentId:plan.subjectId)))return null;
-    const repository=new DrizzleMembershipRepository();
-    const membership=await repository.findMembershipByIdForTenant(current.tenantId,current.membershipId);
-    if(!membership||membership.id!==current.membershipId||membership.tenantId!==current.tenantId||
-      membership.identitySubjectId!==current.identitySubjectId||membership.lifecycle!==current.membershipStatus||
-      membership.assuranceLevel!==current.assuranceLevel)return null;
-    const facts=await repository.findMembershipAudienceFactsByIdForTenant(current.tenantId,current.membershipId);
-    if(!facts||facts.tenantId!==current.tenantId||facts.membershipId!==current.membershipId||!facts.campus.value)return null;
-    const location=await db.select({label:campuses.label}).from(campuses)
-      .where(and(eq(campuses.tenantId,current.tenantId),eq(campuses.id,facts.campus.value),eq(campuses.status,"active"))).limit(2);
-    if(location.length!==1||!location[0]?.label.trim())return null;
-    const year=facts.academicYear;
-    // A presentation-only, per-signed-session namespace. Uses the already
-    // verified own Membership and a fresh same-subject session read. Never
-    // sends the raw session ID, membership ID, auth secret or token to UI.
-    let presetScope:string|undefined;
-    if(!hosted)try{
-      const auth=getAuth(),secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;
-      if(auth&&secret){
-        const session=await auth.api.getSession({headers:await headers(),query:{disableCookieCache:true}});
-        if(session?.user.id===current.identitySubjectId&&typeof session.session.id==="string"&&session.session.id.length>0&&session.session.id.length<=256){
-          presetScope=createHmac("sha256",secret).update("campushub:private-profile-preset:v1:"+JSON.stringify([current.tenantId,current.membershipId,session.session.id])).digest("hex");
-        }
+    if(access.status!=="READY")return access;
+    if(expectedTenantSlug!==undefined&&access.tenantSlug!==expectedTenantSlug)return {status:"DENIED" as const};
+    const tenantSlug=access.tenantSlug;
+    const project=async()=>{
+      const current=access.request.context;
+      const plan=profile?.plans.find(p=>p.tenantSlug===tenantSlug)??(affiliation?.integrated?affiliation.plans.find(p=>p.tenantSlug===tenantSlug&&p.tenantId===current.tenantId&&p.membershipId===current.membershipId&&p.subjectId===current.identitySubjectId):null);
+      if(current.tenantStatus!=="active"||current.membershipStatus!=="verified")return null;
+      if(!hosted&&(!plan||current.tenantId!==plan.tenantId||current.membershipId!==plan.membershipId||current.identitySubjectId!==("studentId" in plan?plan.studentId:plan.subjectId)))return null;
+      const repository=new DrizzleMembershipRepository();
+      let membership:Membership|null,facts:MembershipAudienceFacts|null,campusLabel:string;
+      if(hosted){
+        // One server request, fresh exact session/context and one additional
+        // scoped SQL statement independently re-checking own identity and campus.
+        const joined=await repository.findOwnMembershipCampusProfile(current.tenantId,current.membershipId,current.identitySubjectId);
+        if(!joined)return null;
+        ({membership,facts,campusLabel}=joined);
+      }else{
+        membership=await repository.findMembershipByIdForTenant(current.tenantId,current.membershipId);
+        if(!membership||membership.id!==current.membershipId||membership.tenantId!==current.tenantId||membership.identitySubjectId!==current.identitySubjectId||membership.lifecycle!==current.membershipStatus||membership.assuranceLevel!==current.assuranceLevel)return null;
+        facts=await repository.findMembershipAudienceFactsByIdForTenant(current.tenantId,current.membershipId);
+        if(!facts||facts.tenantId!==current.tenantId||facts.membershipId!==current.membershipId||!facts.campus.value)return null;
+        const location=await db.select({label:campuses.label}).from(campuses)
+          .where(and(eq(campuses.tenantId,current.tenantId),eq(campuses.id,facts.campus.value),eq(campuses.status,"active"))).limit(2);
+        if(location.length!==1||!location[0]?.label.trim())return null;
+        campusLabel=location[0].label;
       }
-    }catch{/* the optional private appearance stays unavailable; profile facts remain unchanged */}
-    return {
-      tenantSlug,university:access.request.tenantDisplayName,...(presetScope?{presetScope}:{}),
-      membershipState:"Current membership · Verified status",
-      assurance:profileAssuranceText(membership.assuranceLevel),
-      campus:{value:location[0].label,provenance:profileProvenanceText(facts.campus.provenance)},
-      year:{value:year?.value===undefined||year.value===null?"Not provided":"Year "+year.value,
-        provenance:profileProvenanceText(year?.provenance??"optional")},
+      if(!membership||membership.id!==current.membershipId||membership.tenantId!==current.tenantId||membership.identitySubjectId!==current.identitySubjectId||membership.lifecycle!==current.membershipStatus||membership.assuranceLevel!==current.assuranceLevel||!facts||facts.tenantId!==current.tenantId||facts.membershipId!==current.membershipId||!facts.campus.value||!campusLabel.trim())return null;
+      const year=facts.academicYear;
+      // Existing presentation-only, per-signed-session namespace; no raw identifiers exposed.
+      let presetScope:string|undefined;
+      if(!hosted)try{
+        const auth=getAuth(),secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;
+        if(auth&&secret){
+          const session=await auth.api.getSession({headers:await headers(),query:{disableCookieCache:true}});
+          if(session?.user.id===current.identitySubjectId&&typeof session.session.id==="string"&&session.session.id.length>0&&session.session.id.length<=256){
+            presetScope=createHmac("sha256",secret).update("campushub:private-profile-preset:v1:"+JSON.stringify([current.tenantId,current.membershipId,session.session.id])).digest("hex");
+          }
+        }
+      }catch{/* optional private appearance unavailable; facts unchanged */}
+      return {
+        tenantSlug,university:access.request.tenantDisplayName,...(presetScope?{presetScope}:{}),
+        membershipState:"Current membership · Verified status",
+        assurance:profileAssuranceText(membership.assuranceLevel),
+        campus:{value:campusLabel,provenance:profileProvenanceText(facts.campus.provenance)},
+        year:{value:year?.value===undefined||year.value===null?"Not provided":"Year "+year.value,provenance:profileProvenanceText(year?.provenance??"optional")},
+      };
     };
-  }catch{return null}
+    return {status:"READY" as const,profile:await project()};
+  }catch{return {status:"UNAVAILABLE" as const}}
+}
+/** Existing read-only projection seam; still performs exactly one fresh current request. */
+export async function readLocalOwnProfile(tenantSlug:string){
+  const result=await readOwnProfileRequest(tenantSlug);
+  return result.status==="READY"?result.profile:null;
 }

@@ -889,9 +889,11 @@ export class DrizzleEventRepository {
     const rows = await reader.select().from(events).where(and(eq(events.tenantId, tenantId), eq(events.id, eventId))).limit(1);
     const event = rows[0] ? toEvent(rows[0]) : null;
     if (event === null) return null;
-    const audience = await loadAudience(reader, tenantId, event);
-    const organiser = await loadOrganiser(reader, tenantId, event.organiserId);
-    const history = await loadLifecycleHistory(reader, tenantId, eventId);
+    // The same scoped read set and canonical checks, fewer serial network waits.
+    // Explicit transaction readers retain their original sequential behavior.
+    const [audience,organiser,history]=reader===this.database?await Promise.all([
+      loadAudience(reader,tenantId,event),loadOrganiser(reader,tenantId,event.organiserId),loadLifecycleHistory(reader,tenantId,eventId),
+    ]):[await loadAudience(reader,tenantId,event),await loadOrganiser(reader,tenantId,event.organiserId),await loadLifecycleHistory(reader,tenantId,eventId)] as const;
     return event.organiserId !== null && organiser === null
       ? null
       : audience === null || history === null || !historyIsConsistent(event, history)

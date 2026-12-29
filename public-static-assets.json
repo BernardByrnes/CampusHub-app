@@ -1,0 +1,62 @@
+[
+  {
+    "original": "anton.woff2",
+    "path": "/campus-static/anton.5868ee5347e6afb5.woff2",
+    "sha256": "5868ee5347e6afb5110fc453ff8d67da63da7cfc26f8af48c865177a45731a45"
+  },
+  {
+    "original": "dm-sans.woff2",
+    "path": "/campus-static/dm-sans.b5f52e5eba8007b1.woff2",
+    "sha256": "b5f52e5eba8007b16858c9ef7768bbc3aa6a63e8a516ff2a940fe7b0d29ef82b"
+  },
+  {
+    "original": "campus.webp",
+    "path": "/campus-static/campus.13b2f0f0b2b178f9.webp",
+    "sha256": "13b2f0f0b2b178f9c82ef5f1a5a03b6fa8b2e72731943530e2a085b3afe5927f"
+  },
+  {
+    "original": "campus-mobile.webp",
+    "path": "/campus-static/campus-mobile.2d0254d267ccbeac.webp",
+    "sha256": "2d0254d267ccbeac3b779dc659f3fba3eb68d75b58a5a8c240a9e22df67f6f8a"
+  },
+  {
+    "original": "class.webp",
+    "path": "/campus-static/class.bdaf908f8b36cf72.webp",
+    "sha256": "bdaf908f8b36cf72a670b5e56ed942d11d8c2eb04f55babee4617504058cc5ac"
+  },
+  {
+    "original": "class-mobile.webp",
+    "path": "/campus-static/class-mobile.ae82dd5b7fa1eb0b.webp",
+    "sha256": "ae82dd5b7fa1eb0b8e9b3844fce3f0c875504d856ac8382484409ca00ebc3359"
+  },
+  {
+    "original": "campus-art-browse.webp",
+    "path": "/campus-static/campus-art-browse.e0f5999b9682a196.webp",
+    "sha256": "e0f5999b9682a1961b75907ae7a8dba30c9377b92355703f8b73b8ad4dd1e03c"
+  },
+  {
+    "original": "campus-art-events.webp",
+    "path": "/campus-static/campus-art-events.91111804b69ed168.webp",
+    "sha256": "91111804b69ed168248ce5f5c0e3b61f32f1e0324be9a1933e3e2c212bf5c87e"
+  },
+  {
+    "original": "campus-art-opportunity.webp",
+    "path": "/campus-static/campus-art-opportunity.7f281c8f9fefac45.webp",
+    "sha256": "7f281c8f9fefac452672c6280f216a5cf5ff604cc6039ea5d3961209013c7c56"
+  },
+  {
+    "original": "campus-art-play.webp",
+    "path": "/campus-static/campus-art-play.a4cd9d28934210ee.webp",
+    "sha256": "a4cd9d28934210ee67f0a928a03995d8319c568288e30e67e7022e37ed8ce3ac"
+  },
+  {
+    "original": "campus-art-sports.webp",
+    "path": "/campus-static/campus-art-sports.f8f3340d2f79b866.webp",
+    "sha256": "f8f3340d2f79b8661b927ef9aa87dad75e18d80f12b04d8d51c3547dbb27c4fc"
+  },
+  {
+    "original": "campus-art-ticket.webp",
+    "path": "/campus-static/campus-art-ticket.24a823765426fb03.webp",
+    "sha256": "24a823765426fb03f861ba24c44a576c8c35e771dd22197c46c1a071d712e767"
+  }
+]

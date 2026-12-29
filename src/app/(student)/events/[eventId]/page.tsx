@@ -58,7 +58,7 @@ const loadEventDetail = cache(
       const { createEventServices } = await import(
         "@/server/events/create-event-services"
       );
-      const result = await createEventServices().reads.getEventForRead({
+      const result = await createEventServices(request).reads.getEventForRead({
         tenantId: request.context.tenantId,
         eventId,
         viewer: { kind: "membership", context: request.context },

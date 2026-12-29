@@ -16,7 +16,7 @@ import {
 import { parseAssuranceLevel } from "@/domain/authorization/assurance-level";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { db, type CampusHubDatabase } from "@/server/db/client";
-import { memberships, tenants, type MembershipRow } from "@/server/db/schema";
+import { campuses, memberships, tenants, type MembershipRow } from "@/server/db/schema";
 import { isTenant, isValidTenantSlug, type Tenant } from "@/domain/tenancy/tenant";
 
 import type { MembershipContextReader } from "@/application/context/context-readers";
@@ -102,6 +102,19 @@ function toMembershipAudienceFacts(
 export class DrizzleMembershipRepository implements MembershipContextReader {
   public constructor(private readonly database: CampusHubDatabase = db) {}
 
+  /** One fresh own membership/campus projection, never a session or policy cache. */
+  public async findOwnMembershipCampusProfile(tenantId:string,membershipId:string,identitySubjectId:string):Promise<Readonly<{membership:Membership;facts:MembershipAudienceFacts;campusLabel:string}>|null> {
+    if(!isUuid(tenantId)||!isUuid(membershipId)||typeof identitySubjectId!=="string"||!identitySubjectId.trim()) return null;
+    const rows=await this.database.select({membership:memberships,campus:{id:campuses.id,tenantId:campuses.tenantId,label:campuses.label,status:campuses.status}})
+      .from(memberships).innerJoin(campuses,and(eq(campuses.id,memberships.campusId),eq(campuses.tenantId,memberships.tenantId),eq(campuses.status,"active")))
+      .where(and(eq(memberships.tenantId,tenantId),eq(memberships.id,membershipId),eq(memberships.identitySubjectId,identitySubjectId),eq(memberships.lifecycle,"verified"))).limit(2);
+    if(rows.length!==1) return null;
+    const row=rows[0];if(!row?.membership||!row.campus)return null;
+    const membership=toMembership(row.membership),facts=toMembershipAudienceFacts(row.membership);
+    if(!membership||membership.id!==membershipId||membership.tenantId!==tenantId||membership.identitySubjectId!==identitySubjectId||membership.lifecycle!=="verified"||!facts||facts.membershipId!==membershipId||facts.tenantId!==tenantId||!isUuid(row.campus.id)||row.campus.id!==facts.campus.value||row.campus.tenantId!==tenantId||row.campus.status!=="active"||typeof row.campus.label!=="string"||!row.campus.label.trim())return null;
+    return {membership,facts,campusLabel:row.campus.label};
+  }
+
   public async findMembershipByIdForTenant(
     tenantId: string,
     membershipId: string,
@@ -149,18 +162,20 @@ export class DrizzleMembershipRepository implements MembershipContextReader {
   /** Fresh, bounded identity+tenant join for isolated hosted student reads. */
   public async findMembershipTenantSnapshotForIdentityAndSlug(
     identitySubjectId:string, slug:string,
-  ): Promise<Readonly<{tenant:Tenant; membership:Membership}> | null> {
+  ): Promise<Readonly<{tenant:Tenant; membership:Membership; audienceFacts:MembershipAudienceFacts|null}> | null> {
     if(typeof identitySubjectId!=="string" || !identitySubjectId.trim() || !isValidTenantSlug(slug)) return null;
     const rows=await this.database.select({
       tenant:{id:tenants.id,slug:tenants.slug,displayName:tenants.displayName,status:tenants.status,timezone:tenants.timezone,createdAt:tenants.createdAt,updatedAt:tenants.updatedAt},
-      membership:{id:memberships.id,tenantId:memberships.tenantId,identitySubjectId:memberships.identitySubjectId,assuranceLevel:memberships.assuranceLevel,lifecycle:memberships.lifecycle,createdAt:memberships.createdAt,updatedAt:memberships.updatedAt},
+      membership:memberships,
     }).from(tenants).innerJoin(memberships,and(eq(memberships.tenantId,tenants.id),eq(memberships.identitySubjectId,identitySubjectId))).where(eq(tenants.slug,slug)).limit(2);
     if(rows.length!==1) return null;
     const row=rows[0];
     if(!row || !isTenant(row.tenant) || !isUuid(row.tenant.id) || row.tenant.slug!==slug || !row.membership) return null;
     const membership=toMembership(row.membership);
     if(!membership || !isUuid(membership.id) || membership.tenantId!==row.tenant.id || membership.identitySubjectId!==identitySubjectId) return null;
-    return {tenant:row.tenant,membership};
+    const mapped=toMembershipAudienceFacts(row.membership);
+    const audienceFacts=mapped&&mapped.membershipId===membership.id&&mapped.tenantId===membership.tenantId?mapped:null;
+    return {tenant:row.tenant,membership,audienceFacts};
   }
 
   public async findMembershipForIdentityAndTenant(

@@ -53,7 +53,7 @@ export function CampusHomeHighlights({
             )}
               {/* Fixed local decorative tile; browser loads it only near the viewport. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="hub-highlight-art" src={item.kind==="event"?"/campus-art-ticket.webp":item.kind==="opportunity"?"/campus-art-opportunity.webp":"/campus-art-sports.webp"} width={252} height={252} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+              <img className="hub-highlight-art" src={item.kind==="event"?"/campus-static/campus-art-ticket.24a823765426fb03.webp":item.kind==="opportunity"?"/campus-static/campus-art-opportunity.7f281c8f9fefac45.webp":"/campus-static/campus-art-sports.f8f3340d2f79b866.webp"} width={252} height={252} alt="" aria-hidden="true" loading="lazy" decoding="async" />
           </li>
         ))}
       </ul>

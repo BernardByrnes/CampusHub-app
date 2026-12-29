@@ -10,12 +10,13 @@ import {
   PersistedPublicationAudienceBatchResolver,
   PersistedPublicationAudienceResolver,
 } from "@/application/content/publication-read-resolvers";
-import { CampusHomeService } from "@/application/content/campus-home";
+import { CampusHomeService,type CampusHomeRequest } from "@/application/content/campus-home";
 import { ListPublicationsService } from "@/application/content/list-publications";
 import { ReadPublicationService } from "@/application/content/read-publication";
 import { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
 import { DrizzlePublicationRepository } from "@/server/repositories/publication-repository";
 import { createEventServices } from "@/server/events/create-event-services";
+import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 
 /**
  * Ordinary historical archives remain readable under the canonical policy.
@@ -68,9 +69,10 @@ function createPublicationExposureResolver(): PublicationExposureResolver {
   };
 }
 
-export function createCampusHomeService(): CampusHomeService {
+export function createCampusHomeService(request?:CampusHomeRequest): CampusHomeService {
   const publications = new DrizzlePublicationRepository();
-  const memberships = new DrizzleMembershipRepository();
+  const hosted=readHostedStudentProofContract(process.env)!==null;
+    const memberships = hosted&&request?.sameRequestAudienceReader?request.sameRequestAudienceReader:new DrizzleMembershipRepository();
   const exposureResolver = createPublicationExposureResolver();
   const audienceResolver = new PersistedPublicationAudienceResolver({
     publications,
@@ -80,7 +82,7 @@ export function createCampusHomeService(): CampusHomeService {
     publications,
     memberships,
   });
-  const eventServices = createEventServices();
+  const eventServices = createEventServices(hosted?request:undefined);
 
   return new CampusHomeService({
     listPublications: new ListPublicationsService({
@@ -94,5 +96,6 @@ export function createCampusHomeService(): CampusHomeService {
       audienceResolver,
     }),
     events: eventServices.reads,
+    parallelIndependentReads: hosted,
   });
 }

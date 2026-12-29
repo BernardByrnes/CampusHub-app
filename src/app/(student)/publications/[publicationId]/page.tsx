@@ -57,7 +57,7 @@ const loadPublicationDetail = cache(
       const { createCampusHomeService } = await import(
         "@/server/home/create-campus-home-service"
       );
-      return await createCampusHomeService().getDetail({
+      return await createCampusHomeService(trustedRequest).getDetail({
         ...trustedRequest,
         publicationId,
         now: new Date(),
