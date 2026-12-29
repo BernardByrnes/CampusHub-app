@@ -26,7 +26,7 @@ export function EventMonthPlanner({month,months,days,today,query,tenantSlug}: {
     const count = days.get(date)?.events.length ?? 0;
     return count === 1 ? "1 listed event" : `${count} listed events`;
   }
-  return <section aria-label="Month planning calendar" className="mt-5 min-w-0 rounded-xl border border-slate-200 bg-white p-4">
+  return <section aria-label="Month planning calendar" className="cp-month-planner mt-5 min-w-0 rounded-xl border border-slate-200 bg-white p-4">
     <form key={JSON.stringify([tenantSlug,month,query])} method="get" action="/events" className="flex flex-wrap items-end gap-3">
       <input type="hidden" name="tenant" value={tenantSlug}/>
       <input type="hidden" name="view" value="month"/>

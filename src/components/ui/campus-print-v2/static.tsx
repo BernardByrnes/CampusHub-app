@@ -61,16 +61,40 @@ export function EmptyState({art,title,children}:{art:Category;title:string;child
   return <div className="cp-empty"><CategoryArt id={art}/><h3 className="cp-h3">{title}</h3>{children}</div>;
 }
 
+/** Shared original V2 poster decoration; no state or authority. */
+function EventPosterDecoration() {
+  return <svg className="cp-lines" aria-hidden="true" viewBox="0 0 380 230" preserveAspectRatio="none">
+        <path d="M-30 166Q31 97 50 157T104 202Q136 195 133 241M245 -18Q203 41 240 35T287 15T366 13T401 42" fill="none" stroke="#758aff" strokeWidth="3"/>
+        <path d="M176 33l6 13 13 4-14 3-6 14-4-14-13-4 14-2zM317 173l6 16 18 5-18 4-6 18-4-18-15-6 15-3Z" fill="#ff8765"/>
+        <path d="M216 168l-8 21m23-17-1 13m-46-30-13 15M24 28l23-5 6-12" stroke="#f6fa56" fill="none" strokeLinecap="round" strokeWidth="4"/>
+      </svg>;
+}
+
+/** Presentation only: callers supply real authorized title/link and metadata. */
+export function EventPosterTicket({art, title, children}:{art?:Category;title:ReactNode;children:ReactNode}) {
+  return <article className="cp-ticket cp-live-ticket">
+    <div className="cp-poster" data-category={art}>
+      <EventPosterDecoration/>
+      {title}
+      {art?<CategoryArt id={art}/>:<span className="cp-art cp-generic-event-art" aria-hidden="true"/>}
+    </div>
+    <div className="cp-meta">{children}</div>
+  </article>;
+}
+
+/** Preserve arbitrary real title text. Only compact poster-sized titles get the approved second lime line. */
+export function EventPosterTitle({title,id}:{title:string;id:string}) {
+  const split=title.match(/^(.+?)(\s+)(\S+)$/u);
+  const compact=Array.from(title).length<=34&&title.split(/\s+/u).every(word=>Array.from(word).length<=16);
+  return <span id={id} className="cp-live-title">{compact&&split?<>{split[1]}{split[2]}<span className="cp-poster-accent">{split[3]}</span></>:title}</span>;
+}
+
 export function EventCard({id,category,top,bottom,day,time,place,heading:Title="h3"}:{
   id:Category;category?:string;top:string;bottom:string;day:string;time:string;place:string;heading?:"h2"|"h3"
 }){
   return <article className="cp-ticket">
     <div className="cp-poster" data-category={id}>
-      <svg className="cp-lines" aria-hidden="true" viewBox="0 0 380 230" preserveAspectRatio="none">
-        <path d="M-30 166Q31 97 50 157T104 202Q136 195 133 241M245 -18Q203 41 240 35T287 15T366 13T401 42" fill="none" stroke="#758aff" strokeWidth="3"/>
-        <path d="M176 33l6 13 13 4-14 3-6 14-4-14-13-4 14-2zM317 173l6 16 18 5-18 4-6 18-4-18-15-6 15-3Z" fill="#ff8765"/>
-        <path d="M216 168l-8 21m23-17-1 13m-46-30-13 15M24 28l23-5 6-12" stroke="#f6fa56" fill="none" strokeLinecap="round" strokeWidth="4"/>
-      </svg>
+      <EventPosterDecoration/>
       <Title key={id} className="cp-display">{top} <span>{bottom}</span></Title>
       <CategoryArt id={id}/>
     </div>

@@ -1,16 +1,16 @@
 import { Icon } from "@/components/ui/icon";
 import { Brand } from "@/components/ui/brand";
-import { CampusButton, CampusCard, CampusInput, CampusLabel, CampusPager, CampusStatus } from "@/components/ui/campus-controls";
+import { CampusButton, CampusInput, CampusLabel, CampusPager, CampusStatus } from "@/components/ui/campus-controls";
 import { Suspense } from "react";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
-import { CategoryArt, Notice, categoryArtKey } from "@/components/ui/campus-print-v2/static";
+import { EventPosterTicket, EventPosterTitle, Mark, Notice, categories as campusPrintCategories, categoryArtKey } from "@/components/ui/campus-print-v2/static";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
 
 import type { EventReadProjection } from "@/application/events/read-events";
-import { EVENT_CATEGORIES, type EventCategory } from "@/domain/events/student-event-proposal";
+import type { EventCategory } from "@/domain/events/student-event-proposal";
 import { eventCompletionInstant } from "@/domain/events/events";
 import type { ListedOwnEventResponses } from "@/application/events/manage-event-rsvp";
 
@@ -182,7 +182,7 @@ export function EventsPage({
   }
 
   return (
-    <main className="events-screen min-h-screen min-w-0 wrap-anywhere bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+    <main className="events-screen cp-event-directory min-h-screen min-w-0 wrap-anywhere bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto min-w-0 w-full max-w-3xl">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
           <div className="min-w-0">
@@ -195,14 +195,14 @@ export function EventsPage({
         </header>
 
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" localReadOnlyProof={localReadOnlyProof} showLocalHostedOpportunities={showLocalHostedOpportunities} />
-        {localReadOnlyProof&&<Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p></Notice>}
         <h1 className="text-4xl font-semibold tracking-tight"><Icon name="events" />{studentEventsContent.list.heading}</h1>
-        <p className="mt-3 text-base leading-7 text-slate-700">
+        <p className="cp-event-introduction text-base leading-7 text-slate-700">
           {personal ? listContent.responsesIntroduction : view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : view === "month" ? listContent.monthIntroduction : listContent.introduction}
         </p>
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="cp-event-timezone text-sm text-slate-600">
           {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
         </p>
+        {localReadOnlyProof&&<Notice tone="warning" note className="stage-mode-note cp-event-stage-note"><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p></Notice>}
 
         {proposalAccess&&!localReadOnlyProof&&<nav aria-label="Event proposals" className="mt-3 flex min-w-0 flex-wrap gap-x-4">
           <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals?new=1">Propose an event<NavigationPendingHint /></Link>
@@ -210,7 +210,7 @@ export function EventsPage({
           <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/notifications">Event notifications<NavigationPendingHint /></Link>
           {proposalAccess.canReview&&<Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/publisher/events/proposals">Review event proposals<NavigationPendingHint /></Link>}
         </nav>}
-        <div className="event-tabs">
+        <div className="event-tabs cp-event-tabs">
           <nav aria-label={studentEventsContent.list.timeFilterLabel} className="mt-5 flex flex-wrap gap-2">
             {timeTabs.map(([tab, label]) => (
               <Link prefetch={false}
@@ -227,44 +227,39 @@ export function EventsPage({
             <a href={eventListHref(tenantSlug,"responses",query)} aria-current={personal?"page":undefined} className={"inline-flex min-h-11 min-w-0 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 "+(personal?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}>{listContent.responsesTab}</a>
           </nav>}
         </div>
-        <form key={JSON.stringify([tenantSlug, view, month, query,pagination?.afterId])} action="/events" method="get" role="search" className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
+        <form key={JSON.stringify([tenantSlug, view, month, query,pagination?.afterId])} action="/events" method="get" role="search" className="cp-event-search">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {view !== "upcoming" && <input type="hidden" name="view" value={view} />}
           {view === "month" && <input type="hidden" name="month" value={month} />}
           {pagination?.afterId&&<input type="hidden" name="after" value={pagination.afterId}/>}
           <CampusLabel htmlFor="event-list-search" className="text-sm font-semibold">{studentEventsContent.list.searchLabel}</CampusLabel>
-          <p id="event-list-search-help" className="mt-1 text-sm text-slate-600">{pagination?"Find by title, venue or organiser within this page.":studentEventsContent.list.searchHelp}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <CampusInput variant="collection" id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} aria-describedby="event-list-search-help" />
+          <div className="cp-event-search-fields">
+            <CampusInput variant="collection" id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} placeholder="Title, venue or organiser" aria-describedby="event-list-search-help" />
             <CampusButton type="submit" variant="collectionSubmit">{studentEventsContent.list.searchButton}</CampusButton>
             {query && <a href={eventListHref(tenantSlug, view, "", month,pagination?.afterId)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
           </div>
+          <p id="event-list-search-help" className="cp-caption text-slate-600">{pagination?"Find by title, venue or organiser within this page.":studentEventsContent.list.searchHelp}</p>
         </form>
         {view === "month" && <EventMonthPlanner month={month} months={months} days={days} today={today} query={query} tenantSlug={tenantSlug}/>}
         {personal&&<div className="mt-5 space-y-2" aria-label="Checked personal responses"><p role="status" className="text-sm font-semibold text-slate-700">{listedItems.length} confirmed {listedItems.length===1?"response":"responses"} shown</p>{!responsesComplete&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{listContent.responsesIncomplete}</p>}</div>}
         {pagination&&!pagination.complete&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Some events could not be checked. This list may be incomplete. Try again later.</p>}
         {listedItems.length === 0 ? (
-          <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
-            {pagination&&!pagination.complete?"No confirmed events on this page.":pagination?.afterId&&!query?"No more events on this page.":personal ? (query ? listContent.responsesSearchEmpty : responsesComplete ? listContent.responsesEmpty : listContent.responsesUnavailable) : timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}
-          </p>
+          <Notice tone="info" className="cp-event-empty mt-5">
+            <p className="cp-body">{pagination&&!pagination.complete?"No confirmed events on this page.":pagination?.afterId&&!query?"No more events on this page.":personal ? (query ? listContent.responsesSearchEmpty : responsesComplete ? listContent.responsesEmpty : listContent.responsesUnavailable) : timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}</p>
+          </Notice>
         ) : (
-          <div className="mt-8 space-y-8">
+          <div className="cp-event-groups">
             {[...days].map(([date, group]) => (
               <section key={date} aria-labelledby={`event-day-${date}`}>
-                <h2 id={`event-day-${date}`} tabIndex={view === "month" ? -1 : undefined} className="scroll-mt-4 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
+                <h2 id={`event-day-${date}`} tabIndex={view === "month" ? -1 : undefined} className="cp-h3 scroll-mt-4 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
                   {date === today ? `${studentEventsContent.list.today} · ` : ""}
                   <time dateTime={date}>{group.label}</time>
                 </h2>
-                <ul role="list" className="mt-3 space-y-4">
+                <ul role="list" className="cp-event-ticket-grid">
                   {group.events.map((event) => (
                     <li key={event.id}>
-                      <CampusCard as="article" variant="list" className={personal?"p-3 sm:p-5":"p-5"}>
-                        <CampusStatus id={`event-status-${event.id}`} variant="event">{eventStatus(event, now)}</CampusStatus>
-                        {eventCategories[event.id]&&<div className="cp-event-category"><CategoryArt id={categoryArtKey(eventCategories[event.id].category)}/><p className="cp-label text-slate-700 wrap-anywhere">
-                          {eventCategories[event.id].customCategory??EVENT_CATEGORIES[eventCategories[event.id].category]}
-                        </p></div>}
-                        {personal&&responseStates[event.id]&&<p className="mt-2 rounded-lg bg-teal-50 p-2 text-sm font-semibold text-teal-950">{listContent.recordedResponse(studentEventsContent.participation.stateLabels[responseStates[event.id]!])}</p>}
-                        <h3 className="cp-h3 mt-2 text-xl font-semibold">
+                      <EventPosterTicket {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
+                        <h3 className={"cp-display cp-live-heading"+(Array.from(event.title).length>34||event.title.split(/\s+/u).some(word=>Array.from(word).length>16)?" cp-live-heading-long":"")}>
                           <Link prefetch={false}
                             href={
                               "/events/" +
@@ -293,14 +288,21 @@ export function EventsPage({
                                 : undefined
                             }
                           >
-                            <span id={`event-title-${event.id}`}>{event.title}</span>
+                            <EventPosterTitle id={`event-title-${event.id}`} title={event.title}/>
                           <NavigationPendingHint /></Link>
                         </h3>
+                      }>
+                        <div className="cp-event-ticket-status">
+                          <p className="cp-label">{eventCategories[event.id]?(eventCategories[event.id].customCategory??campusPrintCategories[categoryArtKey(eventCategories[event.id].category)]):"Campus event"}</p>
+                          <CampusStatus id={`event-status-${event.id}`} variant="event">{eventStatus(event, now)}</CampusStatus>
+                        </div>
+                        {personal&&responseStates[event.id]&&<p className="mt-2 rounded-lg bg-teal-50 p-2 text-sm font-semibold text-teal-950">{listContent.recordedResponse(studentEventsContent.participation.stateLabels[responseStates[event.id]!])}</p>}
+
                         <p
                           id={`event-schedule-${event.id}`}
                           className="mt-3 text-sm text-slate-700"
                         >
-                          <span className="font-semibold">{studentEventsContent.list.starts}</span>{" "}
+                          <Mark name="date"/><span><span className="font-semibold">{studentEventsContent.list.starts}</span>{" "}
                           <EventDateTime value={event.startsAt} timeZone={tenantTimezone} />
                           {event.endsAt ? (
                             <>
@@ -308,7 +310,7 @@ export function EventsPage({
                               <span className="font-semibold">{studentEventsContent.list.timeRangeSeparator}</span>{" "}
                               <EventDateTime value={event.endsAt} timeZone={tenantTimezone} />
                             </>
-                          ) : null}
+                          ) : null}</span>
                         </p>
                         {event.lifecycle === "postponed" && event.postponedFrom ? (
                           <p
@@ -320,7 +322,7 @@ export function EventsPage({
                           </p>
                         ) : null}
                         <p id={`event-venue-${event.id}`} className="mt-2 text-sm text-slate-700 whitespace-pre-wrap wrap-anywhere">
-                          <span className="font-semibold">{studentEventsContent.list.venue}</span> {event.venue}
+                          <Mark name="pin"/><span><span className="font-semibold">{studentEventsContent.list.venue}</span> {event.venue}</span>
                         </p>
                         {event.organiserName ? (
                           <p
@@ -333,7 +335,7 @@ export function EventsPage({
                             {event.organiserName}
                           </p>
                         ) : null}
-                      </CampusCard>
+                      </EventPosterTicket>
                     </li>
                   ))}
                 </ul>
@@ -473,7 +475,7 @@ export function EventDetailPage({
         </section>
 
         {calendarFile!==null&&<EventCalendarDownload file={calendarFile}/>}
-        {localReadOnlyProof ? <section aria-label="Read-only test" className="mt-8 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event responses are not enabled in this rehearsal.</section> : participation instanceof Promise ? (
+        {localReadOnlyProof ? <section aria-label="Read-only test" className="mt-6"><Notice tone="warning" note><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event responses are not enabled in this rehearsal.</p></Notice></section> : participation instanceof Promise ? (
           <Suspense
             fallback={(
               <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">

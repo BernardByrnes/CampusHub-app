@@ -7,6 +7,9 @@ vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 
 import type { EventDetailParticipation } from "@/components/events/event-surfaces";
 
+// Normalize only the approved decorative accent span, preserving all content, IDs and other markup.
+const posterText=(markup:string)=>markup.replace(/<span class="cp-poster-accent">([^<]*)<\/span>/g,"$1");
+
 const state = vi.hoisted(() => ({
   localReadOnlyProof: false,
   access: null as unknown,
@@ -536,7 +539,7 @@ describe("Student Event route trusted-context guards", () => {
     try {
       await Promise.race([Promise.all([shellReady, shellMarkup]), renderFailure]);
 
-      expect(streamedMarkup).toContain("Welcome gathering");
+      expect(posterText(streamedMarkup)).toContain("Welcome gathering");
       expect(streamedMarkup).toContain("Meet the campus community.");
       const expectedSchedule = new Intl.DateTimeFormat("en-GB", {
         timeZone: "Pacific/Kiritimati",
@@ -682,7 +685,7 @@ describe("Student Event route trusted-context guards", () => {
       });
 
       const html = await settledMarkup(output);
-      expect(html).toContain("Welcome gathering");
+      expect(posterText(html)).toContain("Welcome gathering");
       expect(html).toContain("Your response status is unavailable right now.");
       expect(html).toContain(`href="/events/${eventId}?tenant=campus-a"`);
       expect(html).toContain(">Reload event</a>");
@@ -817,10 +820,10 @@ describe("Student Events next seven campus dates", () => {
       const selected = html.match(/<a\b[^>]*>Next 7 days<\/a>/)?.[0];
       expect(selected).toContain('href="/events?tenant=campus-a&amp;view=week"');
       expect(selected).toContain('aria-current="page"');
-      expect(html).toContain("Welcome new year");
-      expect(html).toContain("Last planning night");
-      expect(html).not.toContain("Previous campus date");
-      expect(html).not.toContain("Day eight lecture");
+      expect(posterText(html)).toContain("Welcome new year");
+      expect(posterText(html)).toContain("Last planning night");
+      expect(posterText(html)).not.toContain("Previous campus date");
+      expect(posterText(html)).not.toContain("Day eight lecture");
       expect(html).toContain('href="/events/00000000-0000-4000-8000-000000000022?tenant=campus-a&amp;view=week"');
     } finally {
       vi.useRealTimers();
@@ -844,7 +847,7 @@ describe("Student Events next seven campus dates", () => {
       expect(noMatch).toContain("No listed events match your search.");
       expect(noMatch).toContain('name="view" value="week"');
       expect(noMatch).toContain('href="/events?tenant=campus-a&amp;view=week"');
-      expect(noMatch).not.toContain("Market later");
+      expect(posterText(noMatch)).not.toContain("Market later");
       state.listResult = { outcome: "OK", items: [{ ...eventProjection, title: "Market later", startsAt: new Date("2026-12-14T08:00:00.000Z"), endsAt: null }] };
       expect(await load()).toContain("No listed events start in the next 7 days.");
     } finally {
@@ -874,7 +877,7 @@ describe("Student Events next seven campus dates", () => {
     const selected = html.match(/<a\b[^>]*>Upcoming<\/a>/)?.[0];
     expect(selected).toContain('href="/events?tenant=campus-a"');
     expect(selected).toContain('aria-current="page"');
-    expect(html).toContain("Welcome gathering");
+    expect(posterText(html)).toContain("Welcome gathering");
     expect(state.listCalls).toEqual([expect.objectContaining({ pastOnly: false, limit: 50 })]);
   });
 });
@@ -906,15 +909,15 @@ describe("Student Events month planner", () => {
       expect(html).toContain("January 2027");
       expect(html).toContain('href="#event-day-2027-01-01"');
       expect(html).toContain("2 listed events");
-      expect(html).toContain("January welcome");
-      expect(html).toContain("January lecture");
-      expect(html).not.toContain("December gathering");
-      expect(html).not.toContain("February sports");
+      expect(posterText(html)).toContain("January welcome");
+      expect(posterText(html)).toContain("January lecture");
+      expect(posterText(html)).not.toContain("December gathering");
+      expect(posterText(html)).not.toContain("February sports");
       expect(html).toContain('href="/events/00000000-0000-4000-8000-000000000032?tenant=campus-a&amp;view=month&amp;month=2027-01"');
 
       const fallback = markup(await route({searchParams:Promise.resolve({view:"month",month:"2030-01"})}));
-      expect(fallback).toContain("December gathering");
-      expect(fallback).not.toContain("January welcome");
+      expect(posterText(fallback)).toContain("December gathering");
+      expect(posterText(fallback)).not.toContain("January welcome");
       expect(fallback).not.toContain("2030-01");
     } finally { vi.useRealTimers(); }
   });
@@ -934,7 +937,7 @@ describe("Student Events month planner", () => {
       expect(html).toContain('href="#event-day-2027-01-01"');
       expect(html).not.toContain('href="#event-day-2027-01-04"');
       expect(html).toContain('href="/events?tenant=campus-a&amp;view=month&amp;month=2027-01"');
-      expect(html).not.toContain("Later lecture");
+      expect(posterText(html)).not.toContain("Later lecture");
     } finally { vi.useRealTimers(); }
   });
 
@@ -987,7 +990,7 @@ describe("Student Events private own responses view",()=>{
     const empty=markup(await route({searchParams:Promise.resolve({view:"responses"})}));
     expect(empty).toContain("No recorded responses in the loaded events.");
     expect(empty).not.toContain("Some response statuses could not be checked.");
-    expect(empty).not.toContain(eventProjection.title);
+    expect(posterText(empty)).not.toContain(eventProjection.title);
   });
   it("keeps the recorded response separate from a postponed event's current status",async()=>{
     state.access=readyAccess();state.listResult={outcome:"OK",items:[{...eventProjection,lifecycle:"postponed"}]};state.ownParticipationResult={ok:true,state:"interested",participationVersion:1};
@@ -995,7 +998,7 @@ describe("Student Events private own responses view",()=>{
     const html=markup(await route({searchParams:Promise.resolve({view:"responses"})}));
     expect(html).toContain("Your recorded response: Interested");
     expect(html).toContain("Postponed");
-    expect(html).toContain(eventProjection.title);
+    expect(posterText(html)).toContain(eventProjection.title);
   });
   it("retains the personal view on detail Back even with an empty search",async()=>{
     state.access=readyAccess();state.detailResult={outcome:"FOUND",event:eventProjection};

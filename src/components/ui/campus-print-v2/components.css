@@ -156,3 +156,51 @@ main button.cp-button.cp-secondary { border-color:var(--cp-field); }
 .cp-event-category .cp-art { width:3.5rem; }
 .cp-event-category > p { overflow-wrap:anywhere; }
 @media (max-width:38rem){ .home-screen .stage-mode-note { order:-1; } }
+
+/* Actual Events listing: approved poster ticket, adapted only for real projected records. */
+main.cp-event-directory .cp-event-introduction { margin-top:.38rem; line-height:1.48; }
+main.cp-event-directory .cp-event-timezone { margin-top:.25rem; }
+main.cp-event-directory .cp-event-stage-note { margin:.65rem 0 .3rem; padding:.45rem .65rem; gap:.45rem; }
+main.cp-event-directory .cp-event-stage-note > svg { width:1rem; height:1rem; }
+.cp-event-directory .cp-event-tabs nav { margin-top:.85rem; gap:.42rem; }
+.cp-event-directory .cp-event-tabs nav a { flex:0 1 auto; padding:.45rem .75rem; min-height:44px; }
+.cp-event-directory .cp-event-search { margin-top:1rem; min-width:0; padding:0; }
+.cp-event-directory .cp-event-search-fields { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin:.28rem 0; min-width:0; }
+.cp-event-directory .cp-event-search-fields input { flex:1 1 8rem; width:auto; min-width:min(100%,8rem); }
+.cp-event-directory .cp-event-search-fields button { flex:0 0 auto; justify-content:center; min-height:44px; }
+.cp-event-directory .cp-event-search .cp-caption { line-height:1.3; }
+.cp-event-directory .cp-event-groups { margin-top:1.25rem; display:grid; gap:1.5rem; }
+.cp-event-ticket-grid { display:grid; gap:.9rem; grid-template-columns:minmax(0,1fr); margin-top:.6rem; }
+main.cp-event-directory .cp-live-ticket { padding:0; min-width:0; margin:0; transform:none; box-shadow:0 6px 18px #16174409; }
+main.cp-event-directory .cp-live-ticket .cp-poster { min-height:59cqw; padding:8cqw 5.5cqw; }
+main.cp-event-directory .cp-live-ticket .cp-poster h3.cp-live-heading { margin:0; max-width:55%; min-width:0; font-size:clamp(1.6rem,10.7cqw,3.3rem); line-height:1.08; }
+main.cp-event-directory .cp-live-ticket .cp-poster h3.cp-live-heading-long { font:800 clamp(1.25rem,6.8cqw,2.25rem)/1.12 "DM Sans",system-ui,sans-serif; text-transform:none; rotate:0deg; }
+main.cp-event-directory .cp-live-ticket .cp-live-heading a { color:white; min-height:44px; display:block; line-height:inherit; text-decoration:none; white-space:normal; overflow-wrap:anywhere; }
+main.cp-event-directory .cp-live-ticket .cp-live-heading a:focus-visible { outline:3px solid var(--cp-lemon); outline-offset:4px; }
+main.cp-event-directory .cp-live-ticket .cp-live-title { display:inline; color:inherit; }
+main.cp-event-directory .cp-live-ticket .cp-poster-accent { display:block; color:var(--cp-lemon); }
+.cp-generic-event-art { background-image:url(/campus-static/campus-art-ticket.24a823765426fb03.webp); }
+.cp-live-ticket .cp-meta { padding:.8rem 1rem 1rem; min-width:0; }
+.cp-live-ticket .cp-event-ticket-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.45rem; padding-bottom:.65rem; border-bottom:2px dashed var(--cp-line); margin-bottom:.65rem; }
+.cp-live-ticket .cp-event-ticket-status p { margin:0; flex:0 1 auto; }
+.cp-live-ticket .cp-meta > p:first-child { border:0; padding:0; margin:0; }
+.cp-live-ticket .cp-meta > p { display:flex; align-items:flex-start; gap:.45rem; margin:.35rem 0 0; min-width:0; line-height:1.4; }
+.cp-live-ticket .cp-meta > p > span { display:inline; min-width:0; overflow-wrap:anywhere; }
+.cp-live-ticket .cp-meta > p svg { width:1.12rem;height:1.12rem; margin-top:.1rem; flex:none; }
+@media (min-width:50rem){.cp-event-ticket-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media (min-width:68rem){.cp-event-ticket-grid{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@container ticket (width < 14rem){
+  main.cp-event-directory .cp-live-ticket .cp-poster { padding:.65rem; min-height:unset; }
+  main.cp-event-directory .cp-live-ticket .cp-poster h3.cp-live-heading { max-width:100%; width:100%; font-size:1.15rem; rotate:0deg; }
+  .cp-live-ticket .cp-meta { padding:.65rem; }
+  .cp-live-ticket .cp-event-ticket-status { align-items:flex-start; }
+}
+@media (max-width:22rem){.cp-event-directory .cp-event-search-fields button{flex:1 0 auto;}}
+
+/* Keep originally approved event-detail and calendar information hierarchy; shape only. */
+.event-ticket .cp-event-calendar { background:var(--cp-paper); border-color:var(--cp-line); box-shadow:none; }
+.event-ticket .cp-event-calendar .cp-h3 { color:var(--cp-ink); }
+.event-ticket section[aria-label='Read-only test'] .cp-note { margin:0; }
+.cp-event-directory .cp-month-planner { border-color:var(--cp-line); background:var(--cp-paper); }
+.cp-event-directory .cp-month-planner :is(select,button) { min-height:44px; }
+.cp-event-directory .cp-month-planner table a, .cp-event-directory .cp-month-planner > div:last-child a { background:var(--cp-tint); color:var(--cp-accent); }

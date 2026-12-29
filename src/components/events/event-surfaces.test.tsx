@@ -123,6 +123,8 @@ function event(
   };
 }
 
+// Normalize only the approved decorative accent span, preserving all content, IDs and other markup.
+const posterText=(markup:string)=>markup.replace(/<span class="cp-poster-accent">([^<]*)<\/span>/g,"$1");
 function visibleTextForId(markup: string, id: string): string | undefined {
   const openingTag = Array.from(
     markup.matchAll(/<([a-z][\w-]*)\b[^>]*>/g),
@@ -935,6 +937,18 @@ describe("Student Event presentation", () => {
     expect(html).not.toContain(eventId);
   });
 
+
+  it("uses the approved actual poster with genuine category only and unchanged read-only route semantics", () => {
+    const title="Welcoming campus orientation";
+    const args={items:[event({title})], now:beforeStart,tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"Africa/Kampala",localReadOnlyProof:true};
+    const generic=renderToStaticMarkup(createElement(EventsPage,args));
+    expect(generic).toContain('cp-ticket cp-live-ticket');expect(generic).toContain('cp-generic-event-art');expect(generic).toContain('Campus event');expect(generic).not.toContain('data-category=');expect(generic).not.toContain('Propose an event');
+    expect(visibleTextForId(generic,"event-title-"+eventId)).toBe(title);
+    expect(generic).toContain('href="/events/'+eventId+'?tenant=campus-a"');
+    const actual=renderToStaticMarkup(createElement(EventsPage,{...args,localReadOnlyProof:false,eventCategories:{[eventId]:{category:"arts",customCategory:null}},proposalAccess:{canReview:false}}));
+    expect(actual).toContain('data-category="music"');expect(actual).toContain('data-art="music"');expect(actual).toContain('Music &amp; Arts');expect(actual).not.toContain('cp-generic-event-art');
+    expect(actual).toContain('Propose an event');
+  });
   it("renders the eligible Event projection with Tenant links and an empty state", () => {
     const html = renderToStaticMarkup(
       createElement(EventsPage, {
@@ -949,7 +963,7 @@ describe("Student Event presentation", () => {
     expect(html).toContain("Events");
     expect(html).toContain("Campus A");
     expect(html).toContain("Campus Home");
-    expect(html).toContain("Welcome gathering");
+    expect(posterText(html)).toContain("Welcome gathering");
     expect(html).toMatch(/<ul\b(?=[^>]*\brole="list")[^>]*>/);
     expect(html).toContain("Main Hall");
     expect(html).toContain("Upcoming and in-progress events published for your campus.");
@@ -1015,7 +1029,8 @@ describe("Student Event presentation", () => {
     expect(listVenue).toBeDefined();
     expect(listVenue?.[1]).toContain("whitespace-pre-wrap");
     expect(listVenue?.[1]).toContain("wrap-anywhere");
-    expect(listVenue?.[2]).toBe(
+    expect(listVenue?.[2]).toMatch(/^<svg aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>/);
+    expect(listVenue?.[2]?.replace(/^<svg aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>/,"").replace(/<\/span>$/,"")).toBe(
       `<span class="font-semibold">Venue:</span> ${escapedVenue}`,
     );
     expect(detailVenue).toBeDefined();
@@ -1544,7 +1559,7 @@ describe("Student Event presentation", () => {
     expect(backToEventsLink).toContain('href="/events?tenant=campus-a"');
     expect(detailHeader?.match(/<a\b[^>]*>Switch university<\/a>/)?.[0]).toContain('href="/select-university"');
     expect(detailHeader?.match(/<button\b[^>]*>Sign out<\/button>/g)).toHaveLength(1);
-    expect(detailHtml).toContain("Welcome gathering");
+    expect(posterText(detailHtml)).toContain("Welcome gathering");
   });
 
   it("shows the projected previous start beside the replacement schedule on a postponed card", () => {
@@ -1908,7 +1923,7 @@ describe("Student Event presentation", () => {
       }),
     );
 
-    expect(html).toContain("Welcome gathering");
+    expect(posterText(html)).toContain("Welcome gathering");
     expect(html).toContain("Your response status is unavailable right now.");
     const retryLink = html.match(/<a\b[^>]*>Reload event<\/a>/)?.[0];
     expect(retryLink).toBeDefined();
@@ -2065,11 +2080,11 @@ it("groups the authorized event list by campus-local start date and labels today
   const groups = Array.from(html.matchAll(/<section aria-labelledby="(event-day-[^"]+)"[^>]*>([\s\S]*?)<\/section>/g));
   expect(groups.map((group) => group[1])).toEqual(["event-day-2026-12-01", "event-day-2026-12-02"]);
   expect(visibleTextForId(groups[0]![2]!, "event-day-2026-12-01")).toBe("Today · Tue, 1 Dec 2026");
-  expect(groups[0]![2]).toContain("Late campus event");
-  expect(groups[0]![2]).toContain("Morning campus event");
-  expect(groups[0]![2]).not.toContain("Postponed campus event");
+  expect(posterText(groups[0]![2])).toContain("Late campus event");
+  expect(posterText(groups[0]![2])).toContain("Morning campus event");
+  expect(posterText(groups[0]![2])).not.toContain("Postponed campus event");
   expect(visibleTextForId(groups[1]![2]!, "event-day-2026-12-02")).toBe("Wed, 2 Dec 2026");
-  expect(groups[1]![2]).toContain("Postponed campus event");
+  expect(posterText(groups[1]![2])).toContain("Postponed campus event");
   expect(groups[1]![2]).toContain(">Postponed<");
 });
 
@@ -2108,10 +2123,10 @@ it("searches only visible fields in the listed events and retains the query with
   expect(html).toContain('name="q"');
   expect(html).toContain('value="GUILD"');
   expect(html).toContain('name="view" value="past"');
-  expect(html).toContain("Guild briefing");
-  expect(html).toContain("Movie night");
-  expect(html).toContain("Community day");
-  expect(html).not.toContain("Other event");
+  expect(posterText(html)).toContain("Guild briefing");
+  expect(posterText(html)).toContain("Movie night");
+  expect(posterText(html)).toContain("Community day");
+  expect(posterText(html)).not.toContain("Other event");
   expect(html).toContain('href="/events?tenant=campus-a&amp;q=GUILD"');
   expect(html).toContain('href="/events?tenant=campus-a&amp;view=past&amp;q=GUILD"');
   expect(html).toContain('href="/events/22222222-2222-4222-8222-222222222223?tenant=campus-a&amp;view=past&amp;q=GUILD"');
@@ -2123,7 +2138,7 @@ it("distinguishes a listed search with no matches from a truly empty current lis
   const noMatch = renderToStaticMarkup(createElement(EventsPage, { ...props, items: [event()] }));
   const empty = renderToStaticMarkup(createElement(EventsPage, { ...props, items: [] }));
   expect(noMatch).toContain("No listed events match your search.");
-  expect(noMatch).not.toContain("Welcome gathering");
+  expect(posterText(noMatch)).not.toContain("Welcome gathering");
   expect(empty).toContain("No events are available right now.");
   expect(empty).not.toContain("No listed events match your search.");
 });
