@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   productionResolver: null as unknown,
 }));
 
+vi.mock("@/server/config/env",()=>({getServerEnv:()=>({CAMPUSHUB_AUTH_SECRET:"only-a-fictional-test-key-".repeat(3)})}));
 vi.mock("@/server/db/client", () => ({ db: {} }));
 vi.mock("@/server/auth/auth", () => ({
   getAuth: () => state.auth,
@@ -221,3 +222,26 @@ describe("fresh single-statement hosted student membership snapshot",()=>{
     const three=await resolveStudentHomeContext({mode:"current"},deps);expect(three.status).toBe("READY");if(three.status!=="READY")throw Error("expected ready");expect(await three.request.sameRequestAudienceReader?.findMembershipAudienceFactsByIdForTenant(contextA.tenantId,contextA.membershipId)).toBeNull();expect(read).toHaveBeenCalledTimes(3);
   });
  });
+
+describe("private appearance uses the existing live server session",()=>{
+ it("is opt-in, fresh, scoped and needs no extra auth request",async()=>{
+  const getSession=vi.fn().mockResolvedValue({user:{id:contextA.identitySubjectId},session:{id:"first-fictional-session"}});
+  state.auth={api:{getSession}};state.selectedSlug=tenantA.slug;state.tenants={[tenantA.slug]:tenantA};state.productionResolver=createDependencies().contextResolver;
+  const first=await resolveStudentHomeContext({mode:"current"},undefined,{profileAppearance:true});expect(first.status).toBe("READY");if(first.status!=="READY")throw Error("expected ready");
+  expect(first.profilePresetScope).toMatch(/^[a-f0-9]{64}$/);expect(JSON.stringify(first)).not.toContain("first-fictional-session");expect(getSession).toHaveBeenCalledTimes(1);
+  const again=await resolveStudentHomeContext({mode:"current"},undefined,{profileAppearance:true});expect(again).toMatchObject({profilePresetScope:first.profilePresetScope});expect(getSession).toHaveBeenCalledTimes(2);
+  getSession.mockResolvedValue({user:{id:contextA.identitySubjectId},session:{id:"second-fictional-session"}});
+  const later=await resolveStudentHomeContext({mode:"current"},undefined,{profileAppearance:true});expect(later.status).toBe("READY");if(later.status!=="READY")throw Error("expected ready");expect(later.profilePresetScope).not.toBe(first.profilePresetScope);expect(later.profilePresetScope).toMatch(/^[a-f0-9]{64}$/);
+  const foreignTenant={...tenantA,id:"00000000-0000-4000-8000-0000000000a2",slug:"campus-b"};state.selectedSlug=foreignTenant.slug;state.tenants={[foreignTenant.slug]:foreignTenant};state.productionResolver={resolve:async()=>({resolved:true,context:{...contextA,tenantId:foreignTenant.id,membershipId:"00000000-0000-4000-8000-0000000000b2"}})};
+  const otherCampus=await resolveStudentHomeContext({mode:"current"},undefined,{profileAppearance:true});expect(otherCampus.status).toBe("READY");if(otherCampus.status!=="READY")throw Error("expected ready");expect(otherCampus.profilePresetScope).not.toBe(later.profilePresetScope);expect(otherCampus.profilePresetScope).toMatch(/^[a-f0-9]{64}$/);
+  const ordinary=await resolveStudentHomeContext({mode:"current"});expect(ordinary).not.toHaveProperty("profilePresetScope");
+  expect(await resolveStudentHomeContext({mode:"current",expectedTenantSlug:"foreign"},undefined,{profileAppearance:true})).toEqual({status:"DENIED"});
+  getSession.mockResolvedValue(null);expect(await resolveStudentHomeContext({mode:"current"},undefined,{profileAppearance:true})).toEqual({status:"AUTH_REQUIRED"});
+ });
+ it("does not construct an appearance namespace before the verified gate",async()=>{
+  const createProfilePresetScope=vi.fn().mockReturnValue("a".repeat(64));const deps=createDependencies({createProfilePresetScope});
+  expect(await resolveStudentHomeContext({mode:"current",expectedTenantSlug:"foreign"},deps,{profileAppearance:true})).toEqual({status:"DENIED"});expect(createProfilePresetScope).not.toHaveBeenCalled();
+  const current=await resolveStudentHomeContext({mode:"current"},deps,{profileAppearance:true});expect(current).toMatchObject({status:"READY",profilePresetScope:"a".repeat(64)});
+  expect(createProfilePresetScope).toHaveBeenCalledExactlyOnceWith(contextA.tenantId,contextA.membershipId);
+ });
+});

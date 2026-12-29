@@ -2164,3 +2164,9 @@ it("exposes an ordinary future calendar download without expanding the hosted pr
   }
   expect(renderToStaticMarkup(createElement(EventUnavailableState,{tenantSlug:"campus-a"}))).not.toContain("Download calendar file (.ics)");
 });
+
+it("allows a bounded fictional hosted calendar snapshot only with the explicitly admitted event detail",()=>{
+ const props={event:event(),now:beforeStart,tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"Africa/Kampala",participation:{status:"UNAVAILABLE" as const},localReadOnlyProof:true,remoteHostedProof:true,fictionalCalendarDownload:true};
+ const html=renderToStaticMarkup(createElement(EventDetailPage,props));expect(html).toContain("Download calendar file (.ics)");expect(html).toContain("Event responses are not enabled");
+ for(const extra of [{fictionalCalendarDownload:false},{event:event({lifecycle:"cancelled"})},{event:event({lifecycle:"postponed"})},{event:event({past:true})},{now:new Date("2026-12-02T10:00:00Z")}])expect(renderToStaticMarkup(createElement(EventDetailPage,{...props,...extra}))).not.toContain("Download calendar file (.ics)");
+});

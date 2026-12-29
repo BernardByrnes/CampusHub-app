@@ -1,4 +1,6 @@
 import "server-only";
+import { createHmac } from "node:crypto";
+import { getServerEnv } from "@/server/config/env";
 
 import { cookies, headers } from "next/headers";
 
@@ -35,17 +37,21 @@ export type StudentHomeContextResult =
       status: "READY";
       tenantSlug: string;
       request: CampusHomeRequest;
+      profilePresetScope?: string;
     }>;
 
 export type StudentHomeContextDependencies = Readonly<{
   readIdentity: () => Promise<Readonly<{ identitySubjectId: string }> | null>;
   readSelectedTenantSlug: () => Promise<string | null>;
+  createProfilePresetScope?: (tenantId:string,membershipId:string)=>string|undefined;
   contextResolver: RequestContextResolver;
   readTenantBySlug: (slug: string) => Promise<Tenant | null>;
   readHostedMembershipSnapshot?: (identitySubjectId:string, slug:string)=>Promise<Readonly<{tenant:Tenant;membership:Membership;audienceFacts?:MembershipAudienceFacts|null}>|null>;
 }>;
 
-function createProductionDependencies(localHostedReadOnly = false): StudentHomeContextDependencies {
+function createProductionDependencies(localHostedReadOnly = false, profileAppearance = false): StudentHomeContextDependencies {
+  // Only the requesting Profile can obtain a presentation namespace. Nothing is cached across requests.
+  let appearanceScope:((tenantId:string,membershipId:string)=>string)|undefined;
   const hosted=localHostedReadOnly?readHostedStudentProofContract(process.env):null;
   return {
     async readIdentity() {
@@ -58,8 +64,13 @@ function createProductionDependencies(localHostedReadOnly = false): StudentHomeC
         headers: await headers(),
         query: { disableCookieCache: true },
       });
+      if(profileAppearance && session?.user.id && typeof session.session?.id==="string" && session.session.id.length>0 && session.session.id.length<=256){
+        const sessionId=session.session.id;
+        try{const secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;if(secret)appearanceScope=(tenantId,membershipId)=>createHmac("sha256",secret).update("campushub:private-profile-preset:v1:"+JSON.stringify([tenantId,membershipId,sessionId])).digest("hex");}catch{/* optional presentation only */}
+      }
       return session ? { identitySubjectId: session.user.id } : null;
     },
+    ...(profileAppearance?{createProfilePresetScope:(tenantId:string,membershipId:string)=>appearanceScope?.(tenantId,membershipId)}:{}),
     async readSelectedTenantSlug() {
       return (
         (await cookies()).get(STUDENT_TENANT_COOKIE_NAME)?.value ?? null
@@ -77,10 +88,10 @@ function createProductionDependencies(localHostedReadOnly = false): StudentHomeC
 export async function resolveStudentHomeContext(
   input: ResolveStudentHomeContextInput,
   dependencies?: StudentHomeContextDependencies,
-  options?: Readonly<{ localHostedReadOnly: true }>,
+  options?: Readonly<{ localHostedReadOnly?: true; profileAppearance?: true }>,
 ): Promise<StudentHomeContextResult> {
   try {
-    const readers = dependencies ?? createProductionDependencies(options?.localHostedReadOnly===true);
+    const readers = dependencies ?? createProductionDependencies(options?.localHostedReadOnly===true,options?.profileAppearance===true);
     const identity = await readers.readIdentity();
     if (!identity || identity.identitySubjectId.trim() === "") {
       return { status: "AUTH_REQUIRED" };
@@ -160,7 +171,12 @@ export async function resolveStudentHomeContext(
       }}}:{}),
     };
 
-    return { status: "READY", tenantSlug, request };
+    let profilePresetScope:string|undefined;
+    if(options?.profileAppearance===true)try{
+      const scope=readers.createProfilePresetScope?.(context.tenantId,context.membershipId);
+      if(typeof scope==="string"&&/^[a-f0-9]{64}$/.test(scope))profilePresetScope=scope;
+    }catch{/* optional appearance unavailable; never alter access */}
+    return { status: "READY", tenantSlug, request,...(profilePresetScope?{profilePresetScope}:{}) };
   } catch {
     return { status: "UNAVAILABLE" };
   }

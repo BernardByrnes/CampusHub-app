@@ -355,6 +355,7 @@ export function EventDetailPage({
   participation,
   localReadOnlyProof = false,
   remoteHostedProof = false,
+  fictionalCalendarDownload = false,
   searchQuery = "",
   searchView,
   searchMonth = "",
@@ -370,6 +371,7 @@ export function EventDetailPage({
   participation: EventDetailParticipation | Promise<EventDetailParticipation>;
   localReadOnlyProof?: boolean;
   remoteHostedProof?: boolean;
+  fictionalCalendarDownload?: boolean;
   searchQuery?: string;
   searchView?: EventListView;
   searchMonth?: string;
@@ -386,7 +388,8 @@ export function EventDetailPage({
     event.lifecycle === "published" &&
     completion !== null && now.getTime() < completion.getTime();
   const controlsProps = { eventId: event.id, tenantSlug, canRespond };
-  const calendarFile = localReadOnlyProof ? null : eventCalendarFile(event,now);
+  // Exact read-only fictional route may export only the already authorized event snapshot.
+  const calendarFile = localReadOnlyProof&&!fictionalCalendarDownload ? null : eventCalendarFile(event,now);
   const query = normalizeEventListSearch(searchQuery);
   const returnView = searchView === "week" || searchView === "month" || searchView === "responses" || ((query||searchAfterId) && searchView)
     ? searchView

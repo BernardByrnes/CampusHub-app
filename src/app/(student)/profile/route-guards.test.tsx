@@ -37,3 +37,9 @@ describe("hosted signed own-profile route",()=>{
    const html=renderToStaticMarkup(await Profile(params(hint)));expect(html).toContain("Profile unavailable");expect(html).not.toContain("Fictional Alpha");expect(state.resolve).not.toHaveBeenCalled();
  });
 });
+
+it("shows local-only cosmetic appearance in a current fictional hosted profile, not account editors",async()=>{
+ state.hosted={mode:"remote"};state.profile.mockResolvedValue({status:"READY",profile:{...view,presetScope:"c".repeat(64)}});
+ const html=renderToStaticMarkup(await Profile(params("alpha-fictional")));expect(html).toContain("Make it yours");expect(html).toContain("Reset appearance");expect(html).not.toContain("Request university-provided correction");expect(html).not.toContain("<form");
+ state.profile.mockResolvedValue({status:"DENIED"});expect(renderToStaticMarkup(await Profile(params("other")))).not.toContain("Make it yours");
+});

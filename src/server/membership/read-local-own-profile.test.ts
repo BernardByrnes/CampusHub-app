@@ -24,7 +24,7 @@ describe("explicit fictional hosted own-profile projection",()=>{
    state.hosted={mode};
    const result=await readLocalOwnProfile("alpha-fictional");
    expect(result).toEqual({tenantSlug:"alpha-fictional",university:"Fictional Alpha",membershipState:"Current membership · Verified status",assurance:{label:expect.any(String),description:"Affiliation is not proof of student identity."},campus:{value:"Fictional Alpha Campus",provenance:"Confirmed by your university"},year:{value:"Not provided",provenance:"Not provided"}});
-   expect(state.resolve).toHaveBeenCalledWith({mode:"current",expectedTenantSlug:"alpha-fictional"},undefined,{localHostedReadOnly:true});
+   expect(state.resolve).toHaveBeenCalledWith({mode:"current",expectedTenantSlug:"alpha-fictional"},undefined,{localHostedReadOnly:true,profileAppearance:true});
    expect(state.joined).toHaveBeenCalledExactlyOnceWith(selected.tenantId,selected.membershipId,selected.identitySubjectId);
      expect(state.member).not.toHaveBeenCalled();expect(state.facts).not.toHaveBeenCalled();expect(state.campus).not.toHaveBeenCalled();
    expect(state.auth).not.toHaveBeenCalled();
@@ -56,3 +56,10 @@ describe("explicit fictional hosted own-profile projection",()=>{
 });
 
  it("single fresh hosted route request returns resolution status and own projection, no duplicate proof",async()=>{state.hosted={mode:"remote"};const result=await readOwnProfileRequest("alpha-fictional");expect(result).toMatchObject({status:"READY",profile:{tenantSlug:"alpha-fictional",university:"Fictional Alpha"}});expect(state.resolve).toHaveBeenCalledOnce();expect(state.joined).toHaveBeenCalledOnce();state.resolve.mockResolvedValueOnce({status:"AUTH_REQUIRED"});expect(await readOwnProfileRequest("alpha-fictional")).toEqual({status:"AUTH_REQUIRED"});expect(state.joined).toHaveBeenCalledOnce()});
+
+it("admits only the opaque same-request appearance scope with unchanged fictional membership reads",async()=>{
+ state.hosted={mode:"remote"};state.resolve.mockResolvedValue({...ready(),profilePresetScope:"b".repeat(64)});
+ const result=await readLocalOwnProfile("alpha-fictional");expect(result?.presetScope).toBe("b".repeat(64));expect(state.resolve).toHaveBeenCalledOnce();expect(state.joined).toHaveBeenCalledOnce();expect(state.auth).not.toHaveBeenCalled();
+ state.resolve.mockResolvedValue({...ready(),profilePresetScope:"raw-session-id"});expect(await readLocalOwnProfile("alpha-fictional")).not.toHaveProperty("presetScope");
+ state.resolve.mockResolvedValue({...ready(),profilePresetScope:"b".repeat(64)});state.joined.mockResolvedValue(null);expect(await readLocalOwnProfile("alpha-fictional")).toBeNull();
+});

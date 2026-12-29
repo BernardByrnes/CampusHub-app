@@ -208,6 +208,7 @@ describe("Student Event route trusted-context guards", () => {
     expect(markup(list)).not.toContain("Personal event participation");
     const { default: detailRoute } = await import("./[eventId]/page");
     const detail = await detailRoute({ params: Promise.resolve({ eventId }), searchParams: Promise.resolve({ view: "responses" }) });
+    expect(detail.props).toMatchObject({localReadOnlyProof:true,fictionalCalendarDownload:true});
     expect(markup(detail)).toContain("Event responses are not enabled");
     expect(state.ownParticipationCalls).toEqual([]);
   });

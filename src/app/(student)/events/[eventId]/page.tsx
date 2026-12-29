@@ -177,6 +177,7 @@ export default async function StudentEventDetailRoute({
     <EventDetailPage
       localReadOnlyProof={localReadOnlyProof}
       remoteHostedProof={hostedProof?.mode==='remote'}
+      fictionalCalendarDownload={localReadOnlyProof}
       event={result.event}
       now={now}
       tenantSlug={access.tenantSlug}

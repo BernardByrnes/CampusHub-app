@@ -22,7 +22,7 @@ export async function readOwnProfileRequest(expectedTenantSlug?:string) {
     const profile=localProfileFixture(),affiliation=localAffiliationFixture();
     if(hosted?(profile!==null||affiliation!==null):(!profile&&!affiliation?.integrated))return {status:"UNAVAILABLE" as const};
     const input={mode:"current" as const,expectedTenantSlug};
-    const access=await (hosted?resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true}):resolveStudentHomeContext(input));
+    const access=await (hosted?resolveStudentHomeContext(input,undefined,{localHostedReadOnly:true,profileAppearance:true}):resolveStudentHomeContext(input));
     if(access.status!=="READY")return access;
     if(expectedTenantSlug!==undefined&&access.tenantSlug!==expectedTenantSlug)return {status:"DENIED" as const};
     const tenantSlug=access.tenantSlug;
@@ -52,7 +52,7 @@ export async function readOwnProfileRequest(expectedTenantSlug?:string) {
       if(!membership||membership.id!==current.membershipId||membership.tenantId!==current.tenantId||membership.identitySubjectId!==current.identitySubjectId||membership.lifecycle!==current.membershipStatus||membership.assuranceLevel!==current.assuranceLevel||!facts||facts.tenantId!==current.tenantId||facts.membershipId!==current.membershipId||!facts.campus.value||!campusLabel.trim())return null;
       const year=facts.academicYear;
       // Existing presentation-only, per-signed-session namespace; no raw identifiers exposed.
-      let presetScope:string|undefined;
+      let presetScope:string|undefined=hosted&&typeof access.profilePresetScope==="string"&&/^[a-f0-9]{64}$/.test(access.profilePresetScope)?access.profilePresetScope:undefined;
       if(!hosted)try{
         const auth=getAuth(),secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;
         if(auth&&secret){
