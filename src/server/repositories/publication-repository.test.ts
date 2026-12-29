@@ -65,12 +65,14 @@ function criterion(
   };
 }
 
+function batchRows(publicationRows:readonly PublicationRow[],criteriaRows:readonly PublicationAudienceCriteriaRow[]){return publicationRows.map(publication=>({publication,criteria:JSON.parse(JSON.stringify(criteriaRows.filter(row=>row.publicationId===publication.id&&row.tenantId===publication.tenantId)))}));}
+
 function databaseFor(
   publicationRows: readonly PublicationRow[],
   criteriaRows: readonly PublicationAudienceCriteriaRow[],
 ) {
   return {
-    select: () => {
+    select: (selection?:{publication?:unknown;criteria?:unknown}) => {
       let selectedTable: unknown;
       return {
         from: (table: unknown) => {
@@ -78,7 +80,7 @@ function databaseFor(
           return {
             where: () => ({
               limit: async () =>
-                selectedTable === publications ? publicationRows : [],
+                selectedTable === publications ? (selection?.publication&&selection.criteria?batchRows(publicationRows,criteriaRows):publicationRows) : [],
               orderBy: async () =>
                 selectedTable === publicationAudienceCriteria
                   ? criteriaRows
@@ -379,26 +381,16 @@ describe("DrizzlePublicationRepository audience persistence mapping", () => {
       campusId: campusB,
     });
     const database = {
-      select: () => {
+      select: (selection:unknown) => {
         selectCalls += 1;
-        let selectedTable: unknown;
-        return {
-          from: (table: unknown) => {
-            selectedTable = table;
-            return {
-              where: () => ({
-                limit: async () =>
-                  selectedTable === publications
-                    ? [publicationRow, secondPublication]
-                    : [],
-                orderBy: async () =>
-                  selectedTable === publicationAudienceCriteria
-                    ? [criterion({}), secondCriterion]
-                    : [],
-              }),
-            };
-          },
-        };
+        expect(selection).toMatchObject({publication:publications});
+        return {from:(table:unknown)=>{
+          expect(table).toBe(publications);
+          return {where:()=>({limit:async(limit:number)=>{
+            expect(limit).toBe(2);
+            return batchRows([publicationRow,secondPublication],[criterion({}),secondCriterion]);
+          }})};
+        }};
       },
     };
     const result = await new DrizzlePublicationRepository(
@@ -408,7 +400,7 @@ describe("DrizzlePublicationRepository audience persistence mapping", () => {
       secondPublicationId,
     ]);
 
-    expect(selectCalls).toBe(2);
+    expect(selectCalls).toBe(1);
     expect(result).toEqual(
       new Map([
         [

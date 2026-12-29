@@ -1,4 +1,5 @@
 import "server-only";
+import { orderedScopedRowsJson, decodeScopedJsonRows } from "./fresh-list-json";
 
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import {isMembershipAudienceFacts,type MembershipAudienceFacts,type ProfileFieldProvenance} from "@/domain/membership/membership-audience";
@@ -45,6 +46,37 @@ import {
   type EventRow,
   type EventLifecycleHistoryRow,
 } from "@/server/db/schema";
+
+const eventHistoryJsonFields={
+  id:eventLifecycleHistory.id,
+  tenantId:eventLifecycleHistory.tenantId,
+  eventId:eventLifecycleHistory.eventId,
+  sequence:eventLifecycleHistory.sequence,
+  eventVersion:eventLifecycleHistory.eventVersion,
+  fromLifecycle:eventLifecycleHistory.fromLifecycle,
+  toLifecycle:eventLifecycleHistory.toLifecycle,
+  startsAt:eventLifecycleHistory.startsAt,
+  endsAt:eventLifecycleHistory.endsAt,
+  postponedFromStartsAt:eventLifecycleHistory.postponedFromStartsAt,
+  reason:eventLifecycleHistory.reason,
+  cancellationRetentionUntil:eventLifecycleHistory.cancellationRetentionUntil,
+  occurredAt:eventLifecycleHistory.occurredAt
+};
+const eventAudienceJsonFields={
+  id:eventAudienceCriteria.id,
+  tenantId:eventAudienceCriteria.tenantId,
+  eventId:eventAudienceCriteria.eventId,
+  dimension:eventAudienceCriteria.dimension,
+  provenancePolicy:eventAudienceCriteria.provenancePolicy,
+  campusId:eventAudienceCriteria.campusId,
+  academicDivisionId:eventAudienceCriteria.academicDivisionId,
+  programmeId:eventAudienceCriteria.programmeId,
+  academicYear:eventAudienceCriteria.academicYear,
+  residenceTarget:eventAudienceCriteria.residenceTarget,
+  residenceId:eventAudienceCriteria.residenceId,
+  createdAt:eventAudienceCriteria.createdAt,
+  updatedAt:eventAudienceCriteria.updatedAt
+};
 
 export type EventRecord = Readonly<{
   event: Event;
@@ -980,9 +1012,17 @@ export class DrizzleEventRepository {
     });
     const ids = candidates.map(event => event.id);
     if (ids.length === 0 || new Set(ids).size !== ids.length) return [];
-    const historyRows = await this.database.select().from(eventLifecycleHistory)
-      .where(and(eq(eventLifecycleHistory.tenantId, tenantId), inArray(eventLifecycleHistory.eventId, ids)))
-      .orderBy(asc(eventLifecycleHistory.eventId), asc(eventLifecycleHistory.sequence));
+    // One fresh database snapshot for two independently aggregated metadata sets.
+    // Same exact already bounded tenant/event candidate IDs; no authority or
+    // contents are cached. History still gates every audience projection below.
+    const h=eventLifecycleHistory,a=eventAudienceCriteria;
+    const historyJson=orderedScopedRowsJson(h,eventHistoryJsonFields,and(eq(h.tenantId,tenantId),inArray(h.eventId,ids))!,[asc(h.eventId),asc(h.sequence)]);
+    const audienceJson=orderedScopedRowsJson(a,eventAudienceJsonFields,and(eq(a.tenantId,tenantId),inArray(a.eventId,ids))!,[asc(a.eventId),asc(a.dimension),asc(a.id)]);
+    const metadata=await this.database.execute<{history:unknown;audience:unknown}>(sql`select ${historyJson} as history, ${audienceJson} as audience`);
+    if(metadata.rows.length!==1)return [];
+    const historyRows=decodeScopedJsonRows<EventLifecycleHistoryRow>(metadata.rows[0]?.history,eventHistoryJsonFields,{startsAt:false,endsAt:true,postponedFromStartsAt:true,cancellationRetentionUntil:true,occurredAt:false});
+    const audienceRows=decodeScopedJsonRows<EventAudienceCriteriaRow>(metadata.rows[0]?.audience,eventAudienceJsonFields,{createdAt:false,updatedAt:false});
+    if(historyRows===null||audienceRows===null)return [];
     const byHistory = new Map<string, Array<EventLifecycleHistory | null>>();
     const idSet = new Set(ids);
     for (const row of historyRows) {
@@ -1000,13 +1040,14 @@ export class DrizzleEventRepository {
     }
     const consistentIds = consistent.map(({event})=>event.id);
     if (consistentIds.length===0) return [];
-    const audienceRows = await this.database.select().from(eventAudienceCriteria)
-      .where(and(eq(eventAudienceCriteria.tenantId,tenantId),inArray(eventAudienceCriteria.eventId,consistentIds)))
-      .orderBy(asc(eventAudienceCriteria.eventId),asc(eventAudienceCriteria.dimension),asc(eventAudienceCriteria.id));
+    // Invalid histories never become eligible. Their candidate-scoped structural
+    // metadata is discarded; organiser/content output still requires every
+    // existing canonical history, audience and visibility decision.
     const byAudience = new Map<string, EventAudienceCriteriaRow[]>();
     const consistentSet = new Set(consistentIds);
     for (const row of audienceRows) {
-      if (!consistentSet.has(row.eventId)) return [];
+      if (row.tenantId!==tenantId||!idSet.has(row.eventId)) return [];
+      if (!consistentSet.has(row.eventId)) continue;
       const group=byAudience.get(row.eventId)??[];
       group.push(row);
       byAudience.set(row.eventId,group);

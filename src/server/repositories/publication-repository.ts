@@ -1,4 +1,5 @@
 import "server-only";
+import { orderedScopedRowsJson, decodeScopedJsonRows } from "./fresh-list-json";
 
 import {
   and,
@@ -311,6 +312,22 @@ function isAudienceCriteriaPayloadEmpty(row: PublicationAudienceCriteriaRow): bo
     row.residenceId === null
   );
 }
+
+const publicationCriterionJsonFields={
+  id:publicationAudienceCriteria.id,
+  tenantId:publicationAudienceCriteria.tenantId,
+  publicationId:publicationAudienceCriteria.publicationId,
+  dimension:publicationAudienceCriteria.dimension,
+  provenancePolicy:publicationAudienceCriteria.provenancePolicy,
+  campusId:publicationAudienceCriteria.campusId,
+  academicDivisionId:publicationAudienceCriteria.academicDivisionId,
+  programmeId:publicationAudienceCriteria.programmeId,
+  academicYear:publicationAudienceCriteria.academicYear,
+  residenceTarget:publicationAudienceCriteria.residenceTarget,
+  residenceId:publicationAudienceCriteria.residenceId,
+  createdAt:publicationAudienceCriteria.createdAt,
+  updatedAt:publicationAudienceCriteria.updatedAt
+};
 
 function mapAudienceCriteria(
   tenantId: string,
@@ -1456,68 +1473,29 @@ export class DrizzlePublicationRepository {
     const requestedPublicationIds = new Set(publicationIds);
 
     try {
-      const publicationRows = await this.database
-        .select()
-        .from(publications)
-        .where(
-          and(
-            eq(publications.tenantId, tenantId),
-            inArray(publications.id, [...requestedPublicationIds]),
-          ),
-        )
+      // Re-read the exact current publication row and its child criteria in a
+      // single statement. Separate per-publication aggregates avoid repeating
+      // body text for every criterion or changing the original ordered ID cap.
+      const criterion=publicationAudienceCriteria;
+      const criteriaJson=orderedScopedRowsJson(criterion,publicationCriterionJsonFields,and(
+        eq(criterion.tenantId,tenantId),
+        eq(criterion.tenantId,publications.tenantId),
+        eq(criterion.publicationId,publications.id),
+      )!,[asc(criterion.dimension),asc(criterion.id)]);
+      const rows=await this.database.select({publication:publications,criteria:criteriaJson})
+        .from(publications).where(and(eq(publications.tenantId,tenantId),inArray(publications.id,[...requestedPublicationIds])))
         .limit(publicationIds.length);
-      const hydratedPublications = new Map<string, Publication>();
 
-      for (const row of publicationRows) {
-        const publication = toPublication(row);
-        if (
-          publication !== null &&
-          publication.tenantId === tenantId &&
-          requestedPublicationIds.has(publication.id)
-        ) {
-          hydratedPublications.set(publication.id, publication);
-        }
+      const hydratedPublications=new Map<string,Publication>();
+      const criteriaByPublicationId=new Map<string,PublicationAudienceCriteriaRow[]>();
+      for(const row of rows){
+        const publication=toPublication(row.publication);
+        if(publication===null||publication.tenantId!==tenantId||!requestedPublicationIds.has(publication.id))continue;
+        const criteria=decodeScopedJsonRows<PublicationAudienceCriteriaRow>(row.criteria,publicationCriterionJsonFields,{createdAt:false,updatedAt:false});
+        if(criteria===null)continue;
+        hydratedPublications.set(publication.id,publication);
+        criteriaByPublicationId.set(publication.id,criteria.filter(item=>item.tenantId===tenantId&&item.publicationId===publication.id));
       }
-
-      if (hydratedPublications.size === 0) {
-        return definitions;
-      }
-
-      const criteriaRows = await this.database
-        .select()
-        .from(publicationAudienceCriteria)
-        .where(
-          and(
-            eq(publicationAudienceCriteria.tenantId, tenantId),
-            inArray(
-              publicationAudienceCriteria.publicationId,
-              [...hydratedPublications.keys()],
-            ),
-          ),
-        )
-        .orderBy(
-          asc(publicationAudienceCriteria.publicationId),
-          asc(publicationAudienceCriteria.dimension),
-          asc(publicationAudienceCriteria.id),
-        );
-      const criteriaByPublicationId = new Map<
-        string,
-        PublicationAudienceCriteriaRow[]
-      >();
-
-      for (const row of criteriaRows) {
-        if (
-          row.tenantId !== tenantId ||
-          !hydratedPublications.has(row.publicationId)
-        ) {
-          continue;
-        }
-
-        const rows = criteriaByPublicationId.get(row.publicationId) ?? [];
-        rows.push(row);
-        criteriaByPublicationId.set(row.publicationId, rows);
-      }
-
       for (const publicationId of publicationIds) {
         const publication = hydratedPublications.get(publicationId);
         if (publication === undefined) {
