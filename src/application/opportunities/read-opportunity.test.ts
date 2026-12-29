@@ -189,3 +189,24 @@ describe("visible Opportunity keyset pages",()=>{
     expect(d.readPage).toHaveBeenCalledTimes(4);
   });
 });
+
+describe("exact hosted Opportunity type and keyword boundary",()=>{
+  const filter={type:"internship" as const,terms:["placement"]};
+  it("sends the full constrained filter to the SQL candidate reader",async()=>{
+    const readPage=vi.fn(async()=>({records:[],next:null}));
+    const findCandidate=vi.fn(async()=>null);
+    const resolveBoundary=vi.fn(async()=>null);
+    await expect(readActiveOpportunityCollection({tenantId,viewer,tenantFacts,page:{afterId:null,filter}},{readPage,findCandidate,resolveBoundary,findMembershipAudienceFacts:async()=>facts}))
+      .resolves.toMatchObject({outcome:"FOUND",opportunities:[],nextAfterId:null});
+    expect(readPage).toHaveBeenCalledWith(tenantId,40,undefined,expect.objectContaining({board:filter}));
+  });
+  it("does not advance from a visible anchor outside the current filters",async()=>{
+    const readPage=vi.fn(async()=>({records:[],next:null}));
+    const findCandidate=vi.fn(async()=>candidate);
+    const resolveBoundary=vi.fn(async()=>null);
+    await expect(readActiveOpportunityCollection({tenantId,viewer,tenantFacts,page:{afterId:opportunityId,filter:{type:"scholarship",terms:[]}}},{readPage,findCandidate,resolveBoundary,findMembershipAudienceFacts:async()=>facts}))
+      .resolves.toEqual({outcome:"NOT_FOUND"});
+    expect(resolveBoundary).not.toHaveBeenCalled();
+    expect(readPage).not.toHaveBeenCalled();
+  });
+});

@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { isOpportunityBoardFilter, type OpportunityBoardFilter } from "@/domain/opportunities/opportunity-search";
 import { isMembershipAudienceFacts, type MembershipAudienceFacts, type ProfileFieldProvenance } from "@/domain/membership/membership-audience";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { parseOpportunityDraftInput, parseOpportunityApplicationUrl } from "@/domain/opportunities/opportunities";
@@ -403,7 +404,7 @@ function validCursor(cursor: OpportunityCandidateCursor, tenantId: string): bool
   return Number.isFinite(date.getTime()) && date.toISOString() === cursor.deadline.slice(0, 23) + "Z";
 }
 
-export type OpportunityDiscoverCandidateFilter=Readonly<{visibilities:readonly OpportunityRow["visibility"][];audienceFacts:MembershipAudienceFacts|null}>;
+export type OpportunityDiscoverCandidateFilter=Readonly<{visibilities:readonly OpportunityRow["visibility"][];audienceFacts:MembershipAudienceFacts|null;board?:OpportunityBoardFilter}>;
 function opportunityMatchingProvenance(value:ProfileFieldProvenance){
   return value==="self_declared"?eq(opportunityAudienceCriteria.provenancePolicy,"allow_self_declared"):
     value==="institution_verified"||value==="roster_derived"?sql`TRUE`:sql`FALSE`;
@@ -447,12 +448,18 @@ export async function readActiveOpportunityCandidatePage(
 ): Promise<OpportunityCandidatePage> {
   if (!isUuid(tenantId) || !Number.isInteger(limit) || limit < 1 || limit > 50 ||
       (after !== undefined && !validCursor(after, tenantId)) || (filter!==undefined&&(!filter.visibilities.length||filter.visibilities.some(v=>!(["PUBLIC","MEMBERS","VERIFIED_MEMBERS"] as const).includes(v))))) return { records: [], next: null };
+  const board = filter?.board;
+  if (board !== undefined && !isOpportunityBoardFilter(board)) return { records: [], next: null };
+  const terms = board?.terms.map(term => sql`(strpos(lower(normalize(${opportunities.title}, NFC)), ${term}) > 0
+    OR strpos(lower(normalize(${opportunities.providerName}, NFC)), ${term}) > 0)`) ?? [];
   const candidates = database.select({ id: opportunities.id }).from(opportunities)
     .where(and(eq(opportunities.tenantId, tenantId), eq(opportunities.lifecycle, "published"),
       sql`${opportunities.publishAt} <= statement_timestamp()`,
       sql`${opportunities.deadline} > statement_timestamp()`,
       filter===undefined?undefined:inArray(opportunities.visibility,filter.visibilities),
       filter===undefined?undefined:discoverOpportunityAudienceFilter(tenantId,filter.audienceFacts),
+      board?.type ? eq(opportunities.type, board.type) : undefined,
+      ...terms,
       after === undefined ? undefined : sql`(${opportunities.deadline}, ${opportunities.id}) > (${after.deadline}::timestamptz, ${after.id}::uuid)`))
     .orderBy(asc(opportunities.deadline), asc(opportunities.id)).limit(limit + 1);
   const rows = await database.select({

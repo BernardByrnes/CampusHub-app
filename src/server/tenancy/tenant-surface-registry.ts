@@ -3940,6 +3940,16 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["opportunity.local-save"],
   },
   {
+    id: "opportunity.local-read-post",
+    category: "route",
+    implementationPath: "src/app/api/local/opportunity-read/route.ts",
+    operation: "POST",
+    surface: "POST /api/local/opportunity-read",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Exact isolated learner read proof, same origin, fresh signed verified selected Tenant and audience, bounded literal PostgreSQL filter before paging, private no-store.",
+    requiredNegativeTestIds: ["opportunity.local-hosted-read"],
+  },
+  {
     id: "opportunity.local-save-me",
     category: "route",
     implementationPath: "src/app/(student)/me/page.tsx",

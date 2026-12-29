@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { OpportunityCollectionItem } from "@/application/opportunities/read-opportunity";
-import { OPPORTUNITY_TYPES } from "@/domain/opportunities/opportunity-vocabulary";
+import { OPPORTUNITY_TYPES, type OpportunityType } from "@/domain/opportunities/opportunity-vocabulary";
+import { isUuid } from "@/domain/identifiers/uuid";
+import { opportunityBoardType, parseOpportunityBoardFilter } from "@/domain/opportunities/opportunity-search";
 import {
   deadlineLabel,
   normalizeOpportunityKeyword,
@@ -17,6 +19,26 @@ import {
 
 const linkStyle = "inline-flex min-h-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950";
 const fieldStyle = "min-h-11 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950";
+type HostedSearch = Readonly<{
+  keyword: string; afterId: string | null; nextAfterId: string | null;
+  complete: boolean; items: readonly OpportunityCollectionItem[]; unavailable: boolean;
+  needsReload?: boolean;
+}>;
+
+function hostedItems(value: unknown): OpportunityCollectionItem[] | null {
+  if (!Array.isArray(value) || value.length > 20) return null;
+  const items: OpportunityCollectionItem[] = [];
+  for (const row of value) {
+    if (!row || !isUuid(row.id) || typeof row.title !== "string" || typeof row.providerName !== "string" ||
+        typeof row.deadline !== "string" || row.state !== "active") return null;
+    const type = opportunityBoardType(row.type);
+    const deadline = new Date(row.deadline);
+    if (!type || !Number.isFinite(deadline.getTime())) return null;
+    items.push({ id: row.id, type, title: row.title, providerName: row.providerName, deadline, state: "active" });
+  }
+  return items;
+}
+
 const keywordChangeEvent = "campushub:opportunity-keyword";
 const emptyKeyword = () => "";
 const noSubscription = () => () => {};
@@ -39,19 +61,24 @@ function getKeyword(tenantSlug: string,afterId:string|null): string {
     : "";
 }
 
-export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pagination }: {
+export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pagination,hostedType }: {
   items: readonly OpportunityCollectionItem[];
   tenantSlug: string;
   tenantTimezone: string;
   complete: boolean;
   pagination?:Readonly<{afterId:string|null;nextAfterId:string|null}>;
+  hostedType?: OpportunityType | null;
 }) {
   const search = useSearchParams();
   const values = search?.getAll("type") ?? [];
-  const filter = values.length === 1 ? OPPORTUNITY_TYPES.find(type => type === values[0]) ?? "all" : "all";
+  const hosted = hostedType !== undefined;
+  const filter = hosted ? hostedType ?? "all" : values.length === 1 ? opportunityBoardType(values[0]) ?? "all" : "all";
+  const [hostedSearch, setHostedSearch] = useState<HostedSearch | null>(null);
+  const [pending, beginSearch] = useTransition();
   const afterId=pagination?.afterId??null;
-  const readKeyword = useCallback(() => getKeyword(tenantSlug,afterId), [tenantSlug,afterId]);
-  const keyword = useSyncExternalStore(subscribeToKeyword, readKeyword, emptyKeyword);
+  const readKeyword = useCallback(() => hosted ? "" : getKeyword(tenantSlug,afterId), [hosted,tenantSlug,afterId]);
+  const loadedKeyword = useSyncExternalStore(subscribeToKeyword, readKeyword, emptyKeyword);
+  const keyword = hosted ? hostedSearch?.keyword ?? "" : loadedKeyword;
   const searchReady = useSyncExternalStore(noSubscription, hydrated, notHydrated);
   const filterRef = useRef<HTMLSelectElement>(null);
   const keywordRef = useRef<HTMLInputElement>(null);
@@ -76,69 +103,107 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
     window.dispatchEvent(new Event(keywordChangeEvent));
   }
 
+  function searchBoard(text: string, anchor: string | null) {
+    if (pending || hostedType === undefined) return;
+    beginSearch(async () => {
+      const invalid: HostedSearch = { keyword: text, afterId: anchor, nextAfterId: null, complete: false, items: [], unavailable: true };
+      try {
+        const scope = parseOpportunityBoardFilter(hostedType, text);
+        if (!scope?.terms.length) { setHostedSearch(invalid); return; }
+        const response = await fetch("/api/local/opportunity-read", {
+          method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tenant: tenantSlug, type: hostedType, keyword: text, afterId: anchor }),
+        });
+        if (!response.ok) {
+          setHostedSearch({ ...invalid, needsReload:[403,404].includes(response.status) });
+          return;
+        }
+        const result = await response.json();
+        const matching = hostedItems(result?.opportunities);
+        if (!matching || typeof result.complete !== "boolean" ||
+            (result.nextAfterId !== null && !isUuid(result.nextAfterId))) { setHostedSearch(invalid); return; }
+        setHostedSearch({ ...invalid, complete: result.complete, nextAfterId: result.nextAfterId, items: matching, unavailable: false });
+      } catch { setHostedSearch(invalid); }
+    });
+  }
+
   function submitKeyword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!keywordRef.current) return;
     const next = normalizeOpportunityKeyword(keywordRef.current.value);
     keywordRef.current.value = next;
-    updatePresentation(next);
+    if (hosted) {
+      if (next === "") setHostedSearch(null);
+      else searchBoard(next, null);
+    } else updatePresentation(next);
   }
 
   function clearKeyword() {
-    updatePresentation("");
+    if (hosted) setHostedSearch(null);
+    else updatePresentation("");
     if (keywordRef.current) {
       keywordRef.current.value = "";
       keywordRef.current.focus();
     }
   }
 
-  const shown = opportunitiesMatchingKeyword(opportunitiesOfType(items, filter), keyword);
-  const nav=pagination&&(pagination.afterId||pagination.nextAfterId)?<nav aria-label="Opportunity pages" className="mt-6 flex min-w-0 flex-wrap gap-3">
+  const shown = hosted ? hostedSearch?.items ?? items : opportunitiesMatchingKeyword(opportunitiesOfType(items, filter), keyword);
+  const checkedComplete = hostedSearch?.complete ?? complete;
+  const nav = hostedSearch ? (hostedSearch.afterId || hostedSearch.nextAfterId) && !hostedSearch.unavailable &&
+      <nav aria-label="Opportunity search pages" className="mt-6 flex min-w-0 flex-wrap gap-3">
+        {hostedSearch.afterId && <button type="button" disabled={pending} onClick={()=>searchBoard(keyword,null)} className={linkStyle+" border border-slate-300 bg-white px-3"}>First search page</button>}
+        {hostedSearch.nextAfterId && <button type="button" disabled={pending} onClick={()=>searchBoard(keyword,hostedSearch.nextAfterId)} className={linkStyle+" border border-slate-300 bg-white px-3"}>More matching opportunities</button>}
+      </nav>
+    : pagination&&(pagination.afterId||pagination.nextAfterId)?<nav aria-label="Opportunity pages" className="mt-6 flex min-w-0 flex-wrap gap-3">
     {pagination.afterId&&<Link href={opportunityListHref(tenantSlug,filter)} prefetch={false} className={linkStyle+" border border-slate-300 bg-white px-3"}>First page</Link>}
     {pagination.nextAfterId&&<Link href={opportunityListHref(tenantSlug,filter,pagination.nextAfterId)} prefetch={false} className={linkStyle+" border border-slate-300 bg-white px-3"}>More opportunities</Link>}
   </nav>:null;
-  if (items.length === 0) {
+  if (!hosted && items.length === 0) {
     return <><p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">
       {complete ? (afterId?"No more active opportunities on this page.":"No active opportunities are available to you right now.") : "No eligible opportunities were found in the checked results."}
     </p>{nav}</>;
   }
 
-  return <section aria-label="Available opportunities" className="mt-6">
-    <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+  return <section aria-label="Available opportunities" aria-busy={pending} className="mt-6">
+    <div className={hosted?"min-w-0":"grid min-w-0 gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"}>
       <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="min-w-0">
-        <label htmlFor="opportunity-keyword" className="block text-sm font-semibold text-slate-800">Search loaded opportunities</label>
+        <label htmlFor="opportunity-keyword" className="block text-sm font-semibold text-slate-800">{hosted ? "Search the opportunity board" : "Search loaded opportunities"}</label>
         <div className="mt-2 flex min-w-0 flex-wrap gap-2">
           <input ref={keywordRef} id="opportunity-keyword" type="search" maxLength={OPPORTUNITY_KEYWORD_LIMIT}
-            aria-describedby="opportunity-keyword-help" disabled={!searchReady} className={fieldStyle + " grow basis-36"} />
-          <button type="submit" disabled={!searchReady} className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:opacity-60">Search</button>
+            aria-describedby="opportunity-keyword-help" disabled={!searchReady || pending} className={fieldStyle + " grow basis-36"} />
+          <button type="submit" disabled={!searchReady || pending} className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:opacity-60">Search</button>
         </div>
-        <p id="opportunity-keyword-help" className="mt-2 text-sm text-slate-600">Search by title or provider.{pagination?" Search and type filters apply to this page.":""}</p>
+        <p id="opportunity-keyword-help" className="mt-2 text-sm text-slate-600">Search by title or provider.{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
       </form>
-      <div className="min-w-0">
+      {!hosted && <div className="min-w-0">
         <label htmlFor="opportunity-type-filter" className="block text-sm font-semibold text-slate-800">Filter loaded opportunities by type</label>
         <select ref={filterRef} id="opportunity-type-filter" className={fieldStyle + " mt-2"}
           value={filter} onChange={event => updatePresentation(keyword, event.target.value)}>
           <option value="all">All types</option>
           {OPPORTUNITY_TYPES.map(type => <option key={type} value={type}>{opportunityLabels[type]}</option>)}
         </select>
-      </div>
+      </div>}
     </div>
     <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3">
-      <p role="status" className="text-sm text-slate-700">{shown.length} shown{complete ? "" : " in checked results"}</p>
-      {keyword && <button type="button" onClick={() => clearKeyword()} className={linkStyle}>Clear search</button>}
+      <p role="status" className="text-sm text-slate-700">{pending ? "Searching…" : hostedSearch?.unavailable ? "Search unavailable." : shown.length+" shown"+(checkedComplete ? "" : " in checked results")}</p>
+      {keyword && !hostedSearch?.needsReload && <button type="button" disabled={pending} onClick={() => clearKeyword()} className={linkStyle}>Clear search</button>}
     </div>
-    <noscript><p className="mt-2 text-sm text-slate-600">Search and changing the filter require JavaScript. <Link href={opportunityListHref(tenantSlug,undefined,afterId)} className="underline">Show all loaded types</Link>.</p></noscript>
+    <noscript><p className="mt-2 text-sm text-slate-600">{hosted ? "Search requires JavaScript. The type filter is still available." : <>Search and changing the filter require JavaScript. <Link href={opportunityListHref(tenantSlug,undefined,afterId)} className="underline">Show all loaded types</Link>.</>}</p></noscript>
+    {hostedSearch && !hostedSearch.complete && !hostedSearch.unavailable && <p role="status" className="mt-4 text-sm text-slate-700">Search may be incomplete. Not all matches could be checked.</p>}
     {shown.length === 0 ? <div className="mt-5 rounded-xl border border-slate-200 bg-white p-5">
-      <p className="text-slate-700">No matching opportunities in the loaded list.</p>
-      {filter !== "all" && <button type="button" onClick={() => {
+      <p className="text-slate-700">{hostedSearch?.needsReload ? "Open the board again to confirm your session." : hostedSearch?.unavailable ? "Try your search again with up to eight words."
+          : hosted ? "No matching opportunities in the checked results." : "No matching opportunities in the loaded list."}</p>
+      {hostedSearch?.needsReload && <Link href={opportunityListHref(tenantSlug,filter)} prefetch={false} className={linkStyle+" mt-2"}>Open opportunity board</Link>}
+        {!hosted && filter !== "all" && <button type="button" onClick={() => {
         updatePresentation(keyword, "all");
         filterRef.current?.focus();
       }} className={linkStyle + " mt-2"}>Show all types</button>}
     </div> : <ul className="mt-5 space-y-4">
       {shown.map(item => <li key={item.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{opportunityLabels[item.type]}</p>
-        <h2 className="mt-1 text-xl font-semibold wrap-anywhere"><Link className={linkStyle}
-          href={pagination?opportunityListHref(tenantSlug,filter,afterId).replace("/opportunities?","/opportunities/"+encodeURIComponent(item.id)+"?"):"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)}>{item.title}</Link></h2>
+        <h2 className="mt-1 text-xl font-semibold wrap-anywhere"><Link className={linkStyle} prefetch={hosted ? false : undefined}
+          href={pagination?opportunityListHref(tenantSlug,filter,hostedSearch ? null : afterId).replace("/opportunities?","/opportunities/"+encodeURIComponent(item.id)+"?"):"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)}>{item.title}</Link></h2>
         <p className="text-sm text-slate-700 wrap-anywhere">{item.providerName}</p>
         <p className="mt-4 text-sm font-medium text-slate-700">Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline, tenantTimezone)}</time></p>
       </li>)}

@@ -6,6 +6,7 @@ import { evaluatePublicationAudience, isPublicationAudienceDefinition } from "@/
 import { isMembershipAudienceFacts, type MembershipAudienceFacts } from "@/domain/membership/membership-audience";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { opportunityDeadlineTreatment, parseOpportunityDraftInput, type OpportunityType } from "@/domain/opportunities/opportunities";
+import { isOpportunityBoardFilter, matchesOpportunityBoardFilter, type OpportunityBoardFilter } from "@/domain/opportunities/opportunity-search";
 import type { OpportunityReadRecord, OpportunityCandidatePage, OpportunityCandidateCursor, OpportunityDiscoverCandidateFilter } from "@/server/repositories/opportunity-repository";
 
 export type OpportunityDetail = Readonly<{
@@ -117,10 +118,12 @@ function validInternalOpportunityCursor(value:OpportunityCandidateCursor,tenantI
 /** Bounded server-side collection, raw internal cursor never public. Scan past
  * ineligible candidates. An exhausted budget is explicit, not a false empty
  * collection. Raw candidate boundaries never leave the service. */
-export async function readActiveOpportunityCollection(input: ReadScope&Readonly<{page?:Readonly<{afterId:string|null}>}>, dependencies: CollectionDependencies): Promise<CollectionResult> {
+export async function readActiveOpportunityCollection(input: ReadScope&Readonly<{page?:Readonly<{afterId:string|null;filter?:OpportunityBoardFilter}>}>, dependencies: CollectionDependencies): Promise<CollectionResult> {
   if (!validScope(input)) return notFound;
   if(input.page!==undefined){
     if(input.viewer.kind!=="membership"||(input.page.afterId!==null&&!isUuid(input.page.afterId))||!dependencies.findCandidate||!dependencies.resolveBoundary)return notFound;
+    const board=input.page.filter;
+    if(board!==undefined&&!isOpportunityBoardFilter(board))return notFound;
     const tenantId=input.tenantId,viewer=input.viewer;
     const visibilities=RESOURCE_VISIBILITIES.filter(visibility=>authorizeResourceReadBeforeAudience({viewer,resource:{resourceId:tenantId,tenantId,tenantStatus:input.tenantFacts.tenantStatus,visibility,readable:true,publicSurfacePermitted:input.tenantFacts.publicSurfacePermitted,onLeaveReadEnabled:input.tenantFacts.onLeaveReadEnabled,alumniPublicReadEnabled:input.tenantFacts.alumniPublicReadEnabled,archiveNoticeState:input.tenantFacts.archiveNoticeState}}).allowed);
     if(!visibilities.length)return notFound;
@@ -132,7 +135,7 @@ export async function readActiveOpportunityCollection(input: ReadScope&Readonly<
       const id=input.page.afterId,record=await dependencies.findCandidate(tenantId,id);
       if(!record)return notFound;
       const anchor=await authorizeCandidate({...input,opportunityId:id},record,findFacts);
-      if(anchor.outcome!=="FOUND"||anchor.opportunity.state!=="active")return notFound;
+      if(anchor.outcome!=="FOUND"||anchor.opportunity.state!=="active"||(board&&!matchesOpportunityBoardFilter(anchor.opportunity,board)))return notFound;
       const cursor=await dependencies.resolveBoundary(tenantId,id,record.opportunity.version);
       if(!cursor||!validInternalOpportunityCursor(cursor,tenantId)||cursor.id!==id)return notFound;
       after=cursor;
@@ -143,14 +146,14 @@ export async function readActiveOpportunityCollection(input: ReadScope&Readonly<
     // Bounded healthy audience selection occurs in PostgreSQL. Continue only
     // over internal scan cursors; no hidden identifier can become a public link.
     for(let i=0;i<4;i++){
-      const batch=await dependencies.readPage(tenantId,40,after,{visibilities,audienceFacts:facts});
+      const batch=await dependencies.readPage(tenantId,40,after,{visibilities,audienceFacts:facts,...(board?{board}:{})});
       if(batch.records.length>40)return notFound;
       for(const record of batch.records){
         const id=record.opportunity.id;
         if(!isUuid(id)||record.opportunity.tenantId!==tenantId||seen.has(id))return notFound;
         seen.add(id);
         const result=await authorizeCandidate({...input,opportunityId:id},record,findFacts);
-        if(result.outcome!=="FOUND"||result.opportunity.state!=="active")continue;
+        if(result.outcome!=="FOUND"||result.opportunity.state!=="active"||(board&&!matchesOpportunityBoardFilter(result.opportunity,board)))continue;
         const {type,title,providerName,deadline,state}=result.opportunity;
         items.push({id,type,title,providerName,deadline,state});if(items.length===21)break;
       }

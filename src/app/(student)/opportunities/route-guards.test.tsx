@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/server/auth/actions", () => ({ signOutAction: vi.fn() }));
 
 const read = vi.hoisted(() => vi.fn());
+const staged = vi.hoisted(() => ({ enabled: false }));
+vi.mock("@/server/opportunities/local-hosted-opportunity-mode", () => ({ isLocalHostedOpportunityReadMode: () => staged.enabled }));
 vi.mock("@/server/opportunities/read-student-opportunities", () => ({ readStudentOpportunities: read }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 const search = vi.hoisted(() => vi.fn(() => new URLSearchParams()));
@@ -88,4 +90,27 @@ it("carries only authorized list page links and safe detail return hints",async(
   expect(renderToStaticMarkup(await DetailRoute({params,searchParams:Promise.resolve({tenant:"campus-a",after:anchor,type:"internship"})}))).toContain("/opportunities?tenant=campus-a&amp;type=internship&amp;after="+anchor);
   read.mockResolvedValue({status:"INVALID_PAGE",...campus});
   expect(renderToStaticMarkup(await ListRoute({searchParams:Promise.resolve({tenant:"campus-a",after:["a","b"]})}))).toContain("Restart opportunity list");
+});
+
+describe("exact local fictional Opportunity presentation",()=>{
+  beforeEach(()=>{read.mockReset();search.mockReturnValue(new URLSearchParams());});
+  it("presents the server-side type filter, honest search scope, and contained nav",async()=>{
+    staged.enabled=true;
+    try{
+      read.mockResolvedValue({status:"COLLECTION",...campus,hostedReadOnly:true,opportunities:[item],complete:true,pagination:{afterId:null,nextAfterId:id}});
+      const html=renderToStaticMarkup(await ListRoute({searchParams:Promise.resolve({tenant:"campus-a",type:"internship",q:"ignored"})}));
+      expect(read).toHaveBeenCalledExactlyOnceWith({expectedTenantSlug:"campus-a",page:{afterId:null,type:"internship"}});
+      expect(html).toContain("Fictional test opportunities");
+      expect(html).toContain("Searches available listings across all pages");
+      expect(html).toContain("Apply type filter");
+      expect(html).toContain("?tenant=campus-a&amp;type=internship&amp;after="+id);
+      expect(html).not.toMatch(/Filter loaded opportunities|Play Daily Quiz|Sports Fixtures|ignored/);
+    }finally{staged.enabled=false;}
+  });
+  it("labels fictional details and does not render real application actions",async()=>{
+    read.mockResolvedValue({status:"DETAIL",...campus,hostedReadOnly:true,opportunity:detail});
+    const html=renderToStaticMarkup(await DetailRoute({params}));
+    expect(html).toContain("This listing is fictional");
+    expect(html).not.toMatch(/example\.org|Continue to external application|Application method|Save opportunity/);
+  });
 });

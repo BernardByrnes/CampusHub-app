@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { readStudentOpportunities } from "./read-student-opportunities";
 import type { StudentHomeContextResult } from "@/server/context/student-home-context";
 
+const hostedMode=vi.hoisted(()=>({enabled:false}));
+vi.mock("./local-hosted-opportunity-mode",()=>({isLocalHostedOpportunityReadMode:()=>hostedMode.enabled}));
+
 const tenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const membershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const opportunityId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -86,4 +89,34 @@ it("binds page scope after authentication and refuses malformed or unresolved vi
   expect(deps.collection).toHaveBeenCalledWith(expect.objectContaining({tenantId,page:{afterId:opportunityId}}));
   deps.collection.mockResolvedValueOnce({outcome:"NOT_FOUND"});
   expect(await readStudentOpportunities({page:{afterId:opportunityId}},deps)).toMatchObject({status:"INVALID_PAGE"});
+});
+
+describe("local-only learner Opportunity reads",()=>{
+  it("uses fresh hosted context, binds type plus text to the collection, and never calls the other reader",async()=>{
+    hostedMode.enabled=true;
+    try{
+      const deps=setup();
+      deps.collection.mockResolvedValue({outcome:"FOUND",opportunities:[],complete:true,nextAfterId:null});
+      const result=await readStudentOpportunities({expectedTenantSlug:"campus-a",page:{afterId:null,type:"scholarship",keyword:"campus lab"}},deps);
+      expect(result).toMatchObject({status:"COLLECTION",hostedReadOnly:true,pagination:{afterId:null,nextAfterId:null}});
+      expect(deps.resolveContext).toHaveBeenCalledExactlyOnceWith({mode:"current",expectedTenantSlug:"campus-a"},undefined,{localHostedReadOnly:true});
+      expect(deps.collection).toHaveBeenCalledWith(expect.objectContaining({page:{afterId:null,filter:{type:"scholarship",terms:["campus","lab"]}}}));
+      expect(deps.detail).not.toHaveBeenCalled();
+    }finally{hostedMode.enabled=false;}
+  });
+  it("redacts fictional application information even after authorizing the detail",async()=>{
+    hostedMode.enabled=true;
+    try{
+      const deps=setup();
+      deps.detail.mockResolvedValue({outcome:"FOUND",opportunity:{id:opportunityId,type:"internship",title:"Practice role",applicationUrl:"https://example.invalid/apply",applicationMethod:"Use an external form",state:"active"}});
+      const result=await readStudentOpportunities({opportunityId},deps);
+      expect(result).toMatchObject({status:"DETAIL",hostedReadOnly:true,opportunity:{id:opportunityId,title:"Practice role"}});
+      expect(JSON.stringify(result)).not.toContain("application");
+    }finally{hostedMode.enabled=false;}
+  });
+  it("does not run a server-wide text search when the exact mode is disabled",async()=>{
+    const deps=setup();
+    expect(await readStudentOpportunities({page:{afterId:null,keyword:"campus"}},deps)).toMatchObject({status:"DENIED"});
+    expect(deps.createReaders).not.toHaveBeenCalled();
+  });
 });
