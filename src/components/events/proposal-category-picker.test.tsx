@@ -56,7 +56,7 @@ describe("Campus Print V2 proposal adapter preserves the native governed form",(
 
   it("the real editor uses the adapter and preserves the existing pending/action field shape",()=>{
     const html=renderToStaticMarkup(createElement(LocalProposalEditor,{
-      action:async()=> "idle",campuses:[{id:"11111111-1111-4111-8111-111111111111",label:"Fictional campus"}],
+      action:async()=> "idle" as const,campuses:[{id:"11111111-1111-4111-8111-111111111111",label:"Fictional campus"}],
       submitLabel:"Submit for review",timeZone:"Africa/Kampala",
     }));
     expect(radios(html)).toHaveLength(7);
