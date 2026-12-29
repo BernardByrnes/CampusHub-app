@@ -2575,6 +2575,16 @@ export const tenantSurfaceRegistry = [
     operation: "default",
   },
   {
+    id: "student.presentation.layout.route",
+    category: "route",
+    implementationPath: "src/app/(student)/layout.tsx",
+    surface: "Persistent neutral student route layout",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Public-only generic brand and two current-context navigation destinations outside Suspense, hidden on settled pages; renders children unchanged and contains no previous user, tenant, session, permission, data lookup or authority. Each destination and action revalidates current context independently.",
+    requiredNegativeTestIds: ["home.collection", "events.student-routes"],
+    operation: "default",
+  },
+  {
     id: "home.loading.route",
     category: "route",
     implementationPath: "src/app/(student)/loading.tsx",
