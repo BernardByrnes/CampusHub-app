@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readStudentOpportunities } from "./read-student-opportunities";
+import { readStudentOpportunities, readHostedOpportunityHomePreview } from "./read-student-opportunities";
 import type { StudentHomeContextResult } from "@/server/context/student-home-context";
 
 const hostedMode=vi.hoisted(()=>({enabled:false}));
@@ -119,4 +119,24 @@ describe("local-only learner Opportunity reads",()=>{
     expect(await readStudentOpportunities({page:{afterId:null,keyword:"campus"}},deps)).toMatchObject({status:"DENIED"});
     expect(deps.createReaders).not.toHaveBeenCalled();
   });
+});
+
+it("reads one Home preview only from same fresh trusted learner request, no second auth",async()=>{
+ const d=setup(),facts={findMembershipAudienceFactsByIdForTenant:vi.fn().mockResolvedValue(null)};
+ const req={...ready.request,sameRequestAudienceReader:facts};
+ const active={id:opportunityId,title:"Fictional opportunity",state:"active"};
+ d.collection.mockResolvedValue({outcome:"FOUND",opportunities:[active],complete:true,nextAfterId:null});
+ hostedMode.enabled=true;
+ try{
+  expect(await readHostedOpportunityHomePreview(req,d.createReaders)).toEqual(active);
+  expect(d.createReaders).toHaveBeenCalledExactlyOnceWith(facts);
+  expect(d.collection).toHaveBeenCalledExactlyOnceWith({tenantId,viewer:{kind:"membership",context:req.context},tenantFacts:req.tenantFacts,page:{afterId:null}});
+  expect(d.resolveContext).not.toHaveBeenCalled();
+  d.createReaders.mockClear();
+  expect(await readHostedOpportunityHomePreview({...req,context:{...req.context,membershipStatus:"suspended"}},d.createReaders)).toBeNull();
+  expect(await readHostedOpportunityHomePreview({...req,context:{...req.context,tenantId:otherId}},d.createReaders)).toBeNull();
+  expect(await readHostedOpportunityHomePreview(ready.request,d.createReaders)).toBeNull();
+  expect(d.createReaders).not.toHaveBeenCalled();
+ }finally{hostedMode.enabled=false}
+ expect(await readHostedOpportunityHomePreview(req,d.createReaders)).toBeNull();
 });

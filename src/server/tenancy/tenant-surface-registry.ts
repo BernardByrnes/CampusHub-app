@@ -3890,6 +3890,16 @@ export const tenantSurfaceRegistry = [
     operation: "readStudentOpportunities",
   },
   {
+    id: "opportunity.local-hosted-home-preview",
+    category: "application_service",
+    implementationPath: "src/server/opportunities/read-student-opportunities.ts",
+    operation: "readHostedOpportunityHomePreview",
+    surface: "readHostedOpportunityHomePreview",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Local-only learner entry gate; scope from current trusted request, not client hints; canonical bounded reader and same-request audience facts.",
+    requiredNegativeTestIds:["opportunity.local-hosted-home-preview"],
+  },
+  {
     id: "opportunity.local-save-fixture",
     category: "application_service",
     implementationPath: "src/server/opportunities/local-save-fixture.ts",

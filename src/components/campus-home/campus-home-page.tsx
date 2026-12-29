@@ -36,6 +36,7 @@ export function CampusHomePage({
   showLocalReports = false,
   showLocalPrivacy = false,
   localReadOnlyProof = false,
+  showLocalHostedOpportunities = false,
   remoteHostedProof = false,
 }: Readonly<{
   tenantSlug: string;
@@ -57,6 +58,7 @@ export function CampusHomePage({
   showLocalReports?: boolean;
   showLocalPrivacy?: boolean;
   localReadOnlyProof?: boolean;
+  showLocalHostedOpportunities?: boolean;
   remoteHostedProof?: boolean;
 }>) {
   return (
@@ -102,9 +104,10 @@ export function CampusHomePage({
           showLocalPlay={showLocalPlay}
           showLocalSave={showLocalSave}
           localReadOnlyProof={localReadOnlyProof}
+          showLocalHostedOpportunities={showLocalHostedOpportunities}
         />
 
-        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Campus Home, Events and your profile are read-only in this rehearsal.</p>}
+        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} {showLocalHostedOpportunities?'Campus Home, Events, Opportunities, Notifications and your profile are read-only in this rehearsal.':'Campus Home, Events and your profile are read-only in this rehearsal.'}</p>}
         <div className={browseUpdates || returnCursor !== undefined ? "feed-intro" : "cover"}>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
             {campusHomeContent.campus.eyebrow}

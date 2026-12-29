@@ -3505,6 +3505,13 @@ export const tenantIsolationProbeRegistry: Readonly<
     expect(response.status).toBe(404);
     expect(response.headers.get("Cache-Control")).toContain("no-store");
   },
+  "opportunity.local-hosted-home-preview": async () => {
+    const {readHostedOpportunityHomePreview}=await import("@/server/opportunities/read-student-opportunities");
+    const load=vi.fn();
+    const request={context:{tenantId:"foreign-campus",membershipId:"foreign-member",identitySubjectId:"fixture-user",tenantStatus:"active",membershipStatus:"verified",assuranceLevel:"L2"},tenantFacts:{tenantId:"other-campus",tenantStatus:"active",publicSurfacePermitted:false,onLeaveReadEnabled:false,alumniPublicReadEnabled:false},tenantDisplayName:"Fictional",tenantTimezone:"Africa/Kampala"} as const;
+    expect(await readHostedOpportunityHomePreview(request,load)).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  },
   "opportunity.local-hosted-read": async () => {
     const { localHostedOpportunityOrigin } = await import("@/server/opportunities/local-hosted-opportunity-mode");
     expect(localHostedOpportunityOrigin({ NODE_ENV: "production", CAMPUSHUB_HOSTED_TEST_MODE: "remote-proof" })).toBeNull();

@@ -41,6 +41,25 @@ async function createReaders(scopedAudience?: CampusHomeRequest["sameRequestAudi
   };
 }
 
+
+/** Bounded Home projection from the same fresh trusted request, local learner proof only.
+ * This helper is not a route and must never receive client-supplied context.
+ */
+export async function readHostedOpportunityHomePreview(request: CampusHomeRequest, loadReaders: typeof createReaders = createReaders) {
+  if (!isLocalHostedOpportunityReadMode()) return null;
+  const {context,tenantFacts,sameRequestAudienceReader}=request;
+  if (!isUuid(context.tenantId)||!isUuid(context.membershipId)||context.tenantId!==tenantFacts.tenantId||
+      context.tenantStatus!=="active"||tenantFacts.tenantStatus!=="active"||context.membershipStatus!=="verified"||
+      !sameRequestAudienceReader) return null;
+  try{
+    const readers=await loadReaders(sameRequestAudienceReader);
+    const result=await readers.collection({tenantId:context.tenantId,viewer:{kind:"membership",context},tenantFacts,page:{afterId:null}});
+    if(result.outcome!=="FOUND"||result.nextAfterId===undefined)return null;
+    const item=result.opportunities[0];
+    return item&&item.state==="active"?item:null;
+  }catch{return null;}
+}
+
 /** Only authenticated, selected-Tenant student context can reach readers.
  * Query fields are hints/identifiers, never identity or authority. */
 export async function readStudentOpportunities(query: Query, dependencies?: Dependencies) {

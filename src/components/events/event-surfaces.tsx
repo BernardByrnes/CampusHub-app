@@ -103,6 +103,7 @@ export function EventsPage({
   pagination,
   ownResponses,
   localReadOnlyProof = false,
+  showLocalHostedOpportunities = false,
   remoteHostedProof = false,
   now,
   tenantSlug,
@@ -118,6 +119,7 @@ export function EventsPage({
   pagination?:Readonly<{afterId:string|null;nextAfterId:string|null;complete:boolean}>;
   ownResponses?: ListedOwnEventResponses;
   localReadOnlyProof?: boolean;
+  showLocalHostedOpportunities?: boolean;
   remoteHostedProof?: boolean;
   now: Date;
   tenantSlug: string;
@@ -191,7 +193,7 @@ export function EventsPage({
           </div>
         </header>
 
-        <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" localReadOnlyProof={localReadOnlyProof} />
+        <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" localReadOnlyProof={localReadOnlyProof} showLocalHostedOpportunities={showLocalHostedOpportunities} />
         {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p>}
         <h1 className="text-4xl font-semibold tracking-tight"><Icon name="events" />{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">

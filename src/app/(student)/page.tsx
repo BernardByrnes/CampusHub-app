@@ -92,8 +92,13 @@ function futureDate(value: unknown, now: Date): value is Date {
   return value instanceof Date && Number.isFinite(value.getTime()) && value >= now;
 }
 
-async function readOpportunityHighlight(tenantSlug: string, trustedRequest: CampusHomeRequest, now: Date): Promise<CampusHomeHighlight | null> {
+async function readOpportunityHighlight(tenantSlug: string, trustedRequest: CampusHomeRequest, now: Date, learnerReadOnly = false): Promise<CampusHomeHighlight | null> {
   try {
+    if(learnerReadOnly){
+      const {readHostedOpportunityHomePreview}=await import("@/server/opportunities/read-student-opportunities");
+      const item=await readHostedOpportunityHomePreview(trustedRequest);
+      return item&&isUuid(item.id)&&nonEmpty(item.title)&&futureDate(item.deadline,now)?{kind:"opportunity",id:item.id,title:item.title,at:item.deadline}:null;
+    }
     const { readStudentOpportunities } = await import("@/server/opportunities/read-student-opportunities");
     const result = await readStudentOpportunities({ expectedTenantSlug: tenantSlug });
     // Only the existing scoped, current-session collection projection is eligible.
@@ -149,16 +154,17 @@ async function loadHomeHighlights(
   trustedRequest: CampusHomeRequest,
   feed: Extract<CampusHomeFeedResult, { outcome: "READY" }>,
   localReadOnlyProof = false,
+  learnerReadOnly = false,
 ): Promise<readonly CampusHomeHighlight[]> {
   const now = new Date();
   const event = Array.isArray(feed.events) ? feed.events.find((item) =>
     item && !item.past && (item.lifecycle === "published" || item.lifecycle === "postponed") &&
     isUuid(item.id) && nonEmpty(item.title) && futureDate(item.startsAt, now),
   ) : undefined;
-  if (localReadOnlyProof) return event ? [{ kind: "event", id: event.id, title: event.title, at: event.startsAt }] : [];
+  if (localReadOnlyProof && !learnerReadOnly) return event ? [{ kind: "event", id: event.id, title: event.title, at: event.startsAt }] : [];
   const [opportunity, sports] = await Promise.all([
-    readOpportunityHighlight(tenantSlug, trustedRequest, now),
-    readSportsHighlight(trustedRequest, now),
+    readOpportunityHighlight(tenantSlug, trustedRequest, now, learnerReadOnly),
+    learnerReadOnly ? null : readSportsHighlight(trustedRequest, now),
   ]);
   return [
     ...(event ? [{ kind: "event" as const, id: event.id, title: event.title, at: event.startsAt }] : []),
@@ -226,6 +232,7 @@ export default async function StudentHomePage({
 
   const hostedProof=readHostedStudentProofContract(process.env);
   const localReadOnlyProof=hostedProof!==null;
+  const learnerReadOnly=hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true;
   const browse = browseCampusUpdates(query?.view);
   const publicationQuery = browse ? normalizeCampusUpdatesQuery(query?.q) : "";
   const result = await loadCampusHomeFeed(access.request, cursor ?? null, browse);
@@ -244,15 +251,17 @@ export default async function StudentHomePage({
   const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
   const poll=localPollFixture(),ownPoll=poll?.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
   const localSponsorCard=sponsorship&&access.request.context.assuranceLevel==="L1"&&cursor===undefined?await sponsorship.readLocalStudentSponsor(access.tenantSlug):null;
-  const unread=hostedProof?.mode==="local"&&"learnerReadOnly" in hostedProof&&hostedProof.learnerReadOnly===true
-    ? await (await import("@/server/notifications/hosted-fictional-inbox")).readHostedFictionalInboxBell(access.request)
-    : localNotificationCentrePlans()?await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug):null;
+  const [unread,highlights]=await Promise.all([learnerReadOnly
+    ? import("@/server/notifications/hosted-fictional-inbox").then(m=>m.readHostedFictionalInboxBell(access.request))
+    : localNotificationCentrePlans()?import("@/server/notifications/local-notifications").then(m=>m.readLocalNotificationBell(access.tenantSlug)):null,
+    !browse && cursor===undefined ? loadHomeHighlights(access.tenantSlug,access.request,result,localReadOnlyProof,learnerReadOnly) : []]);
   const profilePlan=localProfileFixture()?.plans.find(plan=>plan.tenantSlug===access.tenantSlug&&plan.tenantId===access.request.context.tenantId&&
     plan.membershipId===access.request.context.membershipId&&plan.studentId===access.request.context.identitySubjectId);
   const affiliation=localAffiliationFixture(),ownAffiliation=affiliation?.integrated&&affiliation.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
   return (
     <CampusHomePage
       localReadOnlyProof={localReadOnlyProof}
+      showLocalHostedOpportunities={learnerReadOnly}
       remoteHostedProof={hostedProof?.mode==='remote'}
       tenantSlug={access.tenantSlug}
       tenantDisplayName={result.tenantDisplayName}
@@ -271,7 +280,7 @@ export default async function StudentHomePage({
       returnCursor={cursor ?? undefined}
       browseUpdates={browse}
       publicationQuery={publicationQuery}
-      highlights={!browse && cursor === undefined ? await loadHomeHighlights(access.tenantSlug, access.request, result, localReadOnlyProof) : []}
+      highlights={highlights}
     />
   );
 }
