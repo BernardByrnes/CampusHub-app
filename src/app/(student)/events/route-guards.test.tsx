@@ -451,15 +451,17 @@ describe("Student Event route trusted-context guards", () => {
     expect(state.ownParticipationCalls).toEqual([]);
   });
 
-  it("streams authorized Event details while the own-participation read is pending", async () => {
+  it("streams authorized ongoing Event details while the own-participation read is pending", async () => {
     state.access = readyAccess();
-    const startsAt = new Date("2099-12-01T08:30:00.000Z");
+    const observed = Date.now();
+    const startsAt = new Date(observed - 60 * 60 * 1000);
     state.detailResult = {
       outcome: "FOUND",
       event: {
         ...eventProjection,
         rsvpEnabled: true,
         startsAt,
+        endsAt: new Date(observed + 60 * 60 * 1000),
       },
     };
     let resolveOwnParticipation: ((value: unknown) => void) | undefined;
