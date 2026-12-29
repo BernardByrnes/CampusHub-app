@@ -15,11 +15,13 @@ export default async function ReportsAdmin({searchParams}:{searchParams?:Promise
  const hint=typeof q?.tenant==="string"?q.tenant:q?.tenant===undefined?undefined:"";
  const data=await readLocalModerationView(await headers(),hint,"admin");if(!data)notFound();
  const tenant=data.tenant,pending=data.rows.filter(r=>r.status==="pending"),closed=data.rows.filter(r=>r.status!=="pending");
+ const seriousPanel=process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"?await import("@/components/opportunities/serious-report-panels"):null;
+ const seriousRows=seriousPanel?await (await import("@/server/opportunities/local-serious-report")).readSeriousCases(await headers(),tenant,"admin"):null;
  return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10"><div className="mx-auto max-w-4xl">
  <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm">{data.label} · {data.kind==="primary"?"Primary":"Alternate"} fictional administrator</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold">Reports</h1><p className="mt-2 rounded bg-amber-50 p-3 text-sm leading-6 text-amber-950">Fictional local queue. Reporter identities, private notes and contact details are not shown. Conflicts are excluded from your queue. No live moderation or urgent safety handling.</p>
- {process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"?await (await import("@/components/opportunities/serious-report-panels")).SeriousCasePanel({tenant,role:"admin"}):null}
-  <LocalReportReferenceLookup key={tenant} visibleReferences={data.rows.map(r=>r.caseId)}/>
+ <LocalReportReferenceLookup key={tenant} visibleReferences={data.rows.map(r=>r.caseId)} visibleSeriousReferences={seriousRows?.map(r=>r.caseId)}/>
+ {seriousPanel?await seriousPanel.SeriousCasePanel({tenant,role:"admin",visibleRows:seriousRows}):null}
  <section className="my-6"><h2 className="text-xl font-semibold">{process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"?"Pending ordinary reports":"Pending reports"} ({pending.length})</h2>{!pending.length?<p role="status" className="mt-3 rounded-lg bg-white p-3 text-sm">{process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"?"No eligible pending ordinary reports.":"No eligible pending reports."}</p>:<ul className="mt-3 grid gap-4">{pending.map(r=>{
  const caseId=r.caseId,version=r.version;
  async function dismiss(_previous:State,form:FormData):Promise<State>{"use server";const v=localModerationFields(form,["reason","confirm"]);if(!v)return "invalid";return actLocalModeration(await headers(),{kind:"decision",tenant,caseId,version,action:"dismiss",reason:v.reason,confirm:v.confirm==="yes"})}

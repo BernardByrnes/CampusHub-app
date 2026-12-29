@@ -12,26 +12,27 @@ export type LocalReportLookupResult =
   | { kind: "missing" }
   | { kind: "match"; headingId: string };
 
-export function findVisibleReportReference(raw: string, visibleReferences: readonly string[]): LocalReportLookupResult {
+export function findVisibleReportReference(raw: string, visibleReferences: readonly string[], visibleSeriousReferences: readonly string[] = []): LocalReportLookupResult {
   if (raw.length > 64) return { kind: "invalid" };
   const reference = raw.trim().toLowerCase();
   if (!referencePattern.test(reference)) return { kind: "invalid" };
-  return visibleReferences.includes(reference)
-    ? { kind: "match", headingId: `local-report-${reference}` }
-    : { kind: "missing" };
+  const ordinary = visibleReferences.includes(reference);
+  const serious = visibleSeriousReferences.includes(reference);
+  // Never infer a different scope or select an ambiguous case.
+  return ordinary === serious ? { kind: "missing" } : { kind: "match", headingId: `${serious ? "local-serious-report" : "local-report"}-${reference}` };
 }
 
-export function LocalReportReferenceLookup({ visibleReferences }: Readonly<{ visibleReferences: readonly string[] }>) {
+export function LocalReportReferenceLookup({ visibleReferences, visibleSeriousReferences = [] }: Readonly<{ visibleReferences: readonly string[]; visibleSeriousReferences?: readonly string[] }>) {
   const hydrated = useSyncExternalStore(subscribe, client, server);
   const inputId = useId();
   const [value, setValue] = useState("");
   const [message, setMessage] = useState("");
 
-  if (!hydrated || visibleReferences.length === 0) return null;
+  if (!hydrated || (visibleReferences.length === 0 && visibleSeriousReferences.length === 0)) return null;
 
   function lookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const match = findVisibleReportReference(value, visibleReferences);
+    const match = findVisibleReportReference(value, visibleReferences, visibleSeriousReferences);
     if (match.kind === "invalid") {
       setMessage("Enter the full report reference.");
       return;

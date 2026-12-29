@@ -17,6 +17,13 @@ describe("local Reports reference lookup", () => {
     expect(findVisibleReportReference(own, [])).toEqual({ kind: "missing" });
   });
 
+  it("finds an already visible financial-harm case using its separate heading and never resolves ambiguous references", () => {
+    expect(findVisibleReportReference(other.toUpperCase(), [own], [other])).toEqual({ kind: "match", headingId: "local-serious-report-" + other });
+    expect(findVisibleReportReference(own, [own], [own])).toEqual({ kind: "missing" });
+    expect(findVisibleReportReference(own, [], [other])).toEqual({ kind: "missing" });
+    expect(findVisibleReportReference(own, [own], [other])).toEqual({ kind: "match", headingId: "local-report-" + own });
+  });
+
   it("does not allow partial, malformed, excessively long, combined or path-shaped lookup", () => {
     for (const value of ["", own.slice(0, 15), "x".repeat(65), own + " " + other, "#local-report-" + own, "/" + own]) {
       expect(findVisibleReportReference(value, [own])).toEqual({ kind: "invalid" });
