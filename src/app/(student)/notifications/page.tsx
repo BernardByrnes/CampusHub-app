@@ -12,6 +12,8 @@ import {localEventCancelFixture} from "@/server/events/local-event-cancel-fixtur
 import {localEventChangeFixture} from "@/server/events/local-event-change-fixture";
 import {localEventChangeReliabilityFixture} from "@/server/events/local-event-change-reliability-fixture";
 import { applyLocalNotificationCommand,readLocalNotificationCentre } from "@/server/notifications/local-notifications";
+import { hostedFictionalInboxProof, readHostedFictionalInbox } from "@/server/notifications/hosted-fictional-inbox";
+import { HostedFictionalInboxView } from "@/components/notifications/hosted-fictional-inbox";
 import { parseLocalNotificationCommand } from "@/domain/notifications/local-notification-command";
 import { notificationCentreHref, notificationEventHref, notificationListEmptyMessage, parseNotificationListView } from "@/components/notifications/notification-list-filter";
 
@@ -19,14 +21,26 @@ export const metadata:Metadata={title:"Notifications | CampusHub",robots:{index:
 
 export default async function StudentNotificationsRoute({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
   await connection();
-  if(!localNotificationCentrePlans()&&!localStudentEventProposalMode())notFound();
+  const fictionalInbox = hostedFictionalInboxProof();
+  if(!fictionalInbox&&!localNotificationCentrePlans()&&!localStudentEventProposalMode())notFound();
   const query=await searchParams;
   const value=query?.tenant;
   const expectedTenantSlug=typeof value==="string"||value===undefined?value:"";
-  const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug});
+  const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug},undefined,
+    fictionalInbox ? {localHostedReadOnly:true} : undefined);
   if(access.status==="AUTH_REQUIRED")redirect("/sign-in");
   if(access.status==="SELECTION_REQUIRED")redirect("/select-university");
   const view=parseNotificationListView(query?.view);
+  if (fictionalInbox) {
+    const centre=access.status==="READY"?await readHostedFictionalInbox(access.request,view,query?.after):null;
+    if (centre&&access.status==="READY") return <HostedFictionalInboxView centre={centre} slug={access.tenantSlug}
+      view={view} continuation={query?.after!==undefined}/>;
+    return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Notifications unavailable</h1>
+      <p className="mt-4">We could not check your notifications right now.</p>
+      {access.status==="READY"&&<Link prefetch={false} className="mt-4 inline-flex min-h-11 items-center underline"
+        href={notificationCentreHref(access.tenantSlug,view)}>Start again from latest updates</Link>}
+      <Link prefetch={false} className="mt-4 inline-flex min-h-11 items-center underline" href="/">Campus Home</Link></main>;
+  }
   const centre=access.status==="READY"?await readLocalNotificationCentre(access.tenantSlug,view,query?.after):null;
   if(!centre)return <main className="mx-auto max-w-xl p-6"><h1 className="text-3xl font-bold">Notifications unavailable</h1>
     <p className="mt-4">We could not check your notifications right now.</p>{access.status==="READY"&&<Link className="mt-4 inline-flex min-h-11 items-center underline" href={notificationCentreHref(access.tenantSlug,view)}>Start again from latest updates</Link>}<Link className="mt-4 inline-flex min-h-11 items-center underline" href="/">Campus Home</Link></main>;

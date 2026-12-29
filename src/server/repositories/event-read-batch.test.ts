@@ -68,3 +68,25 @@ describe("bounded tenant event list hydration",()=>{
   expect(await f.repo.listEventsForTenant(t,options)).toEqual([]);
  });
 });
+
+describe("notification source candidate batch", () => {
+ it("binds one tenant and exact IDs, hydrates at most three statements, and keeps past detail candidates", async()=>{
+   const a=row(10,{startsAt:new Date("2039-12-30T10:00:00Z"),endsAt:null}),b=row(11,{audienceMode:"targeted"}),c=row(12,{organiserId:null});
+   const {repo,records}=setup([a,b,c],[history(a),history(b),history(c)],[criterion(b)],[organiser(org,t)]);
+   const ids=[a.id,b.id,c.id];
+   expect((await repo.findNotificationEventSourcesForTenant(t,ids,now)).map(r=>r.event.id)).toEqual(ids);
+   expect(records).toHaveLength(3);
+   expect(records[0].params).toEqual([t,...ids,"published","postponed","cancelled"]);
+   expect(records[1].params.filter(value=>typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value))).toEqual([t,...ids,t,...ids]);
+   expect(records[2].params).toEqual([t,org]);
+ });
+ it("does not run over-limit or duplicate requests or hydrate unexpected rows", async()=>{
+   const a=row(10),b=row(11,{tenantId:other});
+   const {repo,records}=setup([a,b],[history(a),history(b)],[],[organiser(org,t)]);
+   expect(await repo.findNotificationEventSourcesForTenant(t,[a.id,a.id],now)).toEqual([]);
+   expect(await repo.findNotificationEventSourcesForTenant(t,Array.from({length:21},(_,i)=>uuid(i+1)),now)).toEqual([]);
+   expect(records).toHaveLength(0);
+   expect(await repo.findNotificationEventSourcesForTenant(t,[a.id,b.id],now)).toEqual([]);
+   expect(records).toHaveLength(1);
+ });
+});

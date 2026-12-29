@@ -244,7 +244,9 @@ export default async function StudentHomePage({
   const sponsorAdmin=sponsorship&&access.request.context.assuranceLevel==="L2"?await sponsorship.readLocalSponsorAdmin(access.tenantSlug):null;
   const poll=localPollFixture(),ownPoll=poll?.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);
   const localSponsorCard=sponsorship&&access.request.context.assuranceLevel==="L1"&&cursor===undefined?await sponsorship.readLocalStudentSponsor(access.tenantSlug):null;
-  const unread=localNotificationCentrePlans()?await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug):null;
+  const unread=hostedProof?.mode==="local"&&"learnerReadOnly" in hostedProof&&hostedProof.learnerReadOnly===true
+    ? await (await import("@/server/notifications/hosted-fictional-inbox")).readHostedFictionalInboxBell(access.request)
+    : localNotificationCentrePlans()?await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug):null;
   const profilePlan=localProfileFixture()?.plans.find(plan=>plan.tenantSlug===access.tenantSlug&&plan.tenantId===access.request.context.tenantId&&
     plan.membershipId===access.request.context.membershipId&&plan.studentId===access.request.context.identitySubjectId);
   const affiliation=localAffiliationFixture(),ownAffiliation=affiliation?.integrated&&affiliation.plans.some(p=>p.tenantSlug===access.tenantSlug&&p.tenantId===access.request.context.tenantId&&p.membershipId===access.request.context.membershipId&&p.subjectId===access.request.context.identitySubjectId);

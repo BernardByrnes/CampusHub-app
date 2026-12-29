@@ -249,3 +249,64 @@ describe("collection request-scoped current membership audience facts",()=>{
     expect(lookup).not.toHaveBeenCalled();
   });
 });
+
+describe("notification Event source batch uses fresh canonical detail visibility", () => {
+  const memberId = "77777777-7777-4777-8777-777777777777";
+  const viewer: ResourceReadViewer = { kind: "membership", context: {
+    tenantId: TENANT_ID, tenantStatus: "active", membershipId: memberId,
+    identitySubjectId: "99999999-9999-4999-8999-999999999999", assuranceLevel: "L2", membershipStatus: "verified",
+  } };
+  const input = { tenantId: TENANT_ID, viewer, tenantFacts: facts, now: NOW };
+  const otherId = "22222222-2222-4222-8222-222222222223";
+  const thirdId = "22222222-2222-4222-8222-222222222224";
+  const memberFacts: MembershipAudienceFacts = {
+    membershipId: memberId, tenantId: TENANT_ID, campus: { value: CAMPUS_ID, provenance: "institution_verified" },
+    residence: { state: "unknown", residenceId: null, provenance: "optional" },
+  };
+  const base = record({ visibility: "MEMBERS", audienceMode: "targeted" });
+  const own = { ...base, audience: { eventId: EVENT_ID, tenantId: TENANT_ID, mode: "targeted" as const,
+    groups: [{ dimension: "campus" as const, provenancePolicy: "authoritative_only" as const, campusIds: [CAMPUS_ID] }] } };
+  const prior = record({ id: otherId, title: "Past ordinary Event", startsAt: new Date("2026-09-10T10:00:00Z"), visibility: "MEMBERS" });
+  const hidden = record({ id: thirdId, lifecycle: "draft", title: "Unavailable draft" });
+  function setup(candidates: readonly EventRecord[] = [own, prior, hidden]) {
+    const find = vi.fn().mockResolvedValue(candidates);
+    const details = vi.fn();
+    const lookup = vi.fn().mockResolvedValue(memberFacts);
+    const reader = new ReadEventService({
+      events: { findEventByIdForTenant: details, listEventsForTenant: vi.fn(), findNotificationEventSourcesForTenant: find },
+      memberships: { findMembershipAudienceFactsByIdForTenant: lookup },
+    });
+    return { reader, find, details, lookup };
+  }
+  it("returns only safe summary fields and rechecks audience once on each request", async () => {
+    const { reader, find, details, lookup } = setup();
+    const eventIds = [EVENT_ID, otherId, thirdId];
+    expect(await reader.getNotificationEventSources({ ...input, eventIds })).toEqual([
+      { id: EVENT_ID, tenantId: TENANT_ID, title: "Orientation", version: 1 },
+      { id: otherId, tenantId: TENANT_ID, title: "Past ordinary Event", version: 1 },
+    ]);
+    expect(find).toHaveBeenCalledExactlyOnceWith(TENANT_ID, eventIds, NOW);
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(TENANT_ID, memberId);
+    lookup.mockResolvedValueOnce({ ...memberFacts, campus: { value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", provenance: "institution_verified" } });
+    expect(await reader.getNotificationEventSources({ ...input, eventIds })).toMatchObject([{ id: otherId }]);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(details).not.toHaveBeenCalled();
+  });
+  it("fails closed on wrong scope, duplicate, caller overbounds and malformed repository results", async () => {
+    const { reader, find, lookup } = setup();
+    for (const invalid of [
+      { ...input, eventIds: [EVENT_ID, EVENT_ID] },
+      { ...input, eventIds: Array.from({length:21}, (_, i) => "22222222-2222-4222-8222-" + String(i).padStart(12,"0")) },
+      { ...input, eventIds: ["not-a-uuid"] },
+      { ...input, tenantId: OTHER_TENANT_ID, eventIds: [EVENT_ID] },
+      { ...input, viewer: publicViewer, eventIds: [EVENT_ID] },
+    ]) expect(await reader.getNotificationEventSources(invalid)).toEqual([]);
+    expect(find).not.toHaveBeenCalled();
+    find.mockResolvedValueOnce([record({ tenantId: OTHER_TENANT_ID })])
+      .mockResolvedValueOnce([own, own]).mockResolvedValueOnce([prior]);
+    for (let call = 0; call < 3; call++) {
+      expect(await reader.getNotificationEventSources({ ...input, eventIds: [EVENT_ID, thirdId] })).toEqual([]);
+    }
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});

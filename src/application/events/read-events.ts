@@ -3,6 +3,7 @@ import "server-only";
 import { authorizeResourceReadBeforeAudience, isResourceReadViewer, RESOURCE_VISIBILITIES, type ResourceReadViewer } from "@/domain/authorization/resource-read-policy";
 import type { ResolvedTenantReadFacts } from "@/domain/authorization/publication-read-contract";
 import { isUuid } from "@/domain/identifiers/uuid";
+import { NOTIFICATION_PAGE_SIZE } from "@/domain/notifications/local-notification-page";
 import { authorizeEventDetailRead } from "@/domain/events/event-detail-read-policy";
 import { isEventPast, type Event } from "@/domain/events/events";
 import { isOrganiser } from "@/domain/organisers/organisers";
@@ -62,7 +63,7 @@ export type EventCollectionResult =
 
 export type EventReadServiceDependencies = Readonly<{
   events: Pick<DrizzleEventRepository, "findEventByIdForTenant" | "listEventsForTenant"> &
-    Partial<Pick<DrizzleEventRepository,"resolveDiscoverEventBoundaryForTenant"|"listDiscoverEventCandidatesForTenant">>;
+    Partial<Pick<DrizzleEventRepository,"resolveDiscoverEventBoundaryForTenant"|"listDiscoverEventCandidatesForTenant"|"findNotificationEventSourcesForTenant">>;
   memberships: Pick<DrizzleMembershipRepository, "findMembershipAudienceFactsByIdForTenant">;
 }>;
 
@@ -156,6 +157,33 @@ export class ReadEventService {
     if (record === null || !(await allowed(record, { ...input, includePast: true }, this.dependencies))) return { outcome: "NOT_FOUND" };
     const event = project(record, input.now);
     return event === null ? { outcome: "NOT_FOUND" } : { outcome: "FOUND", event };
+  }
+
+  /** Receipts only identify candidates. Apply the same current detail policy, once
+   * per source, with one fresh audience snapshot for this exact reader. */
+  public async getNotificationEventSources(
+    input: Omit<EventReadInput, "eventId" | "surface" | "includePast"> & Readonly<{ eventIds: readonly string[] }>,
+  ): Promise<readonly Pick<EventReadProjection, "id" | "tenantId" | "title" | "version">[]> {
+    const repository = this.dependencies.events;
+    const { eventIds, tenantId, now } = input;
+    if (!repository.findNotificationEventSourcesForTenant || !isUuid(tenantId) ||
+        !isResourceReadViewer(input.viewer) || input.viewer.kind !== "membership" ||
+        viewerTenant(input.viewer) !== tenantId || input.tenantFacts.tenantId !== tenantId ||
+        !(now instanceof Date) || !Number.isFinite(now.getTime()) || eventIds.length === 0 ||
+        eventIds.length > NOTIFICATION_PAGE_SIZE || new Set(eventIds).size !== eventIds.length ||
+        !eventIds.every(isUuid)) return [];
+    const records = await repository.findNotificationEventSourcesForTenant(tenantId, eventIds, now);
+    if (records.length > eventIds.length || records.some(({ event }) => event.tenantId !== tenantId || !eventIds.includes(event.id)) ||
+        new Set(records.map(({ event }) => event.id)).size !== records.length) return [];
+    let factsPromise: ReturnType<typeof factsForViewer> | undefined;
+    const readFacts = () => factsPromise ??= factsForViewer(input.viewer, tenantId, this.dependencies.memberships);
+    const visible = [];
+    for (const record of records) {
+      if (!await allowed(record, { ...input, eventId: record.event.id, includePast: true }, this.dependencies, readFacts)) continue;
+      const event = project(record, now);
+      if (event) visible.push({ id: event.id, tenantId: event.tenantId, title: event.title, version: event.version });
+    }
+    return visible;
   }
 
   public async listEvents(input: EventCollectionInput): Promise<EventCollectionResult> {

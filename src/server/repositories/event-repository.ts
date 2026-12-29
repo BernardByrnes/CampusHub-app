@@ -2,6 +2,7 @@ import "server-only";
 import { orderedScopedRowsJson, decodeScopedJsonRows } from "./fresh-list-json";
 
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { NOTIFICATION_PAGE_SIZE } from "@/domain/notifications/local-notification-page";
 import {isMembershipAudienceFacts,type MembershipAudienceFacts,type ProfileFieldProvenance} from "@/domain/membership/membership-audience";
 
 import {
@@ -900,6 +901,21 @@ export class DrizzleEventRepository {
       : audience === null || history === null || !historyIsConsistent(event, history)
         ? null
         : { event, audience, organiser, history };
+  }
+
+  /** Bounded candidate hydration only. Sender/receipt presence never authorizes detail. */
+  public async findNotificationEventSourcesForTenant(
+    tenantId: string, eventIds: readonly string[], now: Date,
+  ): Promise<readonly EventRecord[]> {
+    if (!isUuid(tenantId) || !isValidDate(now) || eventIds.length === 0 ||
+        eventIds.length > NOTIFICATION_PAGE_SIZE || new Set(eventIds).size !== eventIds.length ||
+        !eventIds.every(isUuid)) return [];
+    const rows = await this.database.select().from(events)
+      .where(and(eq(events.tenantId, tenantId), inArray(events.id, [...eventIds]),
+        inArray(events.lifecycle, ["published", "postponed", "cancelled"])))
+      .limit(eventIds.length);
+    if (rows.some((row) => row.tenantId !== tenantId || !eventIds.includes(row.id))) return [];
+    return this.hydrateListRows(tenantId, { now, includePast: true }, false, rows);
   }
 
   public async listLifecycleHistoryForTenant(

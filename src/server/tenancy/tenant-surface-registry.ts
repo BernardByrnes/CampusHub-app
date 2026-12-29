@@ -4117,7 +4117,7 @@ export const tenantSurfaceRegistry = [
     isolationStrategy: "Every Event lookup and mutation requires explicit Tenant plus Event identity and audience writes share the caller transaction.",
     requiredNegativeTestIds: ["events.direct", "events.collection"],
   },
-  ...(["createEventInTransaction", "prepareCreateEventInTransaction", "findEventByIdForTenant", "listLifecycleHistoryForTenant", "listEventsForTenant", "resolveDiscoverEventBoundaryForTenant", "listDiscoverEventCandidatesForTenant", "prepareEventMutationInTransaction", "updateEventInTransaction", "appendLifecycleHistoryInTransaction", "publishEventInTransaction", "postponeEventInTransaction", "republishEventInTransaction", "cancelEventInTransaction"] as const).map((operation) => ({
+  ...(["createEventInTransaction", "prepareCreateEventInTransaction", "findEventByIdForTenant", "findNotificationEventSourcesForTenant", "listLifecycleHistoryForTenant", "listEventsForTenant", "resolveDiscoverEventBoundaryForTenant", "listDiscoverEventCandidatesForTenant", "prepareEventMutationInTransaction", "updateEventInTransaction", "appendLifecycleHistoryInTransaction", "publishEventInTransaction", "postponeEventInTransaction", "republishEventInTransaction", "cancelEventInTransaction"] as const).map((operation) => ({
     id: `events.repository-${operation}`,
     category: "repository" as const,
     implementationPath: "src/server/repositories/event-repository.ts",
@@ -4726,7 +4726,7 @@ export const tenantSurfaceRegistry = [
     isolationStrategy: "Event reads are bounded, lifecycle-aware, derived-past aware, visibility-gated, and audience-evaluated under explicit Tenant scope.",
     requiredNegativeTestIds: ["events.direct", "events.collection"],
   },
-  ...(["getEventForRead", "listEvents"] as const).map((operation) => ({
+  ...(["getEventForRead", "getNotificationEventSources", "listEvents"] as const).map((operation) => ({
     id: `events.read-${operation}`,
     category: "application_service" as const,
     implementationPath: "src/application/events/read-events.ts",
@@ -5319,6 +5319,26 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["events.student-routes"],
     operation: "localNotificationsFixture",
   },
+  {
+    id: "notification.fictional-inbox-admission",
+    category: "notification",
+    implementationPath: "src/server/notifications/hosted-fictional-inbox.ts",
+    operation: "hostedFictionalInboxProof",
+    surface: "hostedFictionalInboxProof",
+    tenantScope: "TENANT_SCOPED",
+    isolationStrategy: "Allows only the disposable local learner-proof to proceed to signed tenant and membership checks; does not access receipt data or confer tenant authority.",
+    requiredNegativeTestIds: ["events.student-routes","events.direct"],
+  },
+  ...(["readHostedFictionalInboxBell","readHostedFictionalInbox"] as const).map(operation=>({
+    id: `notification.hosted-fictional-${operation}`,
+    category: "notification" as const,
+    implementationPath: "src/server/notifications/hosted-fictional-inbox.ts",
+    operation,
+    surface: operation,
+    tenantScope: "TENANT_SCOPED" as const,
+    isolationStrategy: "Exact local learner-proof only, own active verified Membership, role-checked bounded SQL and fresh authorized source projection; no write, remote admission or delivery.",
+    requiredNegativeTestIds: ["events.student-routes","events.direct"],
+  })),
   ...(["readLocalNotificationBell","readLocalNotificationCentre","applyLocalNotificationCommand"] as const).map(operation=>({
     id: `notification.local-${operation}`,
     category: "notification" as const,
@@ -5336,7 +5356,7 @@ export const tenantSurfaceRegistry = [
     operation: "default",
     surface: "GET /notifications and own notification form",
     tenantScope: "TENANT_SCOPED",
-    isolationStrategy: "Local signed own membership consumer and source resolution; current selected scope on actions, no producer or delivery exposure.",
+    isolationStrategy: "Local signed own membership consumer and source resolution; fictional hosted learner variant is read-only and never exposes the local actions; no producer or delivery exposure.",
     requiredNegativeTestIds: ["events.student-routes","events.direct"],
   },
   {

@@ -170,8 +170,11 @@ export default async function StudentEventDetailRoute({
   const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" || query?.view === "month" || (!localReadOnlyProof && query?.view === "responses") ? query.view : undefined;
   const cursor=parseEventListCursor(searchView==="upcoming"||searchView==="past"?query?.after:undefined);
   const searchAfterId=cursor.valid?cursor.afterId:null;
-  const returnToNotifications = !localReadOnlyProof && query?.from === "notifications" &&
-    (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null;
+  const returnToNotifications = query?.from === "notifications" && (
+    (hostedProof?.mode === "local" && "learnerReadOnly" in hostedProof && hostedProof.learnerReadOnly === true) ||
+    (!localReadOnlyProof &&
+      (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null)
+  );
 
   return (
     <EventDetailPage
