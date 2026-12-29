@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CampusButton, CampusCard, CampusInput, CampusLabel, CampusPager, CampusSelect, CampusStatus, CampusTextarea } from "./campus-controls";
@@ -33,7 +34,7 @@ describe("Campus Print native controls", () => {
       <CampusCard as="article" variant="list" aria-labelledby="title" className="p-5">
         <CampusStatus variant="event" id="title" role="status">Cancelled</CampusStatus>
         <CampusStatus as="span" variant="unread">Unread</CampusStatus>
-        <CampusPager aria-label="Event pages" variant="collection"><a href="/events">First page</a></CampusPager>
+        <CampusPager aria-label="Event pages" variant="collection"><Link href="/events">First page</Link></CampusPager>
       </CampusCard>
     );
     expect(html).toMatch(/^<article aria-labelledby="title"/);
