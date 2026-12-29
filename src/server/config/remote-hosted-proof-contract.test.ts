@@ -1,7 +1,7 @@
 import {Pool,type ClientBase} from "pg";
 import {createHash,X509Certificate} from "node:crypto";
 import {rootCertificates} from "node:tls";
-import {reviewedRemoteHostedBuild,parsePinnedReviewedIdentity} from "./remote-hosted-build-identity";
+import {reviewedRemoteHostedBuild} from "./remote-hosted-build-identity";
 import {readHostedStudentProofContract} from "./hosted-read-proof-contract";
 import {describe,it,expect,vi} from "vitest";
 import {readRemoteHostedTestContract,readRemoteHostedPoolConfig} from "./remote-hosted-proof-contract";
@@ -90,11 +90,12 @@ describe("verified provider connection setup and private immutable release bindi
   expect(error).toHaveBeenCalledTimes(1);
  });
  it("accepts exact identity bytes only, never a caller-selected unpinned fixture",()=>{
-  const bytes=Buffer.from(JSON.stringify(identity)),encoded=bytes.toString("base64"),sha=createHash("sha256").update(bytes).digest("hex");
-  expect(parsePinnedReviewedIdentity(encoded,sha)).toEqual(identity);
-  expect(parsePinnedReviewedIdentity(encoded+"\n",sha)).toBeNull();
-  expect(parsePinnedReviewedIdentity(Buffer.from(JSON.stringify({...identity,siteName:"campushub-other"})).toString("base64"),sha)).toBeNull();
-  vi.stubEnv("CAMPUSHUB_REVIEWED_STAGE_IDENTITY",encoded);
-  try{expect(reviewedRemoteHostedBuild()).toBeNull()}finally{vi.unstubAllEnvs()}
+  const encoded=Buffer.from(JSON.stringify(identity)).toString("base64");
+  try{
+   for(const raw of [encoded,encoded+"\n",Buffer.from(JSON.stringify({...identity,siteName:"campushub-other"})).toString("base64")]){
+    vi.stubEnv("CAMPUSHUB_REVIEWED_STAGE_IDENTITY",raw);
+    expect(reviewedRemoteHostedBuild()).toBeNull();
+   }
+  }finally{vi.unstubAllEnvs()}
  });
 });

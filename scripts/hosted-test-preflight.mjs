@@ -4,7 +4,10 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { createHash,X509Certificate } from "node:crypto";
-const checkedPin=JSON.parse(readFileSync(new URL("../src/server/config/remote-hosted-review-pin.json",import.meta.url),"utf8"));
+const configuredPin=JSON.parse(readFileSync(new URL("../src/server/config/remote-hosted-review-pin.json",import.meta.url),"utf8"));
+const runtimeSource=readFileSync(new URL("../src/server/config/remote-hosted-build-identity.ts",import.meta.url),"utf8");
+const match=[...runtimeSource.matchAll(/^const REVIEWED_STAGE_IDENTITY_SHA256 = "([a-f0-9]{64})";\r?$/gm)];
+const checkedPin=match.length===1&&match[0][1]===configuredPin.identitySha256?configuredPin:{...configuredPin,identitySha256:""};
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const digest=/^[a-f0-9]{64}$/;
 function canonicalBase64(value,maxBytes){
