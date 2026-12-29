@@ -137,23 +137,16 @@ describe("Event RSVP domain contract", () => {
     });
   });
 
-  it("closes RSVP at the authoritative start instant and respects the module boundary", () => {
-    expect(evaluateEventParticipation(participationInput({ moduleVersion: 0 }))).toEqual({
-      allowed: false,
-      code: "MODULE_DISABLED",
-    });
-    expect(evaluateEventParticipation(participationInput({ moduleVersion: "1" }))).toEqual({
-      allowed: false,
-      code: "MODULE_DISABLED",
-    });
-    expect(evaluateEventParticipation(participationInput({ now: STARTS_AT }))).toEqual({
-      allowed: false,
-      code: "RESOURCE_NOT_ACTIVE",
-    });
-    expect(evaluateEventParticipation(participationInput({
-      event: event({ endsAt: new Date("2026-09-16T14:00:00.000Z") }),
-      now: new Date("2026-09-16T12:00:00.000Z"),
-    }))).toEqual({ allowed: false, code: "RESOURCE_NOT_ACTIVE" });
+  it("closes RSVP at exact explicit end or 12 elapsed hours and respects the module boundary", () => {
+    expect(evaluateEventParticipation(participationInput({ moduleVersion: 0 }))).toEqual({ allowed: false, code: "MODULE_DISABLED" });
+    expect(evaluateEventParticipation(participationInput({ moduleVersion: "1" }))).toEqual({ allowed: false, code: "MODULE_DISABLED" });
+    expect(evaluateEventParticipation(participationInput({ now: STARTS_AT }))).toEqual({ allowed: true });
+    const withEnd = event({ endsAt: new Date(STARTS_AT.getTime() + 25 * 3600000) });
+    expect(evaluateEventParticipation(participationInput({ event: withEnd, now: new Date(STARTS_AT.getTime() + 24 * 3600000) }))).toEqual({ allowed: true });
+    expect(evaluateEventParticipation(participationInput({ event: withEnd, now: withEnd.endsAt! }))).toEqual({ allowed: false, code: "RESOURCE_NOT_ACTIVE" });
+    const withoutEnd = event({ endsAt: null });
+    expect(evaluateEventParticipation(participationInput({ event: withoutEnd, now: new Date(STARTS_AT.getTime() + 12 * 3600000 - 1) }))).toEqual({ allowed: true });
+    expect(evaluateEventParticipation(participationInput({ event: withoutEnd, now: new Date(STARTS_AT.getTime() + 12 * 3600000) }))).toEqual({ allowed: false, code: "RESOURCE_NOT_ACTIVE" });
   });
 
   it("distinguishes an audience mismatch from missing audience facts", () => {
@@ -285,7 +278,8 @@ describe("Event RSVP domain contract", () => {
     }
     expect(evaluateEventParticipation(participationInput({membershipLifecycle:"on_leave"}))).toEqual({allowed:true});
     expect(evaluateEventParticipation(participationInput({membershipLifecycle:"on_leave",assuranceLevel:"L0"}))).toEqual({allowed:false,code:"ASSURANCE_REQUIRED"});
-    expect(evaluateEventParticipation(participationInput({membershipBindingValid:false,now:STARTS_AT,assuranceLevel:"L0"}))).toEqual({allowed:false,code:"RESOURCE_NOT_ACTIVE"});
+    expect(evaluateEventParticipation(participationInput({membershipBindingValid:false,now:STARTS_AT,assuranceLevel:"L0"}))).toEqual({allowed:false,code:"TENANT_SCOPE_NOT_FOUND"});
+    expect(evaluateEventParticipation(participationInput({membershipBindingValid:false,now:new Date(STARTS_AT.getTime()+49*3600000),assuranceLevel:"L0"}))).toEqual({allowed:false,code:"RESOURCE_NOT_ACTIVE"});
     expect(evaluateEventParticipation(participationInput({moduleVersion:0,event:null}))).toEqual({allowed:false,code:"MODULE_DISABLED"});
     expect(evaluateEventParticipation(participationInput({event:event({lifecycle:"cancelled"}),membershipLifecycle:"stale"}))).toEqual({allowed:false,code:"INVALID_STATE"});
     expect(evaluateEventParticipation(participationInput({membershipBindingValid:false,membershipLifecycle:"stale"}))).toEqual({allowed:false,code:"TENANT_SCOPE_NOT_FOUND"});

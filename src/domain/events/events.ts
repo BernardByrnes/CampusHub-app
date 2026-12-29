@@ -183,6 +183,18 @@ export function isEvent(value: unknown): value is Event {
   );
 }
 
+export const EVENT_NO_END_HOURS = 12;
+
+/** A completion boundary, not a durable lifecycle mutation. */
+export function eventCompletionInstant(event: Pick<Event, "startsAt" | "endsAt">): Date | null {
+  if (!(event.startsAt instanceof Date) || !Number.isFinite(event.startsAt.getTime())) return null;
+  if (event.endsAt !== null) {
+    return event.endsAt instanceof Date && event.endsAt.getTime() > event.startsAt.getTime() ? event.endsAt : null;
+  }
+  const fallback = new Date(event.startsAt.getTime() + EVENT_NO_END_HOURS * 60 * 60 * 1000);
+  return Number.isFinite(fallback.getTime()) ? fallback : null;
+}
+
 export function isEventPast(
   event: Pick<Event, "startsAt" | "endsAt" | "lifecycle" | "cancellationRetentionUntil">,
   now: Date,
@@ -195,7 +207,8 @@ export function isEventPast(
       Number.isNaN(event.cancellationRetentionUntil.getTime()) ||
       now.getTime() >= event.cancellationRetentionUntil.getTime();
   }
-  return now.getTime() >= (event.endsAt ?? event.startsAt).getTime();
+  const completion = eventCompletionInstant(event);
+  return completion === null || now.getTime() >= completion.getTime();
 }
 
 export function isMaterialEventChange(

@@ -6,6 +6,7 @@ import {isMembershipAudienceFacts,type MembershipAudienceFacts,type ProfileField
 import {
   isEvent,
   isEventPast,
+  EVENT_NO_END_HOURS,
   isMaterialEventChange,
   parseEventDescription,
   parseEventTitle,
@@ -105,9 +106,11 @@ export type EventDiscoverCandidateOptions=Readonly<{
 export type EventDiscoverCandidatePage=Readonly<{records:readonly EventRecord[];next:EventDiscoverCursor|null}>;
 const EVENT_DISCOVER_CANDIDATE_BATCH=40;
 
+function eventCompletion(){return sql`coalesce(${events.endsAt},${events.startsAt} + make_interval(hours=>${EVENT_NO_END_HOURS}::integer))`;}
+
 function discoverTime(pastOnly:boolean,now:Date){
-  return pastOnly?sql`coalesce(${events.endsAt},${events.startsAt}) <= ${now}`:
-    sql`coalesce(${events.endsAt},${events.startsAt}) > ${now}`;
+  return pastOnly?sql`${eventCompletion()} <= ${now}`:
+    sql`${eventCompletion()} > ${now}`;
 }
 function discoverLifecycle(pastOnly:boolean){
   return inArray(events.lifecycle,pastOnly?["published"]:["published","postponed"]);
@@ -929,11 +932,11 @@ export class DrizzleEventRepository {
     if (options.campusId !== undefined) clauses.push(eq(events.campusId, options.campusId));
     if (options.visibility !== undefined) clauses.push(eq(events.visibility, options.visibility));
     if (pastOnly) {
-      clauses.push(sql`coalesce(${events.endsAt}, ${events.startsAt}) <= ${options.now}`);
+      clauses.push(sql`${eventCompletion()} <= ${options.now}`);
     } else if (!options.includePast) {
       clauses.push(surface === "discover"
-        ? sql`coalesce(${events.endsAt}, ${events.startsAt}) > ${options.now}`
-        : sql`case when ${events.lifecycle} = 'cancelled' then ${events.cancellationRetentionUntil} > ${options.now} else coalesce(${events.endsAt}, ${events.startsAt}) > ${options.now} end`);
+        ? sql`${eventCompletion()} > ${options.now}`
+        : sql`case when ${events.lifecycle} = 'cancelled' then ${events.cancellationRetentionUntil} > ${options.now} else ${eventCompletion()} > ${options.now} end`);
     }
     const limit = Number.isSafeInteger(options.limit) && (options.limit ?? 0) >= 1 && (options.limit ?? 0) <= 100 ? options.limit! : 50;
     const rows = await this.database.select().from(events).where(and(...clauses)).orderBy(pastOnly ? desc(events.startsAt) : asc(events.startsAt), asc(events.id)).limit(limit);

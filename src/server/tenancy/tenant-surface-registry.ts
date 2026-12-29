@@ -5789,6 +5789,31 @@ export const tenantSurfaceRegistry = [
     isolationStrategy:"Parameterized tenant-scoped student membership projection and authorized matching anchor, no export or unbounded read.",
     requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
   },
+  ...([
+    ["student","src/app/(student)/events/proposals/page.tsx","/events/proposals"],
+    ["publisher","src/app/(publisher)/publisher/events/proposals/page.tsx","/publisher/events/proposals"],
+  ] as const).map(([role,implementationPath,route])=>({
+    id:`event.local-${role}-proposal-route`,category:"route" as const,
+    implementationPath,operation:"default",surface:"GET "+route,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Disposable fictional selected tenant and current student or Event Publisher authority. Pending proposals stay private.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),
+  ...(["readLocalEventProposals","applyLocalEventProposal","readLocalPublishedEventCategories","canReviewLocalEventProposals"] as const).map(operation=>({
+    id:`event.local-${operation}`,category:"application_service" as const,
+    implementationPath:"src/server/events/local-student-event-proposals.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,
+    isolationStrategy:"Exact local fixture and selected tenant; own confirmed membership or active MFA Event Publisher under existing rechecked authority. No authorized boundary is selected by client facts.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  })),{
+    id:"event.local-proposal-mode",category:"application_service",
+    implementationPath:"src/server/events/local-student-event-proposal-mode.ts",operation:"localStudentEventProposalMode",surface:"localStudentEventProposalMode",
+    tenantScope:"TENANT_SCOPED",isolationStrategy:"Explicit local-only exact fixture admission, always disabled on hosted or production.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },{
+    id:"event.local-proposal-notices",category:"application_service",
+    implementationPath:"src/server/notifications/local-proposal-event-notices.ts",operation:"appendLocalProposalEventNotices",surface:"appendLocalProposalEventNotices",
+    tenantScope:"TENANT_SCOPED",isolationStrategy:"Exact current Event canonical mutation; same-tenant current Going/Interested receipts only and no external transport.",
+    requiredNegativeTestIds:["membership.id-tenant","membership.audience-facts"],
+  },
   ...(["localOnboardingConfigured","localOnboardingFixture"] as const).map(operation=>({
     id:`membership.local-${operation}`,category:"application_service" as const,
     implementationPath:"src/server/membership/local-onboarding-fixture.ts",operation,surface:operation,tenantScope:"TENANT_SCOPED" as const,

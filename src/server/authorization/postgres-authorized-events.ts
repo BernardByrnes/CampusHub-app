@@ -57,7 +57,7 @@ type EventTransactionDatabase =
   & AuditEventTransactionDatabase;
 
 export type PostgresAuthorizedEventManagementDependencies = Readonly<{
-  database: CampusHubDatabase;
+  database: Pick<CampusHubDatabase, "transaction">;
   authorizer: {
     authorize(request: CapabilityAuthorizationRequest): Promise<Readonly<{ allowed: boolean }>>;
   };

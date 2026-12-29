@@ -34,23 +34,26 @@ export function StudentDirectory({ initial, campuses, action }: Props) {
   return <section className="mt-4 min-w-0 rounded-xl border border-slate-200 bg-white p-4" aria-label="Find student memberships" aria-busy={pending}>
     <form key={JSON.stringify(filters)} action={dispatch} className="grid min-w-0 gap-3">
       <fieldset disabled={pending} className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <label className="grid min-w-0 gap-1 text-sm font-semibold sm:col-span-2">Search by account name
-          <input className={control} type="search" name="name" defaultValue={filters.name}
+        <div className="grid min-w-0 gap-1 text-sm font-semibold sm:col-span-2">
+          <label htmlFor="directory-name">Search by account name</label>
+          <input id="directory-name" className={control} type="search" name="name" defaultValue={filters.name}
             maxLength={STUDENT_DIRECTORY_SEARCH_MAX} autoComplete="off" aria-describedby="directory-name-hint" />
           <span id="directory-name-hint" className="text-sm font-normal text-slate-700">Enter the first part of the student’s account name.</span>
-        </label>
-        <label className="grid min-w-0 gap-1 text-sm font-semibold">Campus
-          <select className={control} name="campus" defaultValue={filters.campus}>
+        </div>
+        <div className="grid min-w-0 gap-1 text-sm font-semibold">
+          <label htmlFor="directory-campus">Campus</label>
+          <select id="directory-campus" className={control} name="campus" defaultValue={filters.campus}>
             <option value="">All campuses</option>
             {campuses.map(campus => <option key={campus.id} value={campus.id}>{campus.label}</option>)}
           </select>
-        </label>
-        <label className="grid min-w-0 gap-1 text-sm font-semibold">Membership status
-          <select className={control} name="status" defaultValue={filters.status}>
+        </div>
+        <div className="grid min-w-0 gap-1 text-sm font-semibold">
+          <label htmlFor="directory-status">Membership status</label>
+          <select id="directory-status" className={control} name="status" defaultValue={filters.status}>
             <option value="">All listed statuses</option><option value="verified">Verified</option>
             <option value="pending_review">Pending review</option>
           </select>
-        </label>
+        </div>
       </fieldset>
       <div><button disabled={pending} className={actionClass} type="submit">Search</button></div>
     </form>

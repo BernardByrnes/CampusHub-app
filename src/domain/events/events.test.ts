@@ -62,7 +62,10 @@ describe("Event domain", () => {
     const ongoing = event({ endsAt: new Date("2026-09-20T11:00:00.000Z") });
     expect(isEventPast(ongoing as never, new Date("2026-09-20T10:59:59.000Z"))).toBe(false);
     expect(isEventPast(ongoing as never, new Date("2026-09-20T11:00:00.000Z"))).toBe(true);
-    expect(isEventPast(event() as never, new Date("2026-09-20T10:00:00.000Z"))).toBe(true);
+    expect(isEventPast(event(), STARTS_AT)).toBe(false);
+    expect(isEventPast(event(), new Date("2026-09-20T21:59:59.999Z"))).toBe(false);
+    expect(isEventPast(event(), new Date("2026-09-20T22:00:00.000Z"))).toBe(true);
+    expect(isEventPast(event({ endsAt: new Date("2026-09-22T10:00:00.000Z") }), new Date("2026-09-21T10:00:00.000Z"))).toBe(false);
     expect(ongoing.lifecycle).toBe("draft");
   });
 

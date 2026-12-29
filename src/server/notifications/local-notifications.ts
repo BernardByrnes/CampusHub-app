@@ -7,6 +7,8 @@ import { resolveStudentHomeContext } from "@/server/context/student-home-context
 import { createEventServices } from "@/server/events/create-event-services";
 import { db } from "@/server/db/client";
 import { localNotificationCentrePlans } from "./local-notifications-fixture";
+import { localStudentEventProposalMode } from "@/server/events/local-student-event-proposal-mode";
+import { assuranceAtLeast } from "@/domain/authorization/assurance-level";
 
 type Kind="event_changed"|"event_cancelled";
 type SummaryRow={total:string;unread:string;change_enabled:boolean|null};
@@ -16,12 +18,20 @@ export type LocalNotificationItem=Readonly<{id:string;kind:Kind;createdAt:Date;r
 
 async function currentScope(tenantSlug:string){
   const plans=localNotificationCentrePlans();
-  if(!plans?.some(p=>p.tenantSlug===tenantSlug))return null;
+  const proposalMode=localStudentEventProposalMode();
+  const fictionalTenant=proposalMode?.plans.find(p=>p.tenantSlug===tenantSlug);
+  if(!plans?.some(p=>p.tenantSlug===tenantSlug)&&!fictionalTenant)return null;
   const access=await resolveStudentHomeContext({mode:"current",expectedTenantSlug:tenantSlug});
   if(access.status!=="READY")return null;
   const current=access.request.context;
-  const plan=plans.find(p=>p.tenantSlug===tenantSlug&&current.tenantId===p.tenantId&&current.membershipId===p.membershipId&&current.identitySubjectId===p.studentId);
-  return plan?{access,plan}:null;
+  const plan=plans?.find(p=>p.tenantSlug===tenantSlug&&current.tenantId===p.tenantId&&current.membershipId===p.membershipId&&current.identitySubjectId===p.studentId);
+  if(plan)return {access,plan};
+  if(!proposalMode||!fictionalTenant||current.tenantId!==fictionalTenant.tenantId||!assuranceAtLeast(current.assuranceLevel,"L2"))return null;
+  const identity=(await db.execute<{ db:string;current_login:string;session_login:string }>(sql`
+    select current_database() db,current_user current_login,session_user session_login
+  `)).rows;
+  if(identity.length!==1||identity[0].db!==proposalMode.database||identity[0].current_login!==proposalMode.role||identity[0].session_login!==proposalMode.role)return null;
+  return {access,plan:{tenantSlug,tenantId:current.tenantId,membershipId:current.membershipId,studentId:current.identitySubjectId}};
 }
 type Scope=NonNullable<Awaited<ReturnType<typeof currentScope>>>;
 

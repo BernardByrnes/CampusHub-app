@@ -10,6 +10,9 @@ import {
 } from "@/components/events/event-surfaces";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
+import { headers } from "next/headers";
+import { localStudentEventProposalMode } from "@/server/events/local-student-event-proposal-mode";
+import { assuranceAtLeast } from "@/domain/authorization/assurance-level";
 import { eventListHref, normalizeEventListSearch, normalizeEventMonth, parseEventListCursor } from "@/components/events/event-list-search";
 
 export const metadata: Metadata = {
@@ -103,8 +106,15 @@ export default async function StudentEventsRoute({
       ownResponses=await readListedOwnResponses(result.items,access.request.context,createEventRsvpServices().participation);
     } catch { ownResponses={complete:false,states:{}}; }
   }
+  const proposalEnabled = !localReadOnlyProof && assuranceAtLeast(access.request.context.assuranceLevel,"L2") && !!localStudentEventProposalMode()?.plans.some(plan=>plan.tenantId===access.request.context.tenantId);
+  const proposalFeatures = proposalEnabled ? await import("@/server/events/local-student-event-proposals") : null;
+  const [eventCategories,canReview] = proposalFeatures ? await Promise.all([
+    proposalFeatures.readLocalPublishedEventCategories(access.request.context.tenantId,result.items.map(item=>item.id)),
+    proposalFeatures.canReviewLocalEventProposals(await headers(),access.tenantSlug),
+  ]) : [{},false] as const;
   return (
     <EventsPage
+      {...(proposalEnabled?{proposalAccess:{canReview},eventCategories}:{})}
       localReadOnlyProof={localReadOnlyProof}
       remoteHostedProof={hostedProof?.mode==='remote'}
       items={result.items}

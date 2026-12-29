@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { parseStudentDirectoryForm } from "./student-directory";
 
 const id = "11111111-1111-4111-8111-111111111111";
-function form(fields: Record<string, string> = {}) {
+function form(fields: Record<string, string | undefined> = {}) {
   const data = new FormData();
-  for (const [key, value] of Object.entries({ name: "", campus: "", status: "", ...fields })) data.set(key, value);
+  for (const [key, value] of Object.entries({ name: "", campus: "", status: "", ...fields })) if (value !== undefined) data.set(key, value);
   return data;
 }
 

@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { localNotificationCentrePlans } from "@/server/notifications/local-notifications-fixture";
+import { localStudentEventProposalMode } from "@/server/events/local-student-event-proposal-mode";
 import {localEventCancelFixture} from "@/server/events/local-event-cancel-fixture";
 import {localEventChangeFixture} from "@/server/events/local-event-change-fixture";
 import {localEventChangeReliabilityFixture} from "@/server/events/local-event-change-reliability-fixture";
@@ -17,7 +18,7 @@ export const metadata:Metadata={title:"Notifications | CampusHub",robots:{index:
 
 export default async function StudentNotificationsRoute({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
   await connection();
-  if(!localNotificationCentrePlans())notFound();
+  if(!localNotificationCentrePlans()&&!localStudentEventProposalMode())notFound();
   const query=await searchParams;
   const value=query?.tenant;
   const expectedTenantSlug=typeof value==="string"||value===undefined?value:"";

@@ -7,6 +7,7 @@ import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navig
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
 
 import type { EventReadProjection } from "@/application/events/read-events";
+import { EVENT_CATEGORIES, type EventCategory } from "@/domain/events/student-event-proposal";
 import type { ListedOwnEventResponses } from "@/application/events/manage-event-rsvp";
 
 import { EventParticipationControls } from "./event-participation-controls";
@@ -94,6 +95,8 @@ export function EventsPage({
   view = "upcoming",
   searchQuery = "",
   requestedMonth = "",
+  proposalAccess,
+  eventCategories = {},
   pagination,
   ownResponses,
   localReadOnlyProof = false,
@@ -107,6 +110,8 @@ export function EventsPage({
   view?: EventListView;
   searchQuery?: string;
   requestedMonth?: string;
+  proposalAccess?: Readonly<{ canReview: boolean }>;
+  eventCategories?: Readonly<Record<string, {category: EventCategory; customCategory: string | null}>>;
   pagination?:Readonly<{afterId:string|null;nextAfterId:string|null;complete:boolean}>;
   ownResponses?: ListedOwnEventResponses;
   localReadOnlyProof?: boolean;
@@ -193,6 +198,12 @@ export function EventsPage({
           {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
         </p>
 
+        {proposalAccess&&!localReadOnlyProof&&<nav aria-label="Event proposals" className="mt-3 flex min-w-0 flex-wrap gap-x-4">
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals?new=1" prefetch={false}>Propose an event</Link>
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals" prefetch={false}>Your proposals</Link>
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/notifications" prefetch={false}>Event notifications</Link>
+          {proposalAccess.canReview&&<Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/publisher/events/proposals" prefetch={false}>Review event proposals</Link>}
+        </nav>}
         <div className="event-tabs">
           <nav aria-label={studentEventsContent.list.timeFilterLabel} className="mt-5 flex flex-wrap gap-2">
             {timeTabs.map(([tab, label]) => (
@@ -248,6 +259,9 @@ export function EventsPage({
                         >
                           {eventStatus(event, now)}
                         </p>
+                        {eventCategories[event.id]&&<p className="mt-2 text-sm font-semibold text-slate-700 wrap-anywhere">
+                          {eventCategories[event.id].customCategory??EVENT_CATEGORIES[eventCategories[event.id].category]}
+                        </p>}
                         {personal&&responseStates[event.id]&&<p className="mt-2 rounded-lg bg-teal-50 p-2 text-sm font-semibold text-teal-950">{listContent.recordedResponse(studentEventsContent.participation.stateLabels[responseStates[event.id]!])}</p>}
                         <h3 className="mt-2 text-xl font-semibold">
                           <Link

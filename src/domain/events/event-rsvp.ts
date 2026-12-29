@@ -245,7 +245,7 @@ export function evaluateEventParticipation(
       if(event===null||event.tenantId.length===0)return {code:"NOT_FOUND"};
       if(event.lifecycle==="cancelled")return {code:"INVALID_STATE"};
       if(event.lifecycle!=="published"||!event.rsvpEnabled||!(input.now instanceof Date)||
-         Number.isNaN(input.now.getTime())||input.now.getTime()>=event.startsAt.getTime()||
+         Number.isNaN(input.now.getTime())||
          isEventPast(event,input.now))return {code:"RESOURCE_NOT_ACTIVE"};
       return null;
     },
