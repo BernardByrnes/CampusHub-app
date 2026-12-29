@@ -13,7 +13,7 @@ export type ReviewedRemoteHostedIdentity = Readonly<{
 export type RemoteHostedTestContract = Readonly<{
   run:string; origin:string; siteId:string; sourceCommit:string; providerProject:string;
   database:string; role:string; login:string; hostname:string; port:number;
-  tls:"system"|"pinned-ca"; caSha256?:string;
+  tls:"system"|"pinned-ca"; caSha256?:string; learnerRevision?:"fictional-v3";
 }>;
 type RemoteEnv=Readonly<Record<string,string|undefined>>;
 function reviewedCA(env:RemoteEnv,pin:string|undefined):string|null{
@@ -41,7 +41,8 @@ const dns=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[
  * Nothing from browser headers, query, request body or an ambient approval flag
  * supplies the reviewed identity. The artifact pins the independently qualified fictional staging identity. */
 export function readRemoteHostedTestContract(env:RemoteEnv,identity:ReviewedRemoteHostedIdentity|null):RemoteHostedTestContract|null{
-  if(!identity || env.NODE_ENV!=="production" || env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof" ||
+  const learner=env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-learner-proof";
+  if(!identity || env.NODE_ENV!=="production" || (!learner&&env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof") ||
     env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="false" || !digest.test(env.CAMPUSHUB_AUTH_SECRET??"") ||
     !!env.DATABASE_MIGRATION_URL || env.NODE_TLS_REJECT_UNAUTHORIZED==="0" ||
     Object.entries(env).some(([k,v])=>!!v&&(k.startsWith("CAMPUSHUB_LOCAL_")||k.startsWith("CAMPUSHUB_AUTH_TEST_"))))return null;
@@ -66,7 +67,7 @@ export function readRemoteHostedTestContract(env:RemoteEnv,identity:ReviewedRemo
        db.pathname!=="/"+id.database||db.username!==id.login||!digest.test(db.password)||db.hash||
        db.search!=="?sslmode=verify-full")return null;
     return {run:id.stageId,origin:id.origin,siteId:id.siteId,sourceCommit:id.sourceCommit,providerProject:id.providerProject,database:id.database,role:id.role,
-      login:id.login,hostname:id.hostname,port:id.port,tls:id.tls,...(id.caSha256?{caSha256:id.caSha256}:{})};
+      login:id.login,hostname:id.hostname,port:id.port,tls:id.tls,...(id.caSha256?{caSha256:id.caSha256}:{}),...(learner?{learnerRevision:"fictional-v3" as const}:{})};
   }catch{return null}
 }
 

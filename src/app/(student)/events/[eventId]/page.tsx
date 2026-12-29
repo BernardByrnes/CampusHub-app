@@ -171,7 +171,7 @@ export default async function StudentEventDetailRoute({
   const cursor=parseEventListCursor(searchView==="upcoming"||searchView==="past"?query?.after:undefined);
   const searchAfterId=cursor.valid?cursor.afterId:null;
   const returnToNotifications = query?.from === "notifications" && (
-    (hostedProof?.mode === "local" && "learnerReadOnly" in hostedProof && hostedProof.learnerReadOnly === true) ||
+    ((hostedProof?.mode === "local" && hostedProof.learnerReadOnly === true)||(hostedProof?.mode==="remote"&&hostedProof.learnerRevision==="fictional-v3")) ||
     (!localReadOnlyProof &&
       (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null)
   );

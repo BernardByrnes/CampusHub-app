@@ -99,3 +99,12 @@ describe("verified provider connection setup and private immutable release bindi
   }finally{vi.unstubAllEnvs()}
  });
 });
+
+it("admits remote learner configuration only with exact reviewed build identity and leaves old v2 unchanged",()=>{
+ const e={...base(),CAMPUSHUB_HOSTED_TEST_MODE:"remote-learner-proof"};
+ expect(readRemoteHostedTestContract(e,identity)).toMatchObject({learnerRevision:"fictional-v3"});
+ expect(readRemoteHostedTestContract(e,null)).toBeNull();
+ expect(readRemoteHostedTestContract({...e,CAMPUSHUB_AUTH_ENGINEERING_MODE:"true"},identity)).toBeNull();
+ expect(readRemoteHostedTestContract(base(),identity)).not.toHaveProperty("learnerRevision");
+ expect(readRemoteHostedPoolConfig(e,identity)).toMatchObject({ssl:{rejectUnauthorized:true}});
+});

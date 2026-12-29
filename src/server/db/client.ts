@@ -22,7 +22,7 @@ const globalForDatabase = globalThis as typeof globalThis & {
 
 function createDatabase(): DatabaseContainer {
   const environment = getServerEnv();
-  const remote=process.env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-proof";
+  const remote=["remote-proof","remote-learner-proof"].includes(process.env.CAMPUSHUB_HOSTED_TEST_MODE??"");
   if(process.env.CAMPUSHUB_HOSTED_TEST_MODE==="local-learner-proof"&&!readLocalHostedTestContract(process.env)?.learnerReadOnly)throw new Error("Local learner database configuration is not admitted");
   const remoteConfig=remote?readRemoteHostedPoolConfig(process.env,reviewedRemoteHostedBuild()):null;
   if(remote&&!remoteConfig)throw new Error("Hosted database configuration is not admitted");

@@ -39,7 +39,7 @@ export async function readOwnProfileRequest(expectedTenantSlug?:string) {
       if(hosted){
         // One server request, fresh exact session/context and one additional
         // scoped SQL statement independently re-checking own identity and campus.
-        const learner=hosted.mode==="local"&&hosted.learnerReadOnly===true;
+        const learner=(hosted.mode==="local"&&hosted.learnerReadOnly===true)||(hosted.mode==="remote"&&hosted.learnerRevision==="fictional-v3");
         // Both projections independently bind the same freshly verified membership; no extra auth or shared cache.
         const [joined,xp]=await Promise.all([repository.findOwnMembershipCampusProfile(current.tenantId,current.membershipId,current.identitySubjectId),learner?readOwnXpSummaryReadOnly(db,current):undefined]);
         if(!joined)return null;

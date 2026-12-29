@@ -232,7 +232,7 @@ export default async function StudentHomePage({
 
   const hostedProof=readHostedStudentProofContract(process.env);
   const localReadOnlyProof=hostedProof!==null;
-  const learnerReadOnly=hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true;
+  const learnerReadOnly=(hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true)||(hostedProof?.mode==="remote"&&hostedProof.learnerRevision==="fictional-v3");
   const browse = browseCampusUpdates(query?.view);
   const publicationQuery = browse ? normalizeCampusUpdatesQuery(query?.q) : "";
   const result = await loadCampusHomeFeed(access.request, cursor ?? null, browse);

@@ -19,9 +19,9 @@ function qualifiedIdentity(raw,pin){
  if(!b||!digest.test(pin??"")||hash(b)!==pin)return null;
  try{const text=b.toString("utf8");const j=JSON.parse(text);return Buffer.from(text).equals(b)&&j&&typeof j==="object"&&!Array.isArray(j)?j:null}catch{return null}
 }
-function exactRuntimeConfig(env,id){
+function exactRuntimeConfig(env,id,pin){
  if(!id||env.SITE_ID!==id.siteId||env.SITE_NAME!==id.siteName||env.URL!==id.origin||env.CAMPUSHUB_AUTH_URL!==id.origin||
-    env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof"||env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="false"||
+    (env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof"&&!(pin.learnerRevision==="fictional-v3"&&env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-learner-proof"))||env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="false"||
     !digest.test(env.CAMPUSHUB_AUTH_SECRET??"")||!!env.DATABASE_MIGRATION_URL||env.NODE_TLS_REJECT_UNAUTHORIZED==="0"||
     Object.entries(env).some(([k,v])=>!!v&&(k.startsWith("CAMPUSHUB_LOCAL_")||k.startsWith("CAMPUSHUB_AUTH_TEST_"))))return false;
  if(id.tls!=="pinned-ca"||!digest.test(id.caSha256??"")||!!env.CAMPUSHUB_DATABASE_CA)return false;
@@ -41,7 +41,7 @@ export const currentHostedTestReadiness=(env=process.env,pin=checkedPin)=>{
  if(env.NETLIFY!=="true"||env.CONTEXT!=="production"||env.BRANCH!==pin.branch||
    !/^[a-f0-9]{40}$/.test(env.COMMIT_REF??"")||env.COMMIT_REF!==env.CAMPUSHUB_REVIEWED_STAGE_RELEASE_COMMIT)
   blockers.push("Only the exact reviewed Netlify production-branch build is admitted.");
- if(!exactRuntimeConfig(env,identity))blockers.push("Exact site, scoped runtime credential, TLS or safe-stage settings are not admitted.");
+ if(!exactRuntimeConfig(env,identity,pin))blockers.push("Exact site, scoped runtime credential, TLS or safe-stage settings are not admitted.");
  return {scope:"fictional-read-only-hosted-stage",ready:blockers.length===0,blockers,
   action:blockers.length?"Do not publish this candidate. See HOSTED_TEST_READINESS.md.":"Build only the reviewed fictional stage; actual hosted acceptance remains pending."};
 };

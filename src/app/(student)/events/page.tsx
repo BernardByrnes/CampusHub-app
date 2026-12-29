@@ -116,7 +116,7 @@ export default async function StudentEventsRoute({
     <EventsPage
       {...(proposalEnabled?{proposalAccess:{canReview},eventCategories}:{})}
       localReadOnlyProof={localReadOnlyProof}
-      showLocalHostedOpportunities={hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true}
+      showLocalHostedOpportunities={(hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true)||(hostedProof?.mode==="remote"&&hostedProof.learnerRevision==="fictional-v3")}
       remoteHostedProof={hostedProof?.mode==='remote'}
       items={result.items}
       view={view}
