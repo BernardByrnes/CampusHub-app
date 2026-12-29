@@ -82,12 +82,11 @@ export function readRemoteHostedPoolConfig(env:RemoteEnv,identity:ReviewedRemote
     ssl:{rejectUnauthorized:true,servername:contract.hostname,
       checkServerIdentity:(_host,cert)=>checkServerIdentity(contract.hostname,cert),...(ca?{ca}:{})},
     max:2,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,query_timeout:20000,
-    // Supavisor accepted the two equivalent SETs, but ignored startup fields.
+    // Apply both session-scoped settings in one round trip; verify in an independent query.
     // pg-pool waits for this hook before delivering a new checked-out client;
     // if any command/confirmation fails, it discards that client.
     onConnect:async(client)=>{
-      await client.query("set statement_timeout='10s'");
-      await client.query("set application_name='campushub-fictional-hosted'");
+      await client.query("select set_config('statement_timeout',$1::text,false),set_config('application_name',$2::text,false)",["10s","campushub-fictional-hosted"]);
       const proof=await client.query("select current_setting('statement_timeout') timeout,current_setting('application_name') name");
       const row=proof.rows[0];
       if(proof.rows.length!==1||!["10s","10000","10000ms"].includes(row?.timeout)||row?.name!=="campushub-fictional-hosted")

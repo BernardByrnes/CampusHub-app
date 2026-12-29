@@ -23,7 +23,11 @@ const stageReadTables = [
  * Initial stage is deliberately much narrower than normal local engineering. */
 export async function verifyRemoteHostedTestDatabase(pool:Pick<Pool,"query">,contract:RemoteHostedTestContract):Promise<boolean>{
  try{
-  const proof=await pool.query(`with expected_tables(schema_name,table_name) as (
+     const expected=["alpha-"+contract.run+"@example.invalid","beta-"+contract.run+"@example.invalid"];
+   // One coherent read-only statement. CASE gates the marker on the exact catalog;
+   // the exact-one-marker relation gates the count-only fixture projection.
+   // No authorization, identity or tenant facts survive the request.
+   const proof=await pool.query(`with expected_tables(schema_name,table_name) as (
       select 'public',t from unnest($1::text[]) t union all
       select 'drizzle','__drizzle_migrations' union all select 'campushub_hosted_fixture','admission'
     ), actual_tables as (
@@ -41,7 +45,7 @@ export async function verifyRemoteHostedTestDatabase(pool:Pick<Pool,"query">,con
       select schemaname::text schema_name,tablename::text table_name,cmd command,qual qualification,
         with_check check_expression,roles::text[] applied_roles,permissive from pg_policies
       where schemaname in ('public','drizzle','campushub_hosted_fixture')
-    ) select current_database() db, current_user role, session_user login,
+    ), catalog as materialized (select current_database()::text db, current_user::text role, session_user::text login,
     r.rolcanlogin and not(r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls) restricted,
     not exists(select 1 from pg_auth_members m where m.member=r.oid) no_role_membership,
     not has_schema_privilege(current_user,'public','CREATE') and not has_schema_privilege(current_user,'campushub_hosted_fixture','CREATE')
@@ -78,18 +82,25 @@ export async function verifyRemoteHostedTestDatabase(pool:Pick<Pool,"query">,con
         where a.grantee=0) and
       not exists(select 1 from actual_tables t join pg_attribute at on at.attrelid=t.oid and at.attnum>0 and not at.attisdropped
         cross join lateral aclexplode(at.attacl) a where a.grantee=0) no_api_table_access
-      from pg_roles r where r.rolname=current_user`,[stagePublicTables,stageReadTables]);
-  const p=proof.rows[0];
-  if(proof.rows.length!==1||p.db!==contract.database||p.role!==contract.role||p.login!==contract.role||
-    ![p.restricted,p.no_role_membership,p.no_create,p.no_ownership,p.no_privileged_execution,p.read_only_domain,p.narrow_session_write,
-        p.exact_rls_tables,p.exact_rls_policies,p.no_api_table_access].every(v=>v===true))return false;
-  // Client-side TLS is strictly certificate-verified by explicit pg configuration.
-  // Do not infer client transport from provider-side backend socket metadata.
-  const marker=await pool.query("select run_id,mission,site_id,source_commit,provider_project from campushub_hosted_fixture.admission");
-  const m=marker.rows[0];if(marker.rows.length!==1||m.run_id!==contract.run||(m.mission!=="fictional-read-only"&&m.mission!==HOSTED_FICTIONAL_NOTICE_MISSION)||m.site_id!==contract.siteId||m.source_commit!==contract.sourceCommit||m.provider_project!==contract.providerProject)return false;
-  const expected=["alpha-"+contract.run+"@example.invalid","beta-"+contract.run+"@example.invalid"];
-  const a=await pool.query(`select (select count(*)::int from auth_users) users,
-    (select count(*)::int from auth_users where email=any($1::text[]) and email_verified and not two_factor_enabled) fictional,
+      from pg_roles r where r.rolname=current_user
+      )
+      select c.*, case when c.db=$3::text and c.role=$4::text and c.login=$4::text
+        and c.restricted is true and c.no_role_membership is true and c.no_create is true
+        and c.no_ownership is true and c.no_privileged_execution is true and c.read_only_domain is true
+        and c.narrow_session_write is true and c.exact_rls_tables is true and c.exact_rls_policies is true and c.no_api_table_access is true
+      then (
+        with valid_marker as materialized (
+          select min(run_id::text) run_id,min(mission::text) mission,min(site_id::text) site_id,
+            min(source_commit::text) source_commit,min(provider_project::text) provider_project
+          from campushub_hosted_fixture.admission
+          having count(*)=1 and bool_and(
+            run_id::text=$5::text and site_id::text=$6::text and source_commit::text=$7::text and provider_project::text=$8::text
+            and mission::text in ('fictional-read-only',$9::text)
+          ) is true
+        )
+        select jsonb_build_object('marker',to_jsonb(m),'counts',(
+          select to_jsonb(a) from (select (select count(*)::int from auth_users) users,
+    (select count(*)::int from auth_users where email=any($10::text[]) and email_verified and not two_factor_enabled) fictional,
     (select count(*)::int from auth_accounts) accounts,
     (select count(*)::int from auth_two_factors) factors,
     (select count(*)::int from auth_verifications) verifications,
@@ -99,14 +110,22 @@ export async function verifyRemoteHostedTestDatabase(pool:Pick<Pool,"query">,con
     (select count(*)::int from memberships) memberships,
     (select count(*)::int from memberships m join auth_users u on u.id=m.identity_subject_id join tenants t on t.id=m.tenant_id
        where m.lifecycle='verified' and t.status='active' and
-       ((u.email=$2 and t.slug=$4) or (u.email=$3 and t.slug=$5))) own_memberships,
+       ((u.email=$11 and t.slug=$13) or (u.email=$12 and t.slug=$14))) own_memberships,
     (select count(*)::int from events) events,
     (select count(*)::int from event_lifecycle_history) event_history,
     (select count(*)::int from publications) publications,
-    (select count(*)::int from publication_audience_criteria) publication_criteria`,[expected,...expected,"hosted-alpha-"+contract.run,"hosted-beta-"+contract.run]);
-  const x=a.rows[0];if(a.rows.length!==1||x.users!==2||x.fictional!==2||x.accounts!==2||x.factors!==0||x.verifications!==0||x.grants!==0||
-    x.tenants!==2||x.campuses!==2||x.memberships!==2||x.own_memberships!==2||x.events!==2||x.event_history!==2)return false;
-  if(m.mission==="fictional-read-only")return x.publications===0&&x.publication_criteria===0;
+    (select count(*)::int from publication_audience_criteria) publication_criteria) a
+        )) from valid_marker m
+      ) else null end fixture from catalog c`,[stagePublicTables,stageReadTables,contract.database,contract.role,contract.run,contract.siteId,contract.sourceCommit,contract.providerProject,HOSTED_FICTIONAL_NOTICE_MISSION,expected,...expected,"hosted-alpha-"+contract.run,"hosted-beta-"+contract.run]);
+   const p=proof.rows[0];
+   if(proof.rows.length!==1||p.db!==contract.database||p.role!==contract.role||p.login!==contract.role||
+     ![p.restricted,p.no_role_membership,p.no_create,p.no_ownership,p.no_privileged_execution,p.read_only_domain,p.narrow_session_write,p.exact_rls_tables,p.exact_rls_policies,p.no_api_table_access].every(v=>v===true))return false;
+   // Repeat exact marker/count checks on the returned proof; absent/malformed evidence is not admission.
+   const m=p.fixture?.marker,x=p.fixture?.counts;
+   if(!m||!x||m.run_id!==contract.run||(m.mission!=="fictional-read-only"&&m.mission!==HOSTED_FICTIONAL_NOTICE_MISSION)||m.site_id!==contract.siteId||m.source_commit!==contract.sourceCommit||m.provider_project!==contract.providerProject)return false;
+   if(x.users!==2||x.fictional!==2||x.accounts!==2||x.factors!==0||x.verifications!==0||x.grants!==0||
+     x.tenants!==2||x.campuses!==2||x.memberships!==2||x.own_memberships!==2||x.events!==2||x.event_history!==2)return false;
+if(m.mission==="fictional-read-only")return x.publications===0&&x.publication_criteria===0;
   // Optional v2 is a separate exact fictional fixture, not a permissive row-count allowance.
   const manifest=buildFictionalHostedNoticeManifest(contract.run);
   if(!manifest||x.publications!==manifest.publications.length||x.publication_criteria!==manifest.criteria.length)return false;

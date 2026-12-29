@@ -75,14 +75,14 @@ describe("verified provider connection setup and private immutable release bindi
   const config=readRemoteHostedPoolConfig(base(),identity)!;
   expect(config).not.toHaveProperty("statement_timeout");
   expect(config).not.toHaveProperty("application_name");
-  const query=vi.fn().mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[{timeout:"10s",name:"campushub-fictional-hosted"}]});
+  const query=vi.fn().mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[{timeout:"10s",name:"campushub-fictional-hosted"}]});
   await config.onConnect!({query} as unknown as ClientBase);
-  expect(query.mock.calls).toEqual([["set statement_timeout='10s'"],["set application_name='campushub-fictional-hosted'"],["select current_setting('statement_timeout') timeout,current_setting('application_name') name"]]);
+  expect(query.mock.calls).toEqual([["select set_config('statement_timeout',$1::text,false),set_config('application_name',$2::text,false)",["10s","campushub-fictional-hosted"]],["select current_setting('statement_timeout') timeout,current_setting('application_name') name"]]);
  });
  it("fails the awaited hook closed when limits are ignored, missing or setup rejects",async()=>{
   const hook=readRemoteHostedPoolConfig(base(),identity)!.onConnect!;
   for(const rows of [[],[{timeout:"0",name:"campushub-fictional-hosted"}],[{timeout:"10s",name:"unknown"}],[{timeout:"10s",name:"campushub-fictional-hosted"},{timeout:"10s",name:"campushub-fictional-hosted"}]]){
-   const query=vi.fn().mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows});
+   const query=vi.fn().mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows});
    await expect(hook({query} as unknown as ClientBase)).rejects.toThrow(/session settings were not verified/);
   }
   const error=vi.fn().mockRejectedValueOnce(new Error("fixture refused"));
