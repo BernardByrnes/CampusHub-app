@@ -1,0 +1,30 @@
+/* Print media affects only this approved fictional sponsorship UI. There is
+   no export route, print command or new data authority. */
+.fallback { display:none; }
+
+@media print {
+  .page, .shell, .admin, .report {
+    width:auto!important;
+    max-width:180mm!important;
+    min-height:0!important;
+    margin:0 auto!important;
+    padding:0!important;
+    background:white!important;
+    color:#17171c!important;
+    box-shadow:none!important;
+    border:0!important;
+  }
+  .page { padding:12px!important; }
+  .shell > :not(.admin), .admin > :not(.report):not(.fallback) {
+    display:none!important;
+  }
+  .fallback { display:block!important; color:#17171c!important; }
+  .report { overflow:visible!important; }
+  .report * {
+    background:transparent!important;
+    color:#17171c!important;
+    box-shadow:none!important;
+    text-shadow:none!important;
+  }
+  .report dl > div { break-inside:avoid; }
+}
