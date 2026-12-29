@@ -3949,6 +3949,12 @@ export const tenantSurfaceRegistry = [
     isolationStrategy: "Exact isolated learner read proof, same origin, fresh signed verified selected Tenant and audience, bounded literal PostgreSQL filter before paging, private no-store.",
     requiredNegativeTestIds: ["opportunity.local-hosted-read"],
   },
+  ...(["localHostedOpportunityOrigin", "isLocalHostedOpportunityReadMode"] as const).map(operation=>({
+    id:"opportunity.local-hosted-"+operation, category:"application_service" as const,
+    implementationPath:"src/server/opportunities/local-hosted-opportunity-mode.ts", operation, surface:operation,
+    tenantScope:"TENANT_SCOPED" as const, requiredNegativeTestIds:["opportunity.local-hosted-read"],
+    isolationStrategy:"Narrow disposable learner entry gate only; no directory, role, member data, or authority granted by this check.",
+  })),
   {
     id: "opportunity.local-save-me",
     category: "route",
