@@ -11,13 +11,13 @@ export function PlayProgress({summary,readOnlyPreview=false}:{summary:OwnXpSumma
  }:null;
  return <section aria-labelledby="own-xp-heading" className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 wrap-anywhere sm:p-6">
   <div className="flex flex-wrap items-start justify-between gap-3">
-   <div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-800">Only you can see this</p><h2 id="own-xp-heading" className="mt-1 text-2xl font-bold">Your XP &amp; level</h2></div>
+   <div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-800">Only you can see this</p><h2 id="own-xp-heading" className="cp-h2 mt-1 text-2xl font-bold">Your XP &amp; level</h2></div>
    {level&&<p className="rounded-full bg-emerald-100 px-4 py-2 font-bold text-emerald-950">Level {level.level}</p>}
   </div>
   {readOnlyPreview&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Fictional recorded XP from this isolated test ledger. This preview cannot earn or redeem XP.</p>}
   <dl className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-   <div className="rounded-xl bg-emerald-50 p-4"><dt className="text-sm font-semibold text-emerald-950">Lifetime XP balance</dt><dd className="mt-1 text-3xl font-bold">{summary.totalXp.toLocaleString("en-GB")} XP</dd></div>
-   <div className="rounded-xl bg-slate-50 p-4"><dt className="text-sm font-semibold">Today’s XP</dt><dd className="mt-1 text-2xl font-bold">{summary.awardedToday} / {summary.dailyCap}</dd>
+   <div className="rounded-xl bg-emerald-50 p-4"><dt className="text-sm font-semibold text-emerald-950">Lifetime XP balance</dt><dd className="cp-numbers mt-1 text-3xl font-bold">{summary.totalXp.toLocaleString("en-GB")} XP</dd></div>
+   <div className="rounded-xl bg-slate-50 p-4"><dt className="text-sm font-semibold">Today’s XP</dt><dd className="cp-numbers mt-1 text-2xl font-bold">{summary.awardedToday} / {summary.dailyCap}</dd>
     <progress aria-label="XP earned today" value={summary.awardedToday} max={summary.dailyCap} className="mt-3 h-2.5 w-full accent-emerald-700"/>
     <p className="mt-1 text-sm text-slate-700">{summary.remainingToday} XP left today.</p></div>
   </dl>

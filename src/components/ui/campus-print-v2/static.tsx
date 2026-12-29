@@ -11,6 +11,8 @@ export const categories = {
   "other": "Other / Custom Event"
 } as const;
 export type Category = keyof typeof categories;
+/** Art-only bridge: stored event category arts is never renamed. */
+export function categoryArtKey(category:import("@/domain/events/student-event-proposal").EventCategory):Category { return category==="arts"?"music":category; }
 export const categoryKeys = Object.keys(categories) as Category[];
 
 const paths = {
@@ -43,9 +45,9 @@ export function FieldError({ id, children }: {id:string; children:ReactNode}) {
 }
 
 type Tone = "error"|"success"|"warning"|"info"|"offline"|"retry";
-export function Notice({tone,title,children,announce}:{tone:Tone;title:string;children?:ReactNode;announce?:"alert"|"status"}) {
-  return <div className="cp-note" data-tone={tone} role={announce}>
-    <Mark name={tone}/><div><p className="cp-h4">{title}</p>{children}</div>
+export function Notice({tone,title,children,announce,note=false,className=""}:{tone:Tone;title?:string;children?:ReactNode;announce?:"alert"|"status";note?:boolean;className?:string}) {
+  return <div className={"cp-note "+className} data-tone={tone} role={announce??(note?"note":undefined)}>
+    <Mark name={tone}/><div>{title && <p className="cp-h4">{title}</p>}{children}</div>
   </div>;
 }
 

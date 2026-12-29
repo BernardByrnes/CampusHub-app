@@ -1,3 +1,4 @@
+import { Notice } from "@/components/ui/campus-print-v2/static";
 import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -35,9 +36,9 @@ export function OpportunityCollectionPage({ campus, opportunities, complete, pag
     <div className="mx-auto max-w-3xl">
       <CampusHeader campus={campus} />
       <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" showLocalSave={showLocalSave && !hosted} localReadOnlyProof={hosted} showLocalHostedOpportunities={hosted} />
-      <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Opportunities</h1>
+      <h1 className="cp-h1 text-4xl font-semibold tracking-tight wrap-anywhere">Opportunities</h1>
       <p className="mt-3 leading-7 text-slate-700">Explore internships, scholarships, graduate roles and other opportunities available to you.</p>
-      {hosted && <p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">Fictional test opportunities. Applications and saving are disabled.</p>}
+      {hosted && <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">Fictional test opportunities. Applications and saving are disabled.</p></Notice>}
       {hosted && <form action="/opportunities" method="get" className="mt-6 flex min-w-0 flex-wrap items-end gap-3">
         <input type="hidden" name="tenant" value={campus.tenantSlug} />
         <div className="min-w-0">
@@ -65,7 +66,7 @@ export function OpportunityDetailPage({ campus, opportunity, saveControl, report
       {hostedReadOnly && <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" localReadOnlyProof showLocalHostedOpportunities />}
       <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{labels[opportunity.type]}</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">{opportunity.title}</h1>
+        <h1 className="cp-h1 mt-2 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">{opportunity.title}</h1>
         <p className="mt-3 text-slate-700 wrap-anywhere">{opportunity.providerName}</p>
         {!hostedReadOnly && saveControl && <LocalSaveToggle key={saveControl.proof} initial={saveControl} showMeLink/>}
         <p className="mt-5 font-medium text-slate-700">Deadline: <time dateTime={opportunity.deadline.toISOString()}>{deadlineLabel(opportunity.deadline, campus.tenantTimezone)}</time></p>
@@ -73,7 +74,7 @@ export function OpportunityDetailPage({ campus, opportunity, saveControl, report
         <section className="mt-8 border-t border-slate-200 pt-6"><h2 className="text-lg font-semibold">About this opportunity</h2><p className="mt-3 whitespace-pre-wrap leading-7 wrap-anywhere">{opportunity.description}</p></section>
         <section className="mt-6"><h2 className="text-lg font-semibold">Eligibility</h2><p className="mt-3 whitespace-pre-wrap leading-7 wrap-anywhere">{opportunity.eligibility}</p></section>
         {hostedReadOnly
-        ? <p role="note" className="mt-6 rounded-lg bg-amber-50 p-3">This listing is fictional. There is no external application in this test.</p>
+        ? <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">This listing is fictional. There is no external application in this test.</p></Notice>
         : "applicationMethod" in opportunity && <section className="mt-6"><h2 className="text-lg font-semibold">Application method</h2><p className="mt-3 whitespace-pre-wrap leading-7 wrap-anywhere">{opportunity.applicationMethod}</p>
           {opportunity.state === "active" && <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
             <p className="mb-2 text-sm text-slate-700">You will leave CampusHub and visit the external application website.</p>
@@ -89,8 +90,8 @@ export function OpportunityDetailPage({ campus, opportunity, saveControl, report
 export function OpportunitiesUnavailable({ error = false,restartHref }: { error?: boolean;restartHref?:string }) {
   return <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
     <div className="mx-auto max-w-xl rounded-xl border border-slate-200 bg-white p-6">
-      <h1 className="text-2xl font-semibold">Opportunities unavailable</h1>
-      <p className="mt-3 leading-7 text-slate-700">{error ? "We could not load opportunities right now. Please try again." : "This opportunity or campus view is not available."}</p>
+      <h1 className="cp-h1 text-2xl font-semibold">Opportunities unavailable</h1>
+      <Notice tone="warning" className="mt-3"><p className="cp-body">{error ? "We could not load opportunities right now. Please try again." : "This opportunity or campus view is not available."}</p></Notice>
       {restartHref&&<Link className={linkStyle+" mt-4 mr-4"} href={restartHref} prefetch={false}>Restart opportunity list</Link>}
       <Link className={linkStyle + " mt-4"} href="/">Campus Home</Link>
     </div>

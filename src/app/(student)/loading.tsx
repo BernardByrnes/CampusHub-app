@@ -12,7 +12,7 @@ export default function StudentHomeLoading() {
             {campusHomeContent.noScriptStatus}
           </p>
         </noscript>
-        <div aria-busy="true" aria-hidden="true" className="motion-safe:animate-pulse">
+        <div aria-busy="true" aria-hidden="true">
           <div className="h-6 w-32 rounded bg-slate-200" />
           <div className="mt-7 h-12 w-64 max-w-full rounded bg-slate-200" />
           <div className="mt-4 h-5 w-full max-w-xl rounded bg-slate-200" />

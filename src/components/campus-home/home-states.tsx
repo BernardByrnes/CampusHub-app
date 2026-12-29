@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Notice } from "@/components/ui/campus-print-v2/static";
 
 import { StudentSignOutSubmit } from "@/components/auth/student-sign-out-submit";
 import { StudentUniversitySwitchLink } from "@/components/auth/student-university-switch-link";
@@ -28,12 +29,10 @@ export function CampusHomeUnavailableState({
       <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
         {surfaceLabel}
       </p>
-      <h1 className="text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
+      <h1 className="cp-h1 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
         {heading}
       </h1>
-      <p className="max-w-xl text-base leading-7 text-slate-700">
-        {message}
-      </p>
+      <Notice tone="warning"><p className="cp-body max-w-xl">{message}</p></Notice>
       <Link
         className="inline-flex min-h-11 w-fit items-center rounded-full bg-slate-950 px-5 py-3 text-sm font-semibold text-white underline-offset-4 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
         href="/"
@@ -83,20 +82,20 @@ export function CampusHomeErrorState({
           ? campusHomeContent.error.publicationLabel
           : campusHomeContent.error.campusHomeLabel}
       </p>
-      <h1 className="text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
+      <h1 className="cp-h1 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
         {isPublication
           ? campusHomeContent.error.publicationHeading
           : campusHomeContent.error.campusHomeHeading}
       </h1>
-      <p
+      <Notice tone="warning"><p
         id={cursorErrorId}
         role={isCursorRecovery ? "status" : undefined}
-        className="max-w-xl text-base leading-7 text-slate-700"
+        className="cp-body max-w-xl"
       >
         {isCursorRecovery
           ? campusHomeContent.error.invalidCursorMessage
           : campusHomeContent.error.message}
-      </p>
+      </p></Notice>
       <a
         className="inline-flex min-h-11 w-fit items-center rounded-full border border-slate-500 px-5 py-3 text-sm font-semibold text-slate-950 underline-offset-4 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
         aria-describedby={cursorErrorId}

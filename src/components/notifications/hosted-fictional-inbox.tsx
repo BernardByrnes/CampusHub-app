@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Notice } from "@/components/ui/campus-print-v2/static";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { Brand } from "@/components/ui/brand";
 import { CampusCard, CampusPager, CampusStatus } from "@/components/ui/campus-controls";
@@ -28,13 +29,13 @@ export function HostedFictionalInboxView({ centre, slug, view, continuation }: {
           <StudentSessionActions />
         </header>
         <Link prefetch={false} href={"/?tenant=" + encodeURIComponent(slug)} className={link}>← Campus Home</Link>
-        <h1 className="mt-4 text-4xl font-semibold tracking-tight wrap-anywhere">Notifications</h1>
+        <h1 className="cp-h1 mt-4 text-4xl font-semibold tracking-tight wrap-anywhere">Notifications</h1>
         <p className="mt-3 text-slate-700">Updates for your membership at this university.</p>
-        <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+        <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">
           Test inbox. These are fictional updates. Sending and marking as read aren’t active.
-        </p>
+        </p></Notice>
         <section aria-labelledby="notification-updates-heading" className="mt-7">
-          <h2 id="notification-updates-heading" className="text-xl font-semibold">Updates</h2>
+          <h2 id="notification-updates-heading" className="cp-h2 text-xl font-semibold">Updates</h2>
           <CampusStatus>{centre.unread} unread</CampusStatus>
           <nav aria-label="Notification filters" className="mt-4 flex flex-wrap gap-2">
             <Link prefetch={false} href={notificationCentreHref(slug)} aria-current={view === "all" ? "page" : undefined}

@@ -168,13 +168,13 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
   return <section aria-label="Available opportunities" aria-busy={pending} className="mt-6">
     <div className={hosted?"min-w-0":"grid min-w-0 gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"}>
       <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="min-w-0">
-        <label htmlFor="opportunity-keyword" className="block text-sm font-semibold text-slate-800">{hosted ? "Search the opportunity board" : "Search loaded opportunities"}</label>
+        <label htmlFor="opportunity-keyword" className="cp-label block text-sm font-semibold text-slate-800">{hosted ? "Search the opportunity board" : "Search loaded opportunities"}</label>
         <div className="mt-2 flex min-w-0 flex-wrap gap-2">
           <input ref={keywordRef} id="opportunity-keyword" type="search" maxLength={OPPORTUNITY_KEYWORD_LIMIT}
             aria-describedby="opportunity-keyword-help" disabled={!searchReady || pending} className={fieldStyle + " grow basis-36"} />
           <button type="submit" disabled={!searchReady || pending} className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950 disabled:opacity-60">Search</button>
         </div>
-        <p id="opportunity-keyword-help" className="mt-2 text-sm text-slate-600">Search by title or provider.{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
+        <p id="opportunity-keyword-help" className="cp-caption mt-2 text-sm text-slate-600">Search by title or provider.{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
       </form>
       {!hosted && <div className="min-w-0">
         <label htmlFor="opportunity-type-filter" className="block text-sm font-semibold text-slate-800">Filter loaded opportunities by type</label>
@@ -202,7 +202,7 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
     </div> : <ul className="mt-5 space-y-4">
       {shown.map(item => <li key={item.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{opportunityLabels[item.type]}</p>
-        <h2 className="mt-1 text-xl font-semibold wrap-anywhere"><Link className={linkStyle} prefetch={hosted ? false : undefined}
+        <h2 className="cp-h3 mt-1 text-xl font-semibold wrap-anywhere"><Link className={linkStyle} prefetch={hosted ? false : undefined}
           href={pagination?opportunityListHref(tenantSlug,filter,hostedSearch ? null : afterId).replace("/opportunities?","/opportunities/"+encodeURIComponent(item.id)+"?"):"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)}>{item.title}</Link></h2>
         <p className="text-sm text-slate-700 wrap-anywhere">{item.providerName}</p>
         <p className="mt-4 text-sm font-medium text-slate-700">Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline, tenantTimezone)}</time></p>

@@ -148,3 +148,11 @@ main button.cp-button.cp-secondary { border-color:var(--cp-field); }
 .cp-filter label:not(:has(:checked)) > svg { visibility:hidden; }
 .cp-filter label { padding-inline:.68rem; }
 .cp-filter label > svg { width:1rem; height:1rem; }
+
+/* Integration adaptations: preserve caller semantic heading/role and the prior Home poster layout. */
+.stage-mode-note { margin-block:1rem; padding:.8rem; }
+.stage-mode-note p { margin:0; color:inherit; }
+.cp-event-category { display:flex;align-items:center;gap:.7rem;margin-block:.5rem;min-width:0; }
+.cp-event-category .cp-art { width:3.5rem; }
+.cp-event-category > p { overflow-wrap:anywhere; }
+@media (max-width:38rem){ .home-screen .stage-mode-note { order:-1; } }

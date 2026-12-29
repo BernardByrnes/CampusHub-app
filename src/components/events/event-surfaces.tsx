@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
+import { CategoryArt, Notice, categoryArtKey } from "@/components/ui/campus-print-v2/static";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
 
@@ -194,7 +195,7 @@ export function EventsPage({
         </header>
 
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" localReadOnlyProof={localReadOnlyProof} showLocalHostedOpportunities={showLocalHostedOpportunities} />
-        {localReadOnlyProof&&<p role="note" className="mt-4 rounded-lg bg-amber-50 p-3">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p>}
+        {localReadOnlyProof&&<Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p></Notice>}
         <h1 className="text-4xl font-semibold tracking-tight"><Icon name="events" />{studentEventsContent.list.heading}</h1>
         <p className="mt-3 text-base leading-7 text-slate-700">
           {personal ? listContent.responsesIntroduction : view === "past" ? listContent.pastIntroduction : view === "week" ? listContent.weekIntroduction : view === "month" ? listContent.monthIntroduction : listContent.introduction}
@@ -259,11 +260,11 @@ export function EventsPage({
                     <li key={event.id}>
                       <CampusCard as="article" variant="list" className={personal?"p-3 sm:p-5":"p-5"}>
                         <CampusStatus id={`event-status-${event.id}`} variant="event">{eventStatus(event, now)}</CampusStatus>
-                        {eventCategories[event.id]&&<p className="mt-2 text-sm font-semibold text-slate-700 wrap-anywhere">
+                        {eventCategories[event.id]&&<div className="cp-event-category"><CategoryArt id={categoryArtKey(eventCategories[event.id].category)}/><p className="cp-label text-slate-700 wrap-anywhere">
                           {eventCategories[event.id].customCategory??EVENT_CATEGORIES[eventCategories[event.id].category]}
-                        </p>}
+                        </p></div>}
                         {personal&&responseStates[event.id]&&<p className="mt-2 rounded-lg bg-teal-50 p-2 text-sm font-semibold text-teal-950">{listContent.recordedResponse(studentEventsContent.participation.stateLabels[responseStates[event.id]!])}</p>}
-                        <h3 className="mt-2 text-xl font-semibold">
+                        <h3 className="cp-h3 mt-2 text-xl font-semibold">
                           <Link prefetch={false}
                             href={
                               "/events/" +

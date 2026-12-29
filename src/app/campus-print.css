@@ -172,17 +172,9 @@ main.events-screen h1, .poll-screen h1, .membership-screen h1 { display: flex; g
   .event-ticket header h1 { padding-right: 0; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .cover::after { animation: cutout-in .55s cubic-bezier(.16,.9,.32,1.15); }
-  .cover h1 { animation: title-in .42s cubic-bezier(.16,.9,.32,1.15); }
-  .hub-nav a::before, .hub-highlight-art, .event-ticket header::after,
-  [data-quiz=ready] > div.bg-emerald-50::before { transition: rotate .28s,scale .3s; }
-  .hub-nav a:hover::before { scale: 1.12; rotate: 7deg; }
-  .feed-layout li[data-kind]:hover .hub-highlight-art, [data-quiz=ready]:hover > div.bg-emerald-50::before { rotate: 5deg; scale: 1.08; }
-  .hub-nav a[aria-current=page]::before { animation: pop .32s ease-out; }
+  /* Content and artwork stay still during ordinary navigation. */
+  .hub-nav a { transition: background-color var(--cp-change) var(--cp-ease-standard), color var(--cp-change) var(--cp-ease-standard); }
 }
-@keyframes title-in { from { translate: -1rem 0; rotate: 0deg; } }
-@keyframes cutout-in { from { translate: 0 12%; } }
-@keyframes pop { 50% { scale: 1.2; rotate: -8deg; } }
 
 
 main :is(.cover,.feed-intro) a:focus-visible { outline-color: var(--lemon); }
@@ -212,5 +204,4 @@ main :is(.cover,.feed-intro) a:focus-visible { outline-color: var(--lemon); }
 /* Link feedback occupies no layout space and never represents loaded data. */
 a:has(> .hub-nav-pending):not(.feed-layout h3 a, .events-screen article h3 a) { position: relative; }
 .hub-nav-pending { position: absolute; bottom: .15rem; left: 50%; width: 1.6rem; height: 3px; transform: translateX(-50%); border-radius: 1rem; background: var(--accent, #3045da); pointer-events: none; z-index: 2; }
-@media (prefers-reduced-motion:no-preference) { .hub-nav-pending { animation: hub-nav-progress .75s ease-in-out infinite alternate; } }
-@keyframes hub-nav-progress { from { opacity: .4; } to { opacity: 1; } }
+/* The pending indicator is intentionally still; the readable loading status remains authoritative. */

@@ -31,7 +31,7 @@ test("Netlify build runs the exact preflight before Next, pins Node24 and has no
 
 test("active reviewed release branch and matched commit require strict production context",()=>{
  const actual=JSON.parse(readFileSync(new URL("../src/server/config/remote-hosted-review-pin.json",import.meta.url),"utf8"));
- assert.equal(actual.branch,"feature/v14-governed-learner-stage-v3");
+ assert.equal(actual.branch,"feature/v14-governed-learner-campus-print-v2");
  assert.equal(actual.learnerRevision,"fictional-v3");
  // Actual compiled identity remains immutable and is deliberately not provided
  // to this fixture. Exercise the exact branch and SHA comparison using invented
@@ -46,7 +46,7 @@ test("active reviewed release branch and matched commit require strict productio
  assert.equal(currentHostedTestReadiness(v3,exactPin).ready,true);
  assert.equal(currentHostedTestReadiness(v3,{...pin,branch:actual.branch}).ready,false);
  const priorCommit=reviewedCommit==="253355f297943caea54afabad08f98f02284013b"?"f".repeat(40):"253355f297943caea54afabad08f98f02284013b";
- for(const change of [{BRANCH:"feature/v14-fresh-list-read-batch"},{BRANCH:"feature/v14-cross-region-navigation"},{BRANCH:"feature/v14-persistent-mobile-shell"},{BRANCH:"feature/v14-persistent-mobile-shell-release"},{BRANCH:"main"},{CONTEXT:"deploy-preview"},{CONTEXT:"branch-deploy"},{NETLIFY:"false"},{COMMIT_REF:priorCommit},{CAMPUSHUB_REVIEWED_STAGE_RELEASE_COMMIT:priorCommit},{COMMIT_REF:"not-a-commit",CAMPUSHUB_REVIEWED_STAGE_RELEASE_COMMIT:"not-a-commit"}]){
+ for(const change of [{BRANCH:"feature/v14-governed-learner-stage-v3"},{BRANCH:"feature/v14-fresh-list-read-batch"},{BRANCH:"feature/v14-cross-region-navigation"},{BRANCH:"feature/v14-persistent-mobile-shell"},{BRANCH:"feature/v14-persistent-mobile-shell-release"},{BRANCH:"main"},{CONTEXT:"deploy-preview"},{CONTEXT:"branch-deploy"},{NETLIFY:"false"},{COMMIT_REF:priorCommit},{CAMPUSHUB_REVIEWED_STAGE_RELEASE_COMMIT:priorCommit},{COMMIT_REF:"not-a-commit",CAMPUSHUB_REVIEWED_STAGE_RELEASE_COMMIT:"not-a-commit"}]){
   const r=currentHostedTestReadiness({...e,...change},exactPin);
   assert.equal(r.ready,false);assert.deepEqual(r.blockers,["Only the exact reviewed Netlify production-branch build is admitted."]);
  }

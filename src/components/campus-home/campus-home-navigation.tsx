@@ -34,7 +34,7 @@ export function CampusHomeNavigation({
       {destinations.filter(item=>!(omitCampusHomeLink && item.page==="home") && (!localReadOnlyProof || item.page==="home" || item.page==="events" || (item.page==="opportunities" && showLocalHostedOpportunities))).map(item=>(
         <Link prefetch={false} data-page={item.page} key={item.page} href={`${item.path}?tenant=${encodeURIComponent(tenantSlug)}`}
           aria-current={current===item.page ? "page" : undefined}
-          className={`inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 ${current===item.page ? "bg-slate-200 font-bold text-slate-950 decoration-2" : "text-slate-700 hover:bg-slate-100"}`}>
+          className={`cp-navigation inline-flex min-h-11 min-w-11 items-center rounded-md px-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950 ${current===item.page ? "bg-slate-200 font-bold text-slate-950 decoration-2" : "text-slate-700 hover:bg-slate-100"}`}>
           {item.label}
         <NavigationPendingHint /></Link>
       ))}

@@ -1,3 +1,4 @@
+import { Notice } from "@/components/ui/campus-print-v2/static";
 import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
@@ -40,12 +41,12 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
         <StudentSessionActions/>
       </header>
       <Link prefetch={false} href={"/?tenant="+encodeURIComponent(profile.tenantSlug)} className="mb-4 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">← Campus Home<NavigationPendingHint /></Link>
-      <h1 className="text-4xl font-semibold tracking-tight wrap-anywhere">Your profile</h1>
+      <h1 className="cp-h1 text-4xl font-semibold tracking-tight wrap-anywhere">Your profile</h1>
       <p className="mt-3 text-slate-700">A summary of your membership at this university and where the existing details came from.</p>
-      <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{hosted?(hosted.mode==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof.")+" This view is read-only.":<>Local test · Fictional details only. {fixture?.correctionEnabled?"Only your own stated academic year may be changed here.":"This view is read-only."}</>}</p>
+      <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">{hosted?(hosted.mode==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof.")+" This view is read-only.":<>Local test · Fictional details only. {fixture?.correctionEnabled?"Only your own stated academic year may be changed here.":"This view is read-only."}</>}</p></Notice>
       {profile.presetScope&&<PrivateProfilePreset key={profile.presetScope} scope={profile.presetScope}/>}
       <section aria-labelledby="membership-heading" className="mt-7 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <h2 id="membership-heading" className="text-xl font-semibold">Membership</h2>
+        <h2 id="membership-heading" className="cp-h2 text-xl font-semibold">Membership</h2>
         <dl className="mt-4 space-y-5">
           <div><dt className="text-sm font-semibold text-slate-700">University</dt><dd className="mt-1 text-lg font-semibold wrap-anywhere">{profile.university}</dd></div>
           <div><dt className="text-sm font-semibold text-slate-700">Membership status</dt><dd className="mt-1 font-semibold">{profile.membershipState}</dd></div>
@@ -53,7 +54,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
         </dl>
       </section>
       <section aria-labelledby="details-heading" className="mt-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <h2 id="details-heading" className="text-xl font-semibold">Campus details</h2>
+        <h2 id="details-heading" className="cp-h2 text-xl font-semibold">Campus details</h2>
         <dl className="mt-4 space-y-5">
           <div><dt className="text-sm font-semibold text-slate-700">Campus</dt><dd className="mt-1 font-semibold wrap-anywhere">{profile.campus.value}</dd><dd className="mt-1 text-sm text-slate-600">{profile.campus.provenance}</dd></div>
           <div className="border-t border-slate-200 pt-4"><dt className="text-sm font-semibold text-slate-700">Academic year</dt><dd className="mt-1 font-semibold">{profile.year.value}</dd>
