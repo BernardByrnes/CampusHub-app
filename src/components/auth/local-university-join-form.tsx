@@ -68,7 +68,7 @@ export function LocalUniversityJoinForm() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full min-w-0 max-w-lg flex-col gap-5 px-4 py-10 sm:px-8">
+    <main className="cp-account mx-auto flex min-h-screen w-full min-w-0 max-w-lg flex-col gap-5 px-4 py-10 sm:px-8">
       <p className="brand-line"><Brand /></p>
       <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Local test · Fictional accounts and universities only</p>
       <h1 className="break-words text-3xl font-semibold tracking-tight text-slate-950" ref={heading} tabIndex={-1}>

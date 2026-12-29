@@ -1,3 +1,4 @@
+import { DeskShell } from "@/components/ui/desk";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { cookies,headers } from "next/headers";
@@ -27,9 +28,9 @@ import {parseOrdinaryEventPostponeForm} from "@/domain/events/ordinary-event-pos
 export const metadata:Metadata={title:"Manage events | CampusHub",robots:{index:false,follow:false}};
 const route="/publisher/events",linkClass="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2";
 function Unavailable(){
-  return <main className="mx-auto max-w-2xl px-4 py-12 text-slate-950"><h1 className="text-3xl font-semibold">Event management unavailable</h1>
+  return <DeskShell area="publisher"><h1 className="text-3xl font-semibold">Event management unavailable</h1>
     <p className="mt-3 text-slate-600">This local workspace requires an authorized Publisher session and the selected university.</p>
-    <div className="mt-6 flex flex-wrap gap-3"><Link href="/sign-in" prefetch={false} className={linkClass}>Sign in</Link><Link href="/" prefetch={false} className={linkClass}>CampusHub home</Link></div></main>;
+    <div className="mt-6 flex flex-wrap gap-3"><Link href="/sign-in" prefetch={false} className={linkClass}>Sign in</Link><Link href="/" prefetch={false} className={linkClass}>CampusHub home</Link></div></DeskShell>;
 }
 export default async function PublisherEventsRoute({searchParams}:{searchParams?:Promise<Record<string,string|string[]|undefined>>}){
   await connection();
@@ -61,11 +62,11 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
       if(outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE"||outcome.code==="NOT_FOUND")return "conflict";
       return outcome.code==="INVALID_INPUT"||outcome.code==="NOT_READY"?"invalid":"failed";
     }
-    return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+    return <DeskShell area="publisher">
       <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName}/>
       <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
       <EventPostponeForm key={id+":"+version} preview={preview} action={postponeEvent}/>
-    </main>;
+    </DeskShell>;
   }
   if(cancel==="1"){
     const {readPublisherEventCancellation}=await import("@/server/events/publisher-event-drafts");
@@ -83,11 +84,11 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
       if(outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE"||outcome.code==="NOT_FOUND")return "conflict";
       return outcome.code==="INVALID_INPUT"?"invalid":"failed";
     }
-    return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+    return <DeskShell area="publisher">
       <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName}/>
       <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
       <EventCancelForm key={id+":"+version} preview={preview} action={cancelEvent}/>
-    </main>;
+    </DeskShell>;
   }
   if(attribution==="1"||attribution==="review"){
     const {readPublisherEventAttribution}=await import("@/server/events/publisher-event-drafts");
@@ -116,7 +117,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
       if(outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE"||outcome.code==="NOT_FOUND")return "conflict";
       return outcome.code==="INVALID_INPUT"||outcome.code==="NOT_READY"?"invalid":"failed";
     }
-    return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+    return <DeskShell area="publisher">
       <PublicationWorkspaceContext tenantDisplayName={saved.tenantDisplayName}/>
       <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
       {attribution==="review"?<EventPublishForm key={id+":"+version} draft={saved.draft} version={version} campusLabel={saved.campusLabel} organiserLabel={saved.organiserName} action={publishAttribution}/>:
@@ -127,7 +128,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
             <p className="text-sm text-slate-700 wrap-anywhere">Saved organiser: <strong>{saved.organiserName}</strong></p>
             <Link className={linkClass} href={route+"?attribution=review"} prefetch={false}>Review attributed event to publish</Link></div>}
         </>}
-    </main>;
+    </DeskShell>;
   }
   if(typeof publishId==="string"){
     const {readPublisherEventPublishPreview}=await import("@/server/events/publisher-event-drafts");
@@ -147,11 +148,11 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
       if(outcome.code==="INVALID_INPUT"||outcome.code==="NOT_READY")return "invalid";
       return "failed";
     }
-    return <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+    return <DeskShell area="publisher">
       <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName}/>
       <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
       <EventPublishForm key={id+":"+version} draft={preview.draft} version={version} campusLabel={preview.campusLabel} tenantTimezone={preview.tenantTimezone} action={publish}/>
-    </main>;
+    </DeskShell>;
   }
   const {readPublisherEventDrafts}=await import("@/server/events/publisher-event-drafts");
   const result=await readPublisherEventDrafts(await headers(),tenantSlug,draftId,afterId);
@@ -159,7 +160,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
     const attributionDraft=localAttribution?await (await import("@/server/events/publisher-event-drafts")).readPublisherEventAttribution(await headers(),tenantSlug):null;
     const cancellation=localCancel?await (await import("@/server/events/publisher-event-drafts")).readPublisherEventCancellation(await headers(),tenantSlug):null;
     const postponement=localChange?await (await import("@/server/events/publisher-event-drafts")).readPublisherEventPostponement(await headers(),tenantSlug):null;
-    return <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
+    return <DeskShell area="publisher" width="wide">
       <header className="mb-6 border-b border-slate-200 pb-6">
         <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
         <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
@@ -195,7 +196,7 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
           {result.nextAfterId&&<Link href={route+"?after="+encodeURIComponent(result.nextAfterId)} prefetch={false} className={linkClass}>Older drafts</Link>}
         </nav>}
       </section>
-    </main>;
+    </DeskShell>;
   }
   if(!(create==="1"&&result.status==="LIST"&&result.campuses.length>0)&&!(result.status==="FOUND"&&draftId===result.id))return <Unavailable/>;
   if(result.status!=="LIST"&&result.status!=="FOUND")return <Unavailable/>;
@@ -216,10 +217,10 @@ export default async function PublisherEventsRoute({searchParams}:{searchParams?
     if(outcome.code==="NOT_READY"||outcome.code==="INVALID_INPUT")return "invalid";
     return "failed";
   }
-  return <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+  return <DeskShell area="publisher">
     <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
     <p className="mb-2 text-sm leading-6 text-slate-600">Save draft changes before switching universities or signing out.</p>
     <Link href={route} prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to events</Link>
     <EventDraftForm key={tenantSlug+":"+(editId??"new")} draft={result.status==="FOUND"?result.draft:undefined} version={version} campuses={result.campuses} action={save} publicationExercise={!!(localPublish&&editId&&localPublish.plans.some(p=>p.eventId===editId&&p.tenantSlug===tenantSlug))}/>
-  </main>;
+  </DeskShell>;
 }

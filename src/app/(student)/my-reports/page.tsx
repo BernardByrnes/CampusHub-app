@@ -19,7 +19,7 @@ export default async function MyReports({searchParams}:{searchParams?:Promise<Re
  const v=localModerationFields(form,["target","reason"]);if(!v)return "invalid";
  return actLocalModeration(await headers(),{kind:"complaint",tenant,target:v.target,reason:v.reason});
  }
- return <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10"><div className="mx-auto max-w-3xl">
+ return <main className="cp-record cp-personal min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10"><div className="mx-auto max-w-3xl">
  <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm">{data.label}</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold">My reports</h1><p className="mt-2 rounded bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local test with fictional accounts. Your reports and receipts are private. A complaint about an administrator cannot be reviewed by that administrator. No external message, safety service or actual case handling is initiated.</p>
  <LocalMyReportList ordinaryOnly={process.env.CAMPUSHUB_LOCAL_SERIOUS_REPORT_PHASE==="fictional-v1"} rows={data.rows.map(({caseId,kind,category,status})=>({caseId,kind,category,status}))}/>

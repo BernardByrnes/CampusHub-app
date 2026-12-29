@@ -1,3 +1,4 @@
+import { Notice } from "@/components/ui/campus-print-v2/static";
 import { Brand } from "@/components/ui/brand";
 import type {Metadata} from "next";
 import Link from "next/link";
@@ -14,7 +15,7 @@ export default async function LocalRegistrationPage({searchParams}:{searchParams
  const choices=await readLocalRegistrationChoices(await headers());if(!choices)notFound();
  return <main className="auth-screen mx-auto min-h-screen w-full max-w-xl px-4 py-8 text-slate-950 sm:px-6">
  <p className="brand-line"><Brand /></p><h1 className="mt-3 text-3xl font-semibold">{modes[m]}</h1>
- <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm leading-6">Local fictional account test. Use the assigned @example.invalid address only. No real emails are sent. Email verification does not verify university membership.</p>
+ <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">Local fictional account test. Use the assigned @example.invalid address only. No real emails are sent. Email verification does not verify university membership.</p></Notice>
  {m==="signup"&&<p className="mt-4 text-sm leading-6 text-slate-800"><strong>Start with an account.</strong> Choose your university now and verify your email. You can request membership later; you do not need to enter your course or admission year to create an account.</p>}
   <LocalRegistrationForm key={m} mode={m} choices={choices}/>
   <Link href="/transparency#your-data-rights" prefetch={false} className="mt-4 inline-flex min-h-11 items-center rounded font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">How CampusHub handles information and privacy help</Link>

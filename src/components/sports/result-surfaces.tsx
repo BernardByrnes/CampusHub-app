@@ -1,3 +1,4 @@
+import { PageMast } from "@/components/ui/campus-print-v2/layout";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
@@ -249,7 +250,7 @@ export function StudentResultsPage({
       <div className="mx-auto w-full max-w-5xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
         <ThemeSwitch />
-        <h1 id="results-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{studentSportsContent.results.heading}</h1>
+        <PageMast id="results-title" kind="sports">{studentSportsContent.results.heading}</PageMast>
         <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">{studentSportsContent.results.introduction}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -460,7 +461,7 @@ export function StudentResultHistoryPage({
       <div className="mx-auto w-full max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
         <ThemeSwitch />
-        <h1 id="result-history-title" className="mt-3 text-3xl font-semibold tracking-tight">{studentSportsContent.results.historyHeading}</h1>
+        <PageMast id="result-history-title" kind="sports">{studentSportsContent.results.historyHeading}</PageMast>
         <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-3 text-base text-slate-700 wrap-anywhere">{resultLabel}</p>
         <nav aria-label={studentSportsContent.navigation.accessibleName} className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">

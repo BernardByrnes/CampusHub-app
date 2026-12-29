@@ -1,3 +1,5 @@
+import { DeskShell } from "@/components/ui/desk";
+import { ThemeSwitch } from "@/components/ui/theme-switch";
 import Link from "next/link";
 import { PublisherListedItems } from "./publisher-listed-items";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
@@ -5,9 +7,9 @@ import type { OrdinaryDraftSummary } from "@/server/publications/read-ordinary-p
 
 /** The same signed shared-device escape on authorized Publisher list and editor. */
 export function PublicationWorkspaceContext({ tenantDisplayName }: Readonly<{ tenantDisplayName: string }>) {
-  return <div role="group" aria-label="Publisher university and session" className="mb-4 flex min-w-0 flex-wrap items-end justify-between gap-3">
+  return <div role="group" aria-label="Publisher university and session" className="desk-context">
     <div className="min-w-0">
-      <Link href="/" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold text-slate-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">CampusHub home</Link>
+      <div className="desk-context-home"><Link href="/" prefetch={false} className="desk-link">CampusHub home</Link><ThemeSwitch /></div>
       <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-600">Selected university</p>
       <p className="mt-1 wrap-anywhere text-base font-semibold text-slate-950">{tenantDisplayName}</p>
     </div>
@@ -25,7 +27,7 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
   published?: readonly { id:string; title:string; version:number; authorOfficeLabel:string }[];
 }) {
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
+    <DeskShell area="publisher" width="wide">
       <header className="mb-8 border-b border-slate-200 pb-6">
         <PublicationWorkspaceContext tenantDisplayName={tenantDisplayName} />
         <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-slate-600">Publisher workspace</p>
@@ -83,15 +85,15 @@ export function PublicationManagementPage({ drafts, nextAfterId, isOlderPage, te
             </div>
           </li>}))} />}
       </section>}
-    </main>
+    </DeskShell>
   );
 }
 
 export function PublicationManagementUnavailable() {
-  return <main className="mx-auto max-w-2xl px-4 py-12 text-slate-950">
+  return <DeskShell area="publisher">
     <h1 className="text-3xl font-semibold">Publications unavailable</h1>
     <p className="mt-3 text-slate-600">This workspace requires an authorized Publisher session and the selected university.</p>
     <Link href="/sign-in" className="mt-6 inline-flex min-h-12 items-center font-semibold underline">Sign in</Link>
     <Link href="/" className="ml-5 inline-flex min-h-12 items-center font-semibold underline">CampusHub home</Link>
-  </main>;
+  </DeskShell>;
 }

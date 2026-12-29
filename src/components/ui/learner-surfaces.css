@@ -38,33 +38,12 @@ main .learner-surface-header .theme-switch { flex: 0 0 auto; }
 .learner-surface-inner { width: 100%; max-width: 71rem; margin-inline: auto; min-width: 0; }
 .learner-detail-back { display: flex; flex-wrap: wrap; gap: .6rem .9rem; margin: .6rem 0 1.25rem; align-items: center; }
 .learner-detail-back a { text-underline-offset: .22em; }
-.learner-opportunity-hero {
-  background: var(--lavender);
-  color: var(--ink);
-  border-radius: 1.15rem;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: .45rem 1rem;
-  padding: 1.25rem 1.5rem;
-  align-items: center;
-}
-main .learner-opportunity-hero h1 { grid-column: 1; margin: 0; color: var(--ink); overflow-wrap: anywhere; }
-main .learner-opportunity-hero p { grid-column: 1; margin: 0; color: var(--body); max-width: 45rem; }
-.learner-opportunity-hero::after {
-  content: "";
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  width: clamp(4.5rem, 10vw, 8rem);
-  aspect-ratio: 1;
-  background: url(/campus-static/campus-art-opportunity.7f281c8f9fefac45.webp) center / contain no-repeat;
-  pointer-events: none;
-}
 .learner-opportunity-controls {
   display: grid;
   align-items: start;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
   gap: 1rem;
-  padding: 1rem;
+  padding: 0;
 }
 .learner-opportunity-type-form, .learner-opportunity-keyword-form { min-width: 0; }
 .learner-opportunity-field-row {
@@ -72,7 +51,7 @@ main .learner-opportunity-hero p { grid-column: 1; margin: 0; color: var(--body)
   flex-wrap: wrap;
   align-items: center;
   gap: .5rem;
-  margin-top: .45rem;
+  margin-top: 0;
   min-width: 0;
 }
 main .learner-opportunity-field-row > :is(input, select) {
@@ -161,10 +140,10 @@ main .learner-opportunity-card-link { display: flex; justify-content: space-betw
   main.learner-home-surface > div > :is(.cover, .feed-intro) { order: 2; }
   main.learner-home-surface > div > .hub-nav { order: 3; }
   main.learner-home-surface > div > .feed-layout { order: 4; }
-  .learner-opportunity-hero { padding: .9rem 1rem; gap: .3rem .5rem; }
-  main .learner-opportunity-hero h1 { grid-column: 1 / -1; }
-  .learner-opportunity-hero::after { grid-row: 2; width: 4rem; }
-  .learner-opportunity-controls { grid-template-columns: minmax(0,1fr); gap: .8rem; padding: .8rem; }
+
+
+
+  .learner-opportunity-controls { grid-template-columns: minmax(0,1fr); gap: .55rem; }
   .learner-opportunity-card-list { grid-template-columns: minmax(0,1fr); gap: .8rem; }
   .learner-opportunity-card { padding: 1rem; }
 }
@@ -175,9 +154,9 @@ main .learner-opportunity-card-link { display: flex; justify-content: space-betw
   }
   main .learner-surface-header.learner-surface-header > .learner-surface-actions { justify-content: flex-start; }
   main .learner-surface-header .hub-brand > span:not(.theme-switch) { white-space: normal; overflow-wrap: anywhere; }
-  .learner-opportunity-hero, .learner-opportunity-controls, .learner-opportunity-card-list { grid-template-columns: minmax(0,1fr); }
-  .learner-opportunity-hero { padding: .8rem; }
-  .learner-opportunity-hero::after { display:none; }
+  .learner-opportunity-controls, .learner-opportunity-card-list { grid-template-columns: minmax(0,1fr); }
+
+
   .learner-opportunity-controls, .learner-opportunity-card, .learner-reading-card { padding: .75rem; }
   main .learner-opportunity-field-row > :is(input,select), .learner-opportunity-field-row > button { flex: 1 1 100%; max-width:100%; }
 }

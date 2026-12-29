@@ -1,3 +1,4 @@
+import { DeskShell } from "@/components/ui/desk";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { cookies, headers } from "next/headers";
@@ -20,11 +21,11 @@ const route = "/publisher/sports/results";
 const linkClass = "inline-flex min-h-12 min-w-11 items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2";
 
 function Unavailable() {
-  return <main className="mx-auto max-w-2xl px-4 py-12 text-slate-950">
+  return <DeskShell area="publisher">
     <h1 className="text-3xl font-semibold">Result management unavailable</h1>
     <p className="mt-3 leading-6 text-slate-600">This workspace requires an authorized Sports Publisher session and the selected university.</p>
     <div className="mt-6 flex flex-wrap gap-3"><Link className={linkClass} href="/sign-in" prefetch={false}>Sign in</Link><Link className={linkClass} href="/" prefetch={false}>CampusHub home</Link></div>
-  </main>;
+  </DeskShell>;
 }
 function FixtureSummary({ item, timezone }: { item: PublisherResultDraftItem; timezone: string }) {
   return <div className="min-w-0 flex-1">
@@ -71,14 +72,14 @@ export default async function PublisherResultsRoute({ searchParams }: {
       if(outcome.code==="NOT_READY"||outcome.code==="VERSION_CONFLICT"||outcome.code==="INVALID_STATE")return "conflict";
       return "failed";
     }
-    return <main className="mx-auto max-w-3xl px-4 py-6 text-slate-950 sm:px-6">
+    return <DeskShell area="publisher">
       <PublicationWorkspaceContext tenantDisplayName={current.tenantDisplayName}/>
       <Link href={route} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to results</Link>
       <h1 className="mt-4 text-3xl font-semibold tracking-tight">{mode==="publish"?"Publish result":"Correct result"}</h1>
       <p className="mt-2 wrap-anywhere text-sm text-slate-600">{item.sportName} · {item.competitionName} · {createStudentSportsDateTimeFormatter(current.tenantTimezone).format(item.startsAt)} · {item.campusLabel}</p>
       <p className="my-4 wrap-anywhere text-base font-semibold">{item.homeTeamName} vs {item.awayTeamName}</p>
       <ResultLocalLifecycleForm key={resultId+":"+version} mode={mode} score={item} action={apply}/>
-    </main>;
+    </DeskShell>;
   }
   const selection = typeof fixture === "string" ? { kind: "create" as const, fixtureId: fixture } :
     typeof draft === "string" ? { kind: "edit" as const, resultId: draft } :
@@ -87,7 +88,7 @@ export default async function PublisherResultsRoute({ searchParams }: {
   const result = await readPublisherResultDrafts(await headers(), tenantSlug, selection);
   if (result.status === "LIST" && selection.kind === "list") {
     const lifecycle=lifecycleFixture?await (await import("@/server/sports/publisher-result-drafts")).readPublisherResultLifecycle(await headers(),tenantSlug):null;
-    return <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
+    return <DeskShell area="publisher" width="wide">
       <header className="mb-6 border-b border-slate-200 pb-6">
         <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
         <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-slate-600">Publisher workspace · Sports</p>
@@ -124,7 +125,7 @@ export default async function PublisherResultsRoute({ searchParams }: {
           </div><Link href={route+"?correct="+encodeURIComponent(lifecycle.item.resultId)} prefetch={false} className={linkClass}>Correct score</Link>
         </div>
       </section>}
-    </main>;
+    </DeskShell>;
   }
   if (result.status !== "FOUND" || selection.kind === "list" ||
       (selection.kind === "create" && (result.fixture.kind !== "create" || result.fixture.fixtureId !== selection.fixtureId)) ||
@@ -147,7 +148,7 @@ export default async function PublisherResultsRoute({ searchParams }: {
     if (outcome.code === "NOT_READY" || outcome.code === "VERSION_CONFLICT" || outcome.code === "INVALID_STATE") return "conflict";
     return "failed";
   }
-  return <main className="mx-auto max-w-3xl px-4 py-6 text-slate-950 sm:px-6">
+  return <DeskShell area="publisher">
     <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName}/>
     <Link href={route} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">Back to results</Link>
     <h1 className="mt-4 text-3xl font-semibold tracking-tight">Result draft</h1>
@@ -155,5 +156,5 @@ export default async function PublisherResultsRoute({ searchParams }: {
     <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5"><FixtureSummary item={target} timezone={result.tenantTimezone}/></div>
     <ResultDraftForm key={selectedTenant + ":" + (target.kind === "create" ? target.fixtureId : target.resultId)}
       homeTeamName={target.homeTeamName} awayTeamName={target.awayTeamName} draft={target.kind === "edit" ? { version: target.version, homeScore: target.homeScore, awayScore: target.awayScore } : undefined} action={save}/>
-  </main>;
+  </DeskShell>;
 }

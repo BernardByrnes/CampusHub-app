@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Icon } from "@/components/ui/icon";
+import { OpportunityCard } from "./opportunity-card";
 import { CampusButton, CampusCard, CampusLabel, CampusSelect } from "@/components/ui/campus-controls";
 import type { OpportunityCollectionItem } from "@/application/opportunities/read-opportunity";
 import { OPPORTUNITY_TYPES, type OpportunityType } from "@/domain/opportunities/opportunity-vocabulary";
 import { isUuid } from "@/domain/identifiers/uuid";
 import { opportunityBoardType, parseOpportunityBoardFilter } from "@/domain/opportunities/opportunity-search";
 import {
-  deadlineLabel,
+
   normalizeOpportunityKeyword,
   opportunitiesMatchingKeyword,
   opportunitiesOfType,
@@ -171,23 +171,23 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
     <CampusCard variant="list" className="learner-opportunity-controls" aria-label="Opportunity filters">
       {hosted && <form action="/opportunities" method="get" className="learner-opportunity-type-form">
         <input type="hidden" name="tenant" value={tenantSlug} />
-        <CampusLabel className="cp-label" htmlFor="opportunity-board-type">Filter the board by type</CampusLabel>
+        <CampusLabel className="sr-only" htmlFor="opportunity-board-type">Filter the board by type</CampusLabel>
         <div className="learner-opportunity-field-row">
           <CampusSelect id="opportunity-board-type" name="type" defaultValue={hostedType ?? ""} className="learner-opportunity-select">
             <option value="">All types</option>
             {OPPORTUNITY_TYPES.map(type => <option key={type} value={type}>{opportunityLabels[type]}</option>)}
           </CampusSelect>
-          <CampusButton variant="outline" className="learner-type-submit" type="submit">Apply type filter</CampusButton>
+          <CampusButton variant="outline" className="learner-type-submit" type="submit">Apply<span className="sr-only"> type filter</span></CampusButton>
         </div>
       </form>}
       <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="learner-opportunity-keyword-form">
-        <label htmlFor="opportunity-keyword" className="cp-label block text-sm font-semibold text-slate-800">{hosted ? "Search the opportunity board" : "Search loaded opportunities"}</label>
+        <label htmlFor="opportunity-keyword" className="sr-only">{hosted ? "Search the opportunity board" : "Search loaded opportunities"}</label>
         <div className="learner-opportunity-field-row">
-          <input ref={keywordRef} id="opportunity-keyword" type="search" maxLength={OPPORTUNITY_KEYWORD_LIMIT}
+          <input ref={keywordRef} id="opportunity-keyword" type="search" placeholder="Title or provider" maxLength={OPPORTUNITY_KEYWORD_LIMIT}
             aria-describedby="opportunity-keyword-help" disabled={!searchReady || pending} className={fieldStyle + " grow basis-36"} />
           <CampusButton variant="collectionSubmit" type="submit" disabled={!searchReady || pending}>Search</CampusButton>
         </div>
-        <p id="opportunity-keyword-help" className="cp-caption mt-2 text-sm text-slate-600">Search by title or provider.{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
+        <p id="opportunity-keyword-help" className="cp-caption opportunity-scope"><span className="sr-only">Search by title or provider.</span>{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
       </form>
       {!hosted && <div className="min-w-0">
         <label htmlFor="opportunity-type-filter" className="block text-sm font-semibold text-slate-800">Filter loaded opportunities by type</label>
@@ -204,7 +204,7 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
     </div>
     <noscript><p className="mt-2 text-sm text-slate-600">{hosted ? "Search requires JavaScript. The type filter is still available." : <>Search and changing the filter require JavaScript. <Link href={opportunityListHref(tenantSlug,undefined,afterId)} className="underline">Show all loaded types</Link>.</>}</p></noscript>
     {hostedSearch && !hostedSearch.complete && !hostedSearch.unavailable && <p role="status" className="mt-4 text-sm text-slate-700">Search may be incomplete. Not all matches could be checked.</p>}
-    {shown.length === 0 ? <div className="mt-5 rounded-xl border border-slate-200 bg-white p-5">
+    {shown.length === 0 ? <div className="cp-blank mt-5 rounded-xl border border-slate-200 bg-white p-5">
       <p className="text-slate-700">{hostedSearch?.needsReload ? "Open the board again to confirm your session." : hostedSearch?.unavailable ? "Try your search again with up to eight words."
           : hosted ? "No matching opportunities in the checked results." : "No matching opportunities in the loaded list."}</p>
       {hostedSearch?.needsReload && <Link href={opportunityListHref(tenantSlug,filter)} prefetch={false} className={linkStyle+" mt-2"}>Open opportunity board</Link>}
@@ -213,13 +213,8 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
         filterRef.current?.focus();
       }} className={linkStyle + " mt-2"}>Show all types</button>}
     </div> : <ul className="learner-opportunity-card-list">
-      {shown.map(item => <CampusCard as="li" variant="list" key={item.id} className="learner-opportunity-card">
-        <p className="learner-opportunity-type cp-caption"><Icon name="opportunities"/><span>{opportunityLabels[item.type]}</span></p>
-        <h2 className="cp-h3 mt-2 font-semibold wrap-anywhere"><Link className={linkStyle+" learner-opportunity-card-link"} prefetch={hosted ? false : undefined}
-          href={pagination?opportunityListHref(tenantSlug,filter,hostedSearch ? null : afterId).replace("/opportunities?","/opportunities/"+encodeURIComponent(item.id)+"?"):"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)}><span>{item.title}</span><Icon name="arrow"/></Link></h2>
-        <p className="learner-opportunity-provider cp-body text-slate-700 wrap-anywhere">{item.providerName}</p>
-        <p className="learner-opportunity-deadline cp-caption"><Icon name="events"/><span>Deadline: <time dateTime={item.deadline.toISOString()}>{deadlineLabel(item.deadline, tenantTimezone)}</time></span></p>
-      </CampusCard>)}
+      {shown.map(item => <OpportunityCard key={item.id} item={item} tenantTimezone={tenantTimezone} hosted={hosted}
+        href={pagination?opportunityListHref(tenantSlug,filter,hostedSearch ? null : afterId).replace("/opportunities?","/opportunities/"+encodeURIComponent(item.id)+"?"):"/opportunities/" + encodeURIComponent(item.id) + "?tenant=" + encodeURIComponent(tenantSlug)} />)}
     </ul>}
     {nav}
   </section>;

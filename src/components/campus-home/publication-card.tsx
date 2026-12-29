@@ -30,7 +30,7 @@ export function PublicationCard({
   const detailHref = publicationCardHref(tenantSlug, publication.id, returnCursor, browseUpdates, publicationQuery);
 
   return (
-    <article data-kind={publication.type}
+    <article data-priority={publication.priority} data-kind={publication.type}
       className={
         "rounded-2xl border bg-white p-5 shadow-sm motion-safe:transition-shadow hover:shadow-md sm:p-6 " +
         (priority

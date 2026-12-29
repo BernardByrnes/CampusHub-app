@@ -24,6 +24,7 @@ const cards = {
 } as const;
 
 const statuses = {
+  badge: "cp-badge cp-caption",
   caption: "mt-1 text-sm text-slate-700",
   decision: "font-semibold",
   event: "text-sm font-semibold text-slate-600",
@@ -84,4 +85,22 @@ export function CampusStatus({ as: Element = "p", variant = "caption", className
  * the label. Nothing here interprets or exposes the paging cursor. */
 export function CampusPager({ variant = "compact", className, ...props }: ComponentPropsWithoutRef<"nav"> & { variant?: keyof typeof pagers }) {
   return <nav {...props} className={combine(pagers[variant],className)} />;
+}
+
+/** Use a short, specific action name and a decorative Icon or Mark. */
+export function CampusIconButton({ label, className, type = "button", ...props }:
+  Omit<ComponentPropsWithoutRef<"button">, "aria-label"> & { label: string }) {
+  return <button {...props} type={type} aria-label={label} className={combine("cp-icon-button", className)} />;
+}
+
+/** Native checkbox semantics for form choices, switch for immediately applied settings. */
+export function CampusCheck({ label, kind = "checkbox", ...props }:
+  Omit<ComponentPropsWithoutRef<"input">, "children" | "type" | "role"> & {
+    label: string;
+    kind?: "checkbox" | "switch";
+  }) {
+  return <label className="cp-check cp-label">
+    <input {...props} type="checkbox" role={kind === "switch" ? "switch" : undefined} />
+    <span>{label}</span>
+  </label>;
 }

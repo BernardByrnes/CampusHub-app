@@ -204,3 +204,15 @@ main.cp-event-directory .cp-live-ticket .cp-poster-accent { display:block; color
 .cp-event-directory .cp-month-planner { border-color:var(--cp-line); background:var(--cp-paper); }
 .cp-event-directory .cp-month-planner :is(select,button) { min-height:44px; }
 .cp-event-directory .cp-month-planner table a, .cp-event-directory .cp-month-planner > div:last-child a { background:var(--cp-tint); color:var(--cp-accent); }
+
+/* Stretch the existing single link across the poster. A transformed heading
+   would become the containing block and leave the artwork untappable. */
+main.cp-event-directory .cp-live-ticket .cp-poster h3.cp-live-heading { rotate:none; }
+main.cp-event-directory .cp-live-ticket .cp-live-heading a { position:static; transform:none; }
+main.cp-event-directory .cp-live-ticket .cp-live-heading a::after {
+  content:""; position:absolute; inset:0; z-index:1;
+}
+main.cp-event-directory .cp-live-ticket .cp-live-title { display:block; }
+@container ticket (width >= 14rem) {
+  .cp-live-heading:not(.cp-live-heading-long) .cp-live-title { rotate:-5deg; }
+}

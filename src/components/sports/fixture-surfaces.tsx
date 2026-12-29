@@ -1,3 +1,4 @@
+import { PageMast } from "@/components/ui/campus-print-v2/layout";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
@@ -120,7 +121,7 @@ export function StudentFixturesPage({
       <div className="mx-auto w-full max-w-5xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
         <ThemeSwitch />
-        <h1 id="fixtures-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{studentSportsContent.fixtures.heading}</h1>
+        <PageMast id="fixtures-title" kind="sports">{studentSportsContent.fixtures.heading}</PageMast>
         <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">{studentSportsContent.fixtures.introduction}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

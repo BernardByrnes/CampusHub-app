@@ -1,6 +1,7 @@
+import { PageMast } from "@/components/ui/campus-print-v2/layout";
 import "@/components/ui/profile-inbox-auth-fidelity.css";
 import { Notice } from "@/components/ui/campus-print-v2/static";
-import { Brand } from "@/components/ui/brand";
+import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import type { Metadata } from "next";
@@ -37,12 +38,9 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
     const editor=!hosted&&fixture?.correctionEnabled?await readLocalProfileYearEditor(await headers(),profile.tenantSlug):null;
   return <main className="cp-profile-page min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
     <div className="mx-auto w-full max-w-3xl">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="min-w-0"><p className="brand-line"><Brand /></p><p className="mt-2 text-sm text-slate-600 wrap-anywhere">{profile.university}</p></div>
-        <StudentSessionActions/>
-      </header>
+      <LearnerSurfaceHeader campusLabel={profile.university}><StudentSessionActions /></LearnerSurfaceHeader>
       <Link prefetch={false} href={"/?tenant="+encodeURIComponent(profile.tenantSlug)} className="mb-4 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">← Campus Home<NavigationPendingHint /></Link>
-      <h1 className="cp-h1 text-4xl font-semibold tracking-tight wrap-anywhere">Your profile</h1>
+      <PageMast kind="profile">Your profile</PageMast>
       <p className="mt-3 text-slate-700">A summary of your membership at this university and where the existing details came from.</p>
       <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">{hosted?(hosted.mode==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof.")+" This view is read-only.":<>Local test · Fictional details only. {fixture?.correctionEnabled?"Only your own stated academic year may be changed here.":"This view is read-only."}</>}</p></Notice>
       <div className="cp-profile-facts mt-6">

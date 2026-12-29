@@ -30,7 +30,7 @@ export function StudentDirectory({ initial, campuses, action }: Props) {
   const filters = page.filters;
   const filtered = Boolean(filters.name || filters.campus || filters.status);
 
-  return <CampusCard aria-label="Find student memberships" aria-busy={pending}>
+  return <CampusCard className="desk-directory" aria-label="Find student memberships" aria-busy={pending}>
     <form key={JSON.stringify(filters)} action={dispatch} className="grid min-w-0 gap-3">
       <fieldset disabled={pending} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <div className="grid min-w-0 gap-1 text-sm font-semibold sm:col-span-2">
@@ -54,7 +54,7 @@ export function StudentDirectory({ initial, campuses, action }: Props) {
           </CampusSelect>
         </div>
       </fieldset>
-      <div><CampusButton variant="outline" disabled={pending} type="submit">Search</CampusButton></div>
+      <div><CampusButton variant="primary" disabled={pending} type="submit">Search</CampusButton></div>
     </form>
     {filtered && <form action={dispatch} className="mt-2">
       <FilterFields filters={{ name: "", campus: "", status: "" }} />
@@ -67,13 +67,13 @@ export function StudentDirectory({ initial, campuses, action }: Props) {
         : page.rows.length ? `Showing ${page.rows.length} ${page.rows.length === 1 ? "membership" : "memberships"} on this page.`
         : "No matching student memberships."}
     </CampusStatus>
-    {page.rows.length > 0 && <ul aria-label="Student membership results" className="mt-3 divide-y divide-slate-200">
+    {page.rows.length > 0 && <ul aria-label="Student membership results" className="desk-records">
       {page.rows.map((row, index) => <li key={index} className="min-w-0 py-3">
         <p className="font-semibold wrap-anywhere">{row.name}</p>
         <dl className="mt-1 grid min-w-0 gap-1 text-sm text-slate-700 sm:grid-cols-3">
           <div className="min-w-0"><dt className="font-semibold">Campus</dt><dd className="wrap-anywhere">{row.campus ?? "Not listed"}</dd></div>
           <div className="min-w-0"><dt className="font-semibold">Programme</dt><dd className="wrap-anywhere">{row.programme ?? "Not listed"}</dd></div>
-          <div className="min-w-0"><dt className="font-semibold">Status</dt><dd>{row.status === "verified" ? "Verified" : "Pending review"}</dd></div>
+          <div className="min-w-0"><dt className="font-semibold">Status</dt><dd><span className="desk-state" data-verified={row.status === "verified"}>{row.status === "verified" ? "Verified" : "Pending review"}</span></dd></div>
         </dl>
       </li>)}
     </ul>}

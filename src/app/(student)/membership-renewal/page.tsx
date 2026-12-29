@@ -13,7 +13,7 @@ export default async function LocalMembershipRenewalPage({searchParams}:{searchP
  const tenant=typeof q?.tenant==="string"?q.tenant:q?.tenant===undefined?undefined:"";
  const view=await readLocalOwnAffiliation(await headers(),tenant);if(view.status!=="ready")notFound();
  const selected=view.selected;
- return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
+ return <main className="cp-record cp-membership min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
   <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">Local test · Fictional universities only</p></div><StudentSessionActions/></header>
   <h1 className="text-3xl font-semibold wrap-anywhere">Membership currentness</h1>
   <p className="mt-3 text-sm leading-6">The fictional six-year review point checks the admission year, not an actual graduation date. This test never proves graduation or sends a real notice.</p>

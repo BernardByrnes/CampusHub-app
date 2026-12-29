@@ -1,3 +1,4 @@
+import { DeskShell } from "@/components/ui/desk";
 import { Brand } from "@/components/ui/brand";
 import Link from "next/link";
 import type {Metadata} from "next";
@@ -13,7 +14,7 @@ export default async function LocalTenantSetupPage({searchParams}:{searchParams?
  const tenant=typeof q?.tenant==="string"?q.tenant:q?.tenant===undefined?undefined:"",v=await readLocalTenantSetup(await headers(),tenant);
  if(v.status!=="ready")notFound();
  const initial=v.version===0,catalogue=v.faculty!==null&&v.programme!==null&&v.minimumYear!==null&&v.maximumYear!==null;
- return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto max-w-3xl">
+ return <DeskShell area="admin">
  <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="brand-line"><Brand /></p><p className="text-sm text-slate-600">Fictional operator workspace</p></div><StudentSessionActions/></header>
  <h1 className="text-3xl font-semibold wrap-anywhere">University setup</h1><p className="my-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">Local fictional setup only. No real institution, student access, admin grant or activation.</p>
  <section className="my-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-xl font-semibold">Readiness checklist</h2><p className="mt-2 font-medium">{initial?"Not created":"Suspended · Private access disabled"}</p>
@@ -22,5 +23,5 @@ export default async function LocalTenantSetupPage({searchParams}:{searchParams?
  <section className="mb-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="mb-3 text-xl font-semibold">{initial?"Create university":"Campus settings"}</h2><p className="my-2 break-all text-sm text-slate-600">Fixed fictional campus identifier: {v.tenant}</p><LocalTenantSetupForm key={"metadata-"+v.version} tenant={v.tenant} version={v.version} operation={initial?"create":"settings"} fields={v}/></section>
  {!initial&&<section className="mb-4 rounded-xl border border-slate-200 bg-white p-4"><h2 className="mb-3 text-xl font-semibold">First academic catalogue</h2><LocalTenantSetupForm key={"catalogue-"+v.version} tenant={v.tenant} version={v.version} operation="catalogue" fields={v}/></section>}
  <Link href="/select-university" className="inline-flex min-h-11 items-center font-semibold underline">Choose university</Link>
- </div></main>
+ </DeskShell>
 }

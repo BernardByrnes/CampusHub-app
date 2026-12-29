@@ -46,7 +46,7 @@ export async function LocalEventProposalWorkspace({ role, searchParams }: {
       redirect(route+"?proposal="+encodeURIComponent(actionId));
     return outcome;
   }
-  return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto min-w-0 max-w-3xl">
+  return <main data-desk={publisher?"publisher":undefined} className="cp-record min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto min-w-0 max-w-3xl">
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
       <div><p className="brand-line"><Brand/></p><p className="text-sm wrap-anywhere">{view.name}</p></div><StudentSessionActions/>
     </header>

@@ -1,3 +1,4 @@
+import { DeskShell } from "@/components/ui/desk";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -30,7 +31,7 @@ export default async function StudentDirectoryPage({
     return result?.page ?? null;
   }
 
-  return <main className="min-h-screen bg-slate-50 p-3 text-slate-950 sm:p-6"><div className="mx-auto min-w-0 max-w-3xl">
+  return <DeskShell area="admin" width="wide">
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
       <div><p className="brand-line"><Brand /></p><p className="text-sm wrap-anywhere">{initial.label} · University admin</p></div>
       <StudentSessionActions />
@@ -42,5 +43,5 @@ export default async function StudentDirectoryPage({
     <StudentDirectory key={tenant} action={browse} initial={initial.page} campuses={initial.campuses} />
     <Link href={"/university-admin?tenant=" + encodeURIComponent(tenant)} prefetch={false}
       className="mt-4 inline-flex min-h-11 items-center font-semibold underline">Back to university admin</Link>
-  </div></main>;
+  </DeskShell>;
 }

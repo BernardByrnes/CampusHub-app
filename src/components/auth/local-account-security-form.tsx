@@ -93,7 +93,7 @@ export function LocalAccountSecurityForm() {
     } catch (e) { setError(e instanceof Error ? e.message : "This request couldn't be completed."); }
     finally { setPending(false); inFlight.current = false; }
   }
-  return <main className="mx-auto flex min-h-screen w-full min-w-0 max-w-xl flex-col gap-5 px-4 py-8 sm:px-8">
+  return <main className="cp-account mx-auto flex min-h-screen w-full min-w-0 max-w-xl flex-col gap-5 px-4 py-8 sm:px-8">
     <p className="brand-line"><Brand /></p>
     <p className="rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-950">Local test · Fictional accounts only · No production changes.</p>
     {!loaded ? <p role="status">Loading account security…</p> : <>

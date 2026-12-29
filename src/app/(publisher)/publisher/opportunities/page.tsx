@@ -1,3 +1,5 @@
+import { ThemeSwitch } from "@/components/ui/theme-switch";
+import { DeskShell } from "@/components/ui/desk";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { cookies, headers } from "next/headers";
@@ -31,11 +33,11 @@ function isIsolatedEngineeringWorkspace() {
 }
 
 function Unavailable() {
-  return <main className="mx-auto max-w-2xl px-4 py-12 text-slate-950">
+  return <DeskShell area="publisher">
     <h1 className="text-3xl font-semibold">Opportunity management unavailable</h1>
     <p className="mt-3 text-slate-600">This workspace requires an authorized Publisher session and the selected university.</p>
     <div className="mt-6 flex flex-wrap gap-3"><Link className={linkClass} href="/sign-in">Sign in</Link><Link className={linkClass} href="/">CampusHub home</Link></div>
-  </main>;
+  </DeskShell>;
 }
 
 export default async function PublisherOpportunitiesRoute({ searchParams }: {
@@ -57,8 +59,8 @@ export default async function PublisherOpportunitiesRoute({ searchParams }: {
   const { readPublisherOpportunityDrafts } = await import("@/server/opportunities/publisher-opportunity-drafts");
   const result = await readPublisherOpportunityDrafts(await headers(), tenantSlug, draftId, afterId);
   if (result.status === "LIST" && create === undefined && draftId === undefined) {
-    return <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-slate-950 sm:px-8">
-      <Link href="/" className="inline-flex min-h-12 items-center text-sm font-semibold underline">CampusHub home</Link>
+    return <DeskShell area="publisher" width="wide">
+      <div className="desk-context-home"><Link href="/" className="desk-link">CampusHub home</Link><ThemeSwitch /></div>
       <header className="mb-6 mt-4 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
         <div><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Manage opportunities</h1><p className="mt-2 text-sm text-slate-600">{localOpportunityFixture()?"Edit the exact prepared fictional drafts. Changes require current checks again.":"Create and edit drafts for your university."}</p></div>
         {localOpportunityFixture()?<Link href={"/publisher/opportunity-review?tenant="+encodeURIComponent(tenantSlug)} className={linkClass}>Opportunity review</Link>:<Link href={route + "?create=1"} className="inline-flex min-h-12 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2">New opportunity</Link>}
@@ -75,7 +77,7 @@ export default async function PublisherOpportunitiesRoute({ searchParams }: {
         {afterId && <Link href={route} className={linkClass}>Latest drafts</Link>}
         {result.nextAfterId && <Link href={route + "?after=" + encodeURIComponent(result.nextAfterId)} className={linkClass}>Older drafts</Link>}
       </nav>}
-    </main>;
+    </DeskShell>;
   }
   if (!(create === "1" && result.status === "LIST") && !(draftId && result.status === "FOUND" && result.id === draftId)) return <Unavailable />;
   const editId = result.status === "FOUND" ? result.id : undefined;
@@ -94,8 +96,8 @@ export default async function PublisherOpportunitiesRoute({ searchParams }: {
     if (outcome.code === "NOT_READY") return editId ? "conflict" : "invalid";
     return "failed";
   }
-  return <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
-    <Link href={route} className="inline-flex min-h-12 items-center text-sm font-semibold underline">Back to opportunities</Link>
+  return <DeskShell area="publisher">
+    <div className="desk-context-home"><Link href={route} className="desk-link">Back to opportunities</Link><ThemeSwitch /></div>
     <OpportunityDraftForm key={tenantSlug + ":" + (editId ?? "new")} draft={result.status === "FOUND" ? result.draft : undefined} version={version} action={save} />
-  </main>;
+  </DeskShell>;
 }

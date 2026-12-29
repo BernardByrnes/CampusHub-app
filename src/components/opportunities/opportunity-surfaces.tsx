@@ -1,3 +1,4 @@
+import { PageMast, StudentShell } from "@/components/ui/campus-print-v2/layout";
 import { Notice } from "@/components/ui/campus-print-v2/static";
 import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import { CampusCard } from "@/components/ui/campus-controls";
@@ -30,19 +31,14 @@ export function OpportunityCollectionPage({ campus, opportunities, complete, pag
   campus: CampusDisplay; opportunities: readonly OpportunityCollectionItem[]; complete: boolean; pagination?:Readonly<{afterId:string|null;nextAfterId:string|null}>;showLocalSave?:boolean; hostedType?: OpportunityType | null;
 }) {
   const hosted = hostedType !== undefined;
-  return <main className="learner-opportunity-board min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
-    <div className="learner-surface-inner">
+  return <StudentShell className="learner-opportunity-board">
       <CampusHeader campus={campus} />
       <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" showLocalSave={showLocalSave && !hosted} localReadOnlyProof={hosted} showLocalHostedOpportunities={hosted} />
-      <div className="learner-opportunity-hero">
-        <h1 className="cp-h1">Opportunities</h1>
-        <p className="cp-body">Explore internships, scholarships, graduate roles and other opportunities available to you.</p>
-      </div>
+      <PageMast kind="opportunities">Opportunities</PageMast>
       {hosted && <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">Fictional test opportunities. Applications and saving are disabled.</p></Notice>}
       {!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
       <OpportunityList key={campus.tenantSlug+":"+String(pagination?.afterId??"")+":"+String(hostedType??"")} items={opportunities} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} complete={complete} pagination={pagination} hostedType={hostedType}/>
-    </div>
-  </main>;
+    </StudentShell>;
 }
 
 export function OpportunityDetailPage({ campus, opportunity, saveControl, reportControl,backPageHref,hostedReadOnly=false }: {
@@ -53,7 +49,7 @@ export function OpportunityDetailPage({ campus, opportunity, saveControl, report
     <div className="learner-surface-inner">
       <CampusHeader campus={campus} detail backPageHref={backPageHref}/>
       {hostedReadOnly && <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" localReadOnlyProof showLocalHostedOpportunities />}
-      <CampusCard as="article" variant="list" className="learner-reading-card">
+      <CampusCard as="article" variant="list" data-offer={opportunity.type} className="learner-reading-card">
         <p className="learner-opportunity-type cp-caption"><Icon name="opportunities" /><span>{labels[opportunity.type]}</span></p>
         <h1 className="cp-h1 mt-3 wrap-anywhere">{opportunity.title}</h1>
         <p className="mt-3 text-slate-700 wrap-anywhere">{opportunity.providerName}</p>

@@ -1,4 +1,4 @@
-/* Campus Print V2 · standalone review scope. Values mirrored in tokens.json. */
+/* Campus Print. Numeric values mirror tokens.json. */
 :root {
   --cp-canvas: #f8f8f5;
   --cp-paper: #ffffff;
@@ -82,4 +82,39 @@
   --cp-ease-standard: cubic-bezier(0.2,0,0,1);
   --cp-ease-out: cubic-bezier(0.16,1,0.3,1);
   --cp-ease-in: cubic-bezier(0.4,0,1,1);
+}
+
+:root {
+  --cp-space-1: 0.25rem;
+  --cp-space-2: 0.5rem;
+  --cp-space-3: 0.75rem;
+  --cp-space-4: 1rem;
+  --cp-space-5: 1.25rem;
+  --cp-space-6: 1.5rem;
+  --cp-space-8: 2rem;
+  --cp-space-10: 2.5rem;
+  --cp-radius-control: 0.8125rem;
+  --cp-radius-card: 1.25rem;
+  --cp-radius-pill: 100rem;
+  --cp-layer-base: 0;
+  --cp-layer-nav: 20;
+  --cp-layer-toast: 40;
+  --cp-layer-skip: 50;
+  --cp-border-rule: 1px;
+  --cp-border-selected: 2px;
+  --cp-border-focus: 3px;
+  --cp-layout-compact: 19rem;
+  --cp-layout-desktop: 50rem;
+  --cp-layout-reader: 48rem;
+  --cp-layout-wide: 71rem;
+  --cp-shadow: 0 3px 10px #22275506, 0 1px 2px #22275505;
+  --cp-shadow-lift: 0 4px 0 color-mix(in srgb, var(--cp-ink) 13%,transparent);
+  --cp-lilac: #e7dfff;
+  --cp-peach: #ffe4d5;
+  --cp-plum: #352462;
+  --cp-print: #15172b;
+}
+[data-theme=dark] { --cp-lilac:#382d59; --cp-peach:#502e26; --cp-plum:#ede5ff; }
+@media(prefers-reduced-motion:reduce) {
+  :root { --cp-press:0ms; --cp-change:0ms; --cp-enter:0ms; --cp-exit:0ms; --cp-celebrate:0ms; }
 }

@@ -9,7 +9,7 @@ export function PlayProgress({summary,readOnlyPreview=false}:{summary:OwnXpSumma
   earned:level.nextThreshold-level.currentThreshold-level.remaining,
   remaining:level.remaining,
  }:null;
- return <section aria-labelledby="own-xp-heading" className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 wrap-anywhere sm:p-6">
+ return <section aria-labelledby="own-xp-heading" className="cp-progress mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 wrap-anywhere sm:p-6">
   <div className="flex flex-wrap items-start justify-between gap-3">
    <div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-800">Only you can see this</p><h2 id="own-xp-heading" className="cp-h2 mt-1 text-2xl font-bold">Your XP &amp; level</h2></div>
    {level&&<p className="rounded-full bg-emerald-100 px-4 py-2 font-bold text-emerald-950">Level {level.level}</p>}

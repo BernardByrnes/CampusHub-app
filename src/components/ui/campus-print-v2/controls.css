@@ -1,0 +1,146 @@
+/* Native inputs, local views and overlays. Motion is optional; no action waits on it. */
+.cp-badge {
+  display: inline-block;
+  padding: .25rem .6rem;
+  border-radius: .55rem;
+  background: var(--cp-tint);
+  color: var(--cp-accent);
+  overflow-wrap: anywhere;
+}
+button.cp-icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--cp-line);
+  background: var(--cp-paper);
+  color: var(--cp-ink);
+}
+.cp-toast button.cp-icon-button {
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+  outline-color: currentColor;
+}
+.cp-check {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.cp-check input[role=switch] {
+  appearance: none;
+  margin: 0;
+  inline-size: 2.5rem;
+  block-size: 1.5rem;
+  flex: none;
+  padding: .22rem;
+  border-radius: 1rem;
+  background: var(--cp-muted);
+  cursor: pointer;
+}
+.cp-check input[role=switch]::before {
+  content: "";
+  display: block;
+  inline-size: 1.06rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--cp-paper);
+}
+.cp-check input[role=switch]:checked { background: var(--cp-accent); }
+.cp-check input[role=switch]:checked::before { transform: translateX(1rem); }
+.cp-check:has(:disabled), .cp-check input:disabled { cursor: not-allowed; color: var(--cp-muted); }
+.cp-check:has(:disabled) input { opacity: .6; }
+
+.cp-tabs [role=tablist] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  border-block-end: 1px solid var(--cp-line);
+}
+.cp-tabs button[role=tab] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: .55rem .8rem;
+  border-block-end: 3px solid transparent;
+  border-radius: .65rem .65rem 0 0;
+  color: var(--cp-body);
+}
+.cp-tabs [role=tab][aria-selected=true] {
+  color: var(--cp-accent);
+  background: var(--cp-tint);
+  border-block-end-color: currentColor;
+}
+.cp-tabs [role=tabpanel] { padding-block: .85rem; overflow-wrap: anywhere; }
+.cp-tooltip { position: relative; container-type: inline-size; }
+.cp-tooltip button {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  text-align: start;
+  color: var(--cp-accent);
+}
+.cp-tooltip svg { flex: none; }
+.cp-tooltip [role=tooltip] {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: 2;
+  inline-size: min(20rem, 100cqw);
+  overflow-wrap: anywhere;
+  border-radius: .75rem;
+  background: var(--cp-ink);
+  color: var(--cp-paper);
+  padding: .65rem .85rem;
+}
+.cp-dialog {
+  padding: min(1.5rem, 5vw);
+  overscroll-behavior: contain;
+}
+.cp-dialog .cp-actions button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cp-dialog.cp-drawer {
+  width: min(25rem, 100%);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100%;
+  margin-block: 0;
+  margin-inline: auto 0;
+  border-radius: 1rem 0 0 1rem;
+  padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+}
+.cp-drawer > button:first-child { display: grid; margin-inline-start: auto; }
+.cp-tabs :focus-visible, .cp-tooltip button:focus-visible, button.cp-icon-button:focus-visible,
+.cp-check input:focus-visible {
+  outline: 3px solid var(--cp-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .cp-tabs [role=tab]:hover, .cp-tooltip button:hover, button.cp-icon-button:hover:not(:disabled) {
+    background: var(--cp-tint);
+    color: var(--cp-accent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cp-check input[role=switch]::before { transition: transform var(--cp-change) var(--cp-ease-standard); }
+  .cp-tabs [role=tab] {
+    transition: background-color var(--cp-change) var(--cp-ease-standard),
+      border-color var(--cp-change) var(--cp-ease-standard);
+  }
+  .cp-tooltip [role=tooltip]:not([hidden]) { animation: cp-enter var(--cp-change) var(--cp-ease-out); }
+}
+@media (forced-colors: active) {
+  .cp-check input[role=switch] { appearance: auto; inline-size: 1.18rem; block-size: 1.18rem; }
+  .cp-check input[role=switch]::before { display: none; }
+  .cp-tabs [role=tab][aria-selected=true] { border-block-end-color: Highlight; }
+  .cp-tooltip [role=tooltip] { border: 1px solid CanvasText; }
+}

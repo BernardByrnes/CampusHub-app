@@ -77,12 +77,12 @@ export function CampusHomePage({
             </p>
             {localNotificationUnread!==undefined&&<Link prefetch={false} href={"/notifications?tenant="+encodeURIComponent(tenantSlug)}
               aria-label={"Notifications, "+localNotificationUnread+" unread"} title="Notifications"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4">
+              className="print-bell inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-4">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
               {localNotificationUnread>0&&<span aria-hidden="true" className="rounded-full bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-950">{localNotificationUnread}</span>}
             <NavigationPendingHint /></Link>}
             {showLocalProfile&&<Link prefetch={false} href={"/profile?tenant="+encodeURIComponent(tenantSlug)}
-              className="inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-slate-950 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Your profile<NavigationPendingHint /></Link>}
+              title="Your profile" className="print-profile"><Icon name="profile"/><span>Your profile</span><NavigationPendingHint /></Link>}
             {showLocalReports&&<Link prefetch={false} href={"/my-reports?tenant="+encodeURIComponent(tenantSlug)} className="inline-flex min-h-11 items-center text-sm font-semibold underline">My reports<NavigationPendingHint /></Link>}
             {showLocalPrivacy&&<Link prefetch={false} href={"/privacy?tenant="+encodeURIComponent(tenantSlug)} className="inline-flex min-h-11 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-4">Privacy &amp; my data<NavigationPendingHint /></Link>}
             <StudentUniversitySwitchLink />

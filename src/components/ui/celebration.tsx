@@ -5,8 +5,7 @@ export function Celebration() {
       <i key={i} style={{
         left: (5 + i * 6) + "%",
         rotate: (i * 67) + "deg",
-        animationDelay: ((i * 43) % 180) + "ms",
-        animationDuration: (670 + (i * 71) % 360) + "ms",
+        animationDelay: -((i * 23) % 76) + "ms",
       }} />
     )}
   </span>;

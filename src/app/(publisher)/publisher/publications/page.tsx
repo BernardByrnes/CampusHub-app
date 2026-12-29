@@ -1,3 +1,4 @@
+import { DeskShell } from "@/components/ui/desk";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { cookies, headers } from "next/headers";
@@ -83,10 +84,10 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
       if(outcome==="saved")redirect("/publisher/publications");
       return outcome;
     }
-    return <main className="mx-auto max-w-4xl px-4 pt-6 pb-10"><PublicationWorkspaceContext tenantDisplayName={workspace.tenantDisplayName}/>
+    return <DeskShell area="publisher"><PublicationWorkspaceContext tenantDisplayName={workspace.tenantDisplayName}/>
       <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
       <PublicationRetractionForm key={id+":"+version} notice={notice} action={retract}/>
-    </main>;
+    </DeskShell>;
   }
 
   if(typeof correctId==="string"&&correctionEnabled) {
@@ -106,10 +107,10 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
       if(outcome==="invalid"||outcome==="stale"||outcome==="unchanged")return outcome;
       return "failed";
     }
-    return <main className="mx-auto max-w-4xl px-4 pt-6 pb-10"><PublicationWorkspaceContext tenantDisplayName={workspace.tenantDisplayName}/>
+    return <DeskShell area="publisher"><PublicationWorkspaceContext tenantDisplayName={workspace.tenantDisplayName}/>
       <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
       <PublicationCorrectionForm notice={notice} action={correct}/>
-    </main>;
+    </DeskShell>;
   }
 
   if ((newDraft === "1" || typeof reuseId === "string") && fixturePublisher) {
@@ -138,11 +139,11 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
       if (outcome.outcome === "DENIED" && outcome.code === "INVALID_INPUT") return "invalid";
       return "failed";
     }
-    return <main className="mx-auto max-w-4xl px-4 pt-6">
+    return <DeskShell area="publisher">
       <PublicationWorkspaceContext tenantDisplayName={tenantDisplayName} />
       <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
       <PublicationDraftForm key={reuseTarget ? `reuse:${slug}:${reuseTarget.id}:${reuseTarget.version}` : `new:${slug}`} authorOfficeLabel={fixturePublisher.plan.officeLabel} {...(reuse ? {reusedContent:reuse.content} : {})} action={create} />
-    </main>;
+    </DeskShell>;
   }
 
   if (typeof previewId === "string" && fixturePublisher) {
@@ -162,11 +163,11 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
       if (outcome.code === "VERSION_CONFLICT" || outcome.code === "RECONFIRM_REQUIRED") return "conflict";
       return "failed";
     }
-    return <main className="mx-auto max-w-4xl px-4 pt-6 pb-10">
+    return <DeskShell area="publisher">
       <PublicationWorkspaceContext tenantDisplayName={preview.tenantDisplayName} />
       <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
       <PublicationLocalPreview draft={preview.draft} recipientCount={preview.count} action={publish} />
-    </main>;
+    </DeskShell>;
   }
 
   const result = await readOrdinaryPublicationDrafts(await headers(), selectedTenant, draftId, afterId);
@@ -198,7 +199,7 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
 
   }
 
-  return <main className="mx-auto max-w-4xl px-4 pt-6">
+  return <DeskShell area="publisher">
     <PublicationWorkspaceContext tenantDisplayName={result.tenantDisplayName} />
     <p className="mb-2 text-sm leading-6 text-slate-600">Save draft changes before switching universities or signing out.</p>
     <Link href="/publisher/publications" prefetch={false} className="inline-flex min-h-12 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">Back to publications</Link>
@@ -207,5 +208,5 @@ export default async function PublisherPublicationsRoute({ searchParams }: {
       <p className="text-sm text-slate-600">Uses the last saved version, not unsaved edits.</p>
     </div>}
     <PublicationDraftForm key={`${tenantSlug}:${publicationId}`} authorOfficeLabel={result.draft.authorOfficeLabel} draft={result.draft} action={save} />
-  </main>;
+  </DeskShell>;
 }
