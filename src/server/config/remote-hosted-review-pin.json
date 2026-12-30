@@ -1,5 +1,5 @@
 {
-  "identitySha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "branch": "feature/v14-governed-demo-v4",
+  "identitySha256": "9c6dd79ac6165088b83823989666eb6da744a190ba5e2d16110ed12f13eadda0",
+  "branch": "feature/v14-governed-demo-v4-anchor",
   "learnerRevision": "fictional-v4"
 }

@@ -2,8 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { ReviewedRemoteHostedIdentity } from "./remote-hosted-proof-contract";
 // Keep this reviewed literal in TypeScript to maintain the production import boundary.
-// V4 deliberately held until the separately verified owner anchor commitment and review identity are pinned.
-const REVIEWED_STAGE_IDENTITY_SHA256 = "0000000000000000000000000000000000000000000000000000000000000000";
+// Exact separately verified V3 owner anchor and V4 review identity; hosted transition and publication remain separately authorized.
+const REVIEWED_STAGE_IDENTITY_SHA256 = "9c6dd79ac6165088b83823989666eb6da744a190ba5e2d16110ed12f13eadda0";
 
 // The exact identity is supplied privately as non-secret configuration, but
 // authorization is compiled into this reviewed source as a SHA-256 pin. No

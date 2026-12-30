@@ -29,7 +29,7 @@ test("Netlify build runs the exact preflight before Next, pins Node24 and has no
  const c=readFileSync(new URL("../netlify.toml",import.meta.url),"utf8");assert.match(c,/command = "node scripts\/hosted-test-preflight\.mjs --assert-ready && npm run build"/);assert.match(c,/publish = "\.next"/);assert.match(c,/NODE_VERSION = "24"/);assert.doesNotMatch(c,/DATABASE_URL|SECRET|db:migrate|NODE_ENV\s*=/);
 });
 
-test("previous reviewed V3 build rules remain strict and separate from held V4 artifacts",()=>{
+test("previous reviewed V3 build rules remain strict and separate from the pinned V4 artifact",()=>{
  const previous="feature/v14-campus-print-v2-fidelity-release";
  const exactPin={...pin,branch:previous,learnerRevision:"fictional-v3"};
  const reviewedCommit=process.env.CAMPUSHUB_RELEASE_REHEARSAL_COMMIT??"d".repeat(40);
@@ -45,8 +45,8 @@ test("previous reviewed V3 build rules remain strict and separate from held V4 a
    const learner=currentHostedTestReadiness({...v3,...change},exactPin);assert.equal(learner.ready,false);assert.deepEqual(learner.blockers,["Only the exact reviewed Netlify production-branch build is admitted."]);
  }
  const actual=JSON.parse(readFileSync(new URL("../src/server/config/remote-hosted-review-pin.json",import.meta.url),"utf8"));
- assert.ok(["feature/v14-governed-demo-v4","feature/v14-governed-demo-v4-rollback"].includes(actual.branch));
- assert.equal(actual.learnerRevision,"fictional-v4");assert.equal(actual.identitySha256,"0".repeat(64));
+ assert.equal(actual.branch,"feature/v14-governed-demo-v4-anchor");
+ assert.equal(actual.learnerRevision,"fictional-v4");assert.equal(actual.identitySha256,"9c6dd79ac6165088b83823989666eb6da744a190ba5e2d16110ed12f13eadda0");
  assert.equal(currentHostedTestReadiness(v3).ready,false);
 });
 test("V4 artifact pins one fixture identity and each app has its own exact release branch and commit",()=>{
@@ -58,5 +58,5 @@ test("V4 artifact pins one fixture identity and each app has its own exact relea
  assert.equal(currentHostedTestReadiness(e,forward).ready,true);
  assert.equal(currentHostedTestReadiness(old,rollback).ready,true);
  for(const invalid of [{...e,BRANCH:rollback.branch},{...e,COMMIT_REF:old.COMMIT_REF},{...e,CONTEXT:"deploy-preview"},{...e,CAMPUSHUB_HOSTED_TEST_MODE:"remote-learner-proof"},{...e,CAMPUSHUB_V4_LOCAL_SOURCE_COMMIT:"a".repeat(40)},{...e,CAMPUSHUB_REVIEWED_STAGE_IDENTITY:raw.toString("base64")}])assert.equal(currentHostedTestReadiness(invalid,forward).ready,false);
- assert.equal(currentHostedTestReadiness(e).ready,false); // actual inherited compiled pin remains held
+ assert.equal(currentHostedTestReadiness(e).ready,false); // unrelated synthetic identity remains rejected by the exact compiled pin
 });
