@@ -27,3 +27,9 @@ it("explicit broader fictional learner rehearsal is still local-only and rejects
  expect(readLocalHostedTestContract(base())).not.toHaveProperty("learnerReadOnly");
  for(const extra of [{SITE_ID:"anything"},{NETLIFY:"true"},{URL:"https://campushub-test.netlify.app"},{CAMPUSHUB_AUTH_URL:"https://campushub-test.netlify.app"},{DATABASE_URL:learner.DATABASE_URL.replace("127.0.0.1","db.example.invalid")},{DATABASE_URL:learner.DATABASE_URL.replace("57891","55435")}])expect(readLocalHostedTestContract({...learner,...extra})).toBeNull();
 });
+
+it("keeps exact V4 local-only admission isolated and requires separate fixture identity",()=>{
+ const e={...base(),CAMPUSHUB_HOSTED_TEST_MODE:"local-learner-v4-proof",CAMPUSHUB_V4_LOCAL_SOURCE_COMMIT:"a".repeat(40),CAMPUSHUB_V4_LOCAL_ANCHOR_SHA256:"b".repeat(64)};
+ expect(readLocalHostedTestContract(e)).toMatchObject({learnerReadOnly:true,learnerRevision:"fictional-v4",v4SourceCommit:"a".repeat(40),anchorSha256:"b".repeat(64)});
+ for(const change of [{NETLIFY:"true"},{SITE_ID:"fake"},{URL:"https://example.invalid"},{CAMPUSHUB_V4_LOCAL_SOURCE_COMMIT:"wrong"},{CAMPUSHUB_V4_LOCAL_ANCHOR_SHA256:"wrong"},{CAMPUSHUB_HOSTED_TEST_MODE:"local-learner-proof"},{CAMPUSHUB_HOSTED_TEST_MODE:"remote-learner-v4-proof"}])expect(readLocalHostedTestContract({...e,...change})).toBeNull();
+});

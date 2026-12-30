@@ -8,12 +8,12 @@ export type ReviewedRemoteHostedIdentity = Readonly<{
   origin:string; siteName:string; siteId:string; sourceCommit:string;
   stageId:string; providerProject:string; database:string; role:string;
   login:string; hostname:string; port:number;
-  tls:"system"|"pinned-ca"; caSha256?:string;
+  tls:"system"|"pinned-ca"; caSha256?:string; learnerRevision?:"fictional-v4"; anchorSha256?:string;
 }>;
 export type RemoteHostedTestContract = Readonly<{
   run:string; origin:string; siteId:string; sourceCommit:string; providerProject:string;
   database:string; role:string; login:string; hostname:string; port:number;
-  tls:"system"|"pinned-ca"; caSha256?:string; learnerRevision?:"fictional-v3";
+  tls:"system"|"pinned-ca"; caSha256?:string; learnerRevision?:"fictional-v3"|"fictional-v4"; anchorSha256?:string;
 }>;
 type RemoteEnv=Readonly<Record<string,string|undefined>>;
 function reviewedCA(env:RemoteEnv,pin:string|undefined):string|null{
@@ -41,12 +41,14 @@ const dns=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[
  * Nothing from browser headers, query, request body or an ambient approval flag
  * supplies the reviewed identity. The artifact pins the independently qualified fictional staging identity. */
 export function readRemoteHostedTestContract(env:RemoteEnv,identity:ReviewedRemoteHostedIdentity|null):RemoteHostedTestContract|null{
-  const learner=env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-learner-proof";
-  if(!identity || env.NODE_ENV!=="production" || (!learner&&env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof") ||
+  const v4=env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-learner-v4-proof";
+   const learner=env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-learner-proof";
+  if(!identity || env.NODE_ENV!=="production" || (!learner&&!v4&&env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof") ||
     env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="false" || !digest.test(env.CAMPUSHUB_AUTH_SECRET??"") ||
     !!env.DATABASE_MIGRATION_URL || env.NODE_TLS_REJECT_UNAUTHORIZED==="0" ||
-    Object.entries(env).some(([k,v])=>!!v&&(k.startsWith("CAMPUSHUB_LOCAL_")||k.startsWith("CAMPUSHUB_AUTH_TEST_"))))return null;
+    Object.entries(env).some(([k,v])=>!!v&&(k.startsWith("CAMPUSHUB_LOCAL_")||k.startsWith("CAMPUSHUB_AUTH_TEST_")||k.startsWith("CAMPUSHUB_V4_LOCAL_"))))return null;
   const id=identity;
+   if(v4?(id.learnerRevision!=="fictional-v4"||!digest.test(id.anchorSha256??"")||env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-learner-v4-proof"):(id.learnerRevision!==undefined||id.anchorSha256!==undefined))return null;
   if(!site.test(id.siteName)||id.origin!=="https://"+id.siteName+".netlify.app"||
     !uuid.test(id.siteId)||!/^[a-f0-9]{40}$/.test(id.sourceCommit)||!stage.test(id.stageId)||
     !project.test(id.providerProject)|| !dns.test(id.hostname)||isIP(id.hostname)!==0||
@@ -67,7 +69,7 @@ export function readRemoteHostedTestContract(env:RemoteEnv,identity:ReviewedRemo
        db.pathname!=="/"+id.database||db.username!==id.login||!digest.test(db.password)||db.hash||
        db.search!=="?sslmode=verify-full")return null;
     return {run:id.stageId,origin:id.origin,siteId:id.siteId,sourceCommit:id.sourceCommit,providerProject:id.providerProject,database:id.database,role:id.role,
-      login:id.login,hostname:id.hostname,port:id.port,tls:id.tls,...(id.caSha256?{caSha256:id.caSha256}:{}),...(learner?{learnerRevision:"fictional-v3" as const}:{})};
+      login:id.login,hostname:id.hostname,port:id.port,tls:id.tls,...(id.caSha256?{caSha256:id.caSha256}:{}),...(v4?{learnerRevision:"fictional-v4" as const,anchorSha256:id.anchorSha256!}:learner?{learnerRevision:"fictional-v3" as const}:{})};
   }catch{return null}
 }
 

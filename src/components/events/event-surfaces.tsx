@@ -108,6 +108,7 @@ export function EventsPage({
   localReadOnlyProof = false,
   showLocalHostedOpportunities = false,
   remoteHostedProof = false,
+  allowLocalDemoMedia = true,
   now,
   tenantSlug,
   tenantDisplayName,
@@ -124,6 +125,7 @@ export function EventsPage({
   localReadOnlyProof?: boolean;
   showLocalHostedOpportunities?: boolean;
   remoteHostedProof?: boolean;
+  allowLocalDemoMedia?: boolean;
   now: Date;
   tenantSlug: string;
   tenantDisplayName: string;
@@ -252,7 +254,7 @@ export function EventsPage({
                 <ul role="list" className="cp-event-ticket-grid">
                   {group.events.map((event) => (
                     <li key={event.id}>
-                      <EventPosterTicket media={localRehearsalEventMedia(localReadOnlyProof,remoteHostedProof,tenantDisplayName,event.title)} {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
+                      <EventPosterTicket media={localRehearsalEventMedia(localReadOnlyProof&&allowLocalDemoMedia,remoteHostedProof,tenantDisplayName,event.title)} {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
                         <h3 className={"cp-display cp-live-heading"+(!usesCompactEventPosterTitle(event.title)?" cp-live-heading-long":"")}>
                           <Link prefetch={false}
                             href={
@@ -356,6 +358,7 @@ export function EventDetailPage({
   participation,
   localReadOnlyProof = false,
   remoteHostedProof = false,
+  allowLocalDemoMedia = true,
   fictionalCalendarDownload = false,
   searchQuery = "",
   searchView,
@@ -373,6 +376,7 @@ export function EventDetailPage({
   participation: EventDetailParticipation | Promise<EventDetailParticipation>;
   localReadOnlyProof?: boolean;
   remoteHostedProof?: boolean;
+  allowLocalDemoMedia?: boolean;
   fictionalCalendarDownload?: boolean;
   searchQuery?: string;
   searchView?: EventListView;
@@ -382,7 +386,7 @@ export function EventDetailPage({
   returnToNotifications?: boolean;
   returnNotificationView?: NotificationListView;
 }>) {
-  const media=localRehearsalEventMedia(localReadOnlyProof,remoteHostedProof,tenantDisplayName,event.title);
+  const media=localRehearsalEventMedia(localReadOnlyProof&&allowLocalDemoMedia,remoteHostedProof,tenantDisplayName,event.title);
   const descriptionParagraphs = event.description
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
     .filter((paragraph) => paragraph.trim().length > 0);

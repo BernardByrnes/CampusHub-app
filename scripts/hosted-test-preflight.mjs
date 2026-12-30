@@ -16,14 +16,14 @@ function canonicalBase64(value,maxBytes){
 }
 function qualifiedIdentity(raw,pin){
  const b=canonicalBase64(raw,3072);
- if(!b||!digest.test(pin??"")||hash(b)!==pin)return null;
+ if(!b||pin==="0".repeat(64)||!digest.test(pin??"")||hash(b)!==pin)return null;
  try{const text=b.toString("utf8");const j=JSON.parse(text);return Buffer.from(text).equals(b)&&j&&typeof j==="object"&&!Array.isArray(j)?j:null}catch{return null}
 }
 function exactRuntimeConfig(env,id,pin){
  if(!id||env.SITE_ID!==id.siteId||env.SITE_NAME!==id.siteName||env.URL!==id.origin||env.CAMPUSHUB_AUTH_URL!==id.origin||
-    (env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof"&&!(pin.learnerRevision==="fictional-v3"&&env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-learner-proof"))||env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="false"||
+    (pin.learnerRevision==="fictional-v4"?(env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-learner-v4-proof"||id.learnerRevision!=="fictional-v4"||!digest.test(id.anchorSha256??"")):(env.CAMPUSHUB_HOSTED_TEST_MODE!=="remote-proof"&&!(pin.learnerRevision==="fictional-v3"&&env.CAMPUSHUB_HOSTED_TEST_MODE==="remote-learner-proof")||id.learnerRevision!==undefined||id.anchorSha256!==undefined))||env.CAMPUSHUB_AUTH_ENGINEERING_MODE!=="false"||
     !digest.test(env.CAMPUSHUB_AUTH_SECRET??"")||!!env.DATABASE_MIGRATION_URL||env.NODE_TLS_REJECT_UNAUTHORIZED==="0"||
-    Object.entries(env).some(([k,v])=>!!v&&(k.startsWith("CAMPUSHUB_LOCAL_")||k.startsWith("CAMPUSHUB_AUTH_TEST_"))))return false;
+    Object.entries(env).some(([k,v])=>!!v&&(k.startsWith("CAMPUSHUB_LOCAL_")||k.startsWith("CAMPUSHUB_AUTH_TEST_")||k.startsWith("CAMPUSHUB_V4_LOCAL_"))))return false;
  if(id.tls!=="pinned-ca"||!digest.test(id.caSha256??"")||!!env.CAMPUSHUB_DATABASE_CA)return false;
  const ca=canonicalBase64(env.CAMPUSHUB_DATABASE_CA_B64,4096);
  if(!ca||hash(ca)!==id.caSha256)return false;

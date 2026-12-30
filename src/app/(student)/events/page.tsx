@@ -120,8 +120,9 @@ export default async function StudentEventsRoute({
     <EventsPage
       {...(proposalEnabled?{proposalAccess:{canReview},eventCategories}:{})}
       localReadOnlyProof={localReadOnlyProof}
-      showLocalHostedOpportunities={(hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true)||(hostedProof?.mode==="remote"&&hostedProof.learnerRevision==="fictional-v3")}
+      showLocalHostedOpportunities={(hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true)||(hostedProof?.mode==="remote"&&(hostedProof.learnerRevision==="fictional-v3"||hostedProof.learnerRevision==="fictional-v4"))}
       remoteHostedProof={hostedProof?.mode==='remote'}
+        allowLocalDemoMedia={!(hostedProof?.learnerRevision==="fictional-v4")}
       items={result.items}
       view={view}
       {...(paged&&result.pagination?{pagination:{...result.pagination,afterId:cursor.afterId,...(before.afterId?{beforeId:before.afterId}:{})}}:{})}

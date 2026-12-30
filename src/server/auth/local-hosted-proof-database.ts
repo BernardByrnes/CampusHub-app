@@ -1,11 +1,13 @@
 import "server-only";
 import type { Pool } from "pg";
+import {verifyLocalLearnerV4Database} from "./remote-learner-v4-database";
 import type { LocalHostedTestContract } from "@/server/config/local-hosted-proof-contract";
 
 // Actual catalog and fixture identity are checked through the restricted
 // login; no role creation, migration, write, or real-provider credential.
 export async function verifyLocalHostedTestDatabase(pool: Pick<Pool,"query">, contract: LocalHostedTestContract): Promise<boolean> {
-  if(contract.learnerReadOnly===true)return verifyLocalLearnerDatabase(pool,contract);
+  if(contract.learnerRevision==="fictional-v4")return verifyLocalLearnerV4Database(pool,contract);
+   if(contract.learnerReadOnly===true)return verifyLocalLearnerDatabase(pool,contract);
   try {
         // One fresh coherent guarded local proof, mirroring the remote staging shape.
     const proof=await pool.query(`with catalog as materialized (select current_database()::text as db, current_user::text as role, session_user::text as login,

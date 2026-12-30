@@ -108,3 +108,14 @@ it("admits remote learner configuration only with exact reviewed build identity 
  expect(readRemoteHostedTestContract(base(),identity)).not.toHaveProperty("learnerRevision");
  expect(readRemoteHostedPoolConfig(e,identity)).toMatchObject({ssl:{rejectUnauthorized:true}});
 });
+
+it("admits V4 only with explicitly versioned reviewed identity and protected anchor commitment",()=>{
+ const v4={...identity,learnerRevision:"fictional-v4" as const,anchorSha256:"e".repeat(64)};
+ const e={...base(),CAMPUSHUB_HOSTED_TEST_MODE:"remote-learner-v4-proof"};
+ expect(readRemoteHostedTestContract(e,v4)).toMatchObject({learnerRevision:"fictional-v4",anchorSha256:v4.anchorSha256});
+ expect(readRemoteHostedTestContract(e,identity)).toBeNull();
+ expect(readRemoteHostedTestContract(e,{...v4,anchorSha256:"bad"})).toBeNull();
+ expect(readRemoteHostedTestContract({...e,CAMPUSHUB_V4_LOCAL_ANCHOR_SHA256:"e".repeat(64)},v4)).toBeNull();
+ expect(readRemoteHostedTestContract({...e,CAMPUSHUB_HOSTED_TEST_MODE:"remote-learner-proof"},v4)).toBeNull();
+ expect(readRemoteHostedTestContract(base(),v4)).toBeNull();
+});

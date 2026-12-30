@@ -9,6 +9,7 @@ import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { MfaSessionReference } from "@/domain/authorization/mfa-session-reference";
 import {localRegistrationConfigured,localRegistrationFixture} from "./local-registration-fixture";
 import { getServerEnv } from "@/server/config/env";
+import { verifyRemoteLearnerV4Database } from "@/server/auth/remote-learner-v4-database";
 import { verifyRemoteLearnerDatabase } from "@/server/auth/remote-learner-proof-database";
 import { readRemoteHostedTestContract } from "@/server/config/remote-hosted-proof-contract";
 import { reviewedRemoteHostedBuild } from "@/server/config/remote-hosted-build-identity";
@@ -167,7 +168,7 @@ export async function getLocalHostedStudentAuth(requestHeaders: Headers): Promis
 export async function getRemoteHostedStudentAuth(requestHeaders:Headers):Promise<AuthInstance|null>{
  const contract=readRemoteHostedTestContract(process.env,reviewedRemoteHostedBuild());
  if(!contract||requestHeaders.get("host")!==new URL(contract.origin).host)return null;
- if(!await (contract.learnerRevision==="fictional-v3"?verifyRemoteLearnerDatabase(pool,contract):verifyRemoteHostedTestDatabase(pool,contract)))return null;
+ if(!await (contract.learnerRevision==="fictional-v4"?verifyRemoteLearnerV4Database(pool,contract):contract.learnerRevision==="fictional-v3"?verifyRemoteLearnerDatabase(pool,contract):verifyRemoteHostedTestDatabase(pool,contract)))return null;
  const secret=getServerEnv().CAMPUSHUB_AUTH_SECRET;if(!secret)return null;
  remoteHostedTestInstance??=createAuth(contract.origin,secret,true,"campushub-remote-fictional");
  return remoteHostedTestInstance;

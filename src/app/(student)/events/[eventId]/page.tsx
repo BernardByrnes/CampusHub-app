@@ -173,7 +173,7 @@ export default async function StudentEventDetailRoute({
   const searchAfterId=cursor.valid&&before.valid&&!before.afterId?cursor.afterId:null;
   const searchBeforeId=before.valid&&cursor.valid&&!cursor.afterId?before.afterId:null;
   const returnToNotifications = query?.from === "notifications" && (
-    ((hostedProof?.mode === "local" && hostedProof.learnerReadOnly === true)||(hostedProof?.mode==="remote"&&hostedProof.learnerRevision==="fictional-v3")) ||
+    ((hostedProof?.mode === "local" && hostedProof.learnerReadOnly === true)||(hostedProof?.mode==="remote"&&(hostedProof.learnerRevision==="fictional-v3"||hostedProof.learnerRevision==="fictional-v4"))) ||
     (!localReadOnlyProof &&
       (await (await import("@/server/notifications/local-notifications")).readLocalNotificationBell(access.tenantSlug)) !== null)
   );
@@ -182,6 +182,7 @@ export default async function StudentEventDetailRoute({
     <EventDetailPage
       localReadOnlyProof={localReadOnlyProof}
       remoteHostedProof={hostedProof?.mode==='remote'}
+        allowLocalDemoMedia={!(hostedProof?.learnerRevision==="fictional-v4")}
       fictionalCalendarDownload={localReadOnlyProof}
       event={result.event}
       now={now}

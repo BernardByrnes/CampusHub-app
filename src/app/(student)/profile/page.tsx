@@ -63,7 +63,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
           {!hosted&&fixture?.correctionEnabled&&(editor?<ProfileYearEditor key={profile.tenantSlug} tenant={profile.tenantSlug} initial={editor.value} version={editor.version} years={editor.years}/>:<p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">University-provided details stay read-only. A verified correction needs the appropriate review; this local view cannot change them directly.</p>)}
       </section>
       </div>
-      {((hosted?.mode==="local"&&hosted.learnerReadOnly===true)||(hosted?.mode==="remote"&&hosted.learnerRevision==="fictional-v3"))&&profile.xpPreview!==undefined&&<div className="mt-6">{profile.xpPreview?<PlayProgress summary={profile.xpPreview} readOnlyPreview/>:<Notice tone="warning" announce="status"><p>XP unavailable. We could not check your recorded XP right now.</p></Notice>}</div>}
+      {((hosted?.mode==="local"&&hosted.learnerReadOnly===true)||(hosted?.mode==="remote"&&(hosted.learnerRevision==="fictional-v3"||hosted.learnerRevision==="fictional-v4")))&&profile.xpPreview!==undefined&&<div className="mt-6">{profile.xpPreview?<PlayProgress summary={profile.xpPreview} readOnlyPreview/>:<Notice tone="warning" announce="status"><p>XP unavailable. We could not check your recorded XP right now.</p></Notice>}</div>}
       {profile.presetScope&&<PrivateProfilePreset key={profile.presetScope} scope={profile.presetScope}/>}
       <p className="mt-5 text-sm leading-6 text-slate-700">You do not have to complete optional profile fields to read your campus information.</p>
     </div>

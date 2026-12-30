@@ -42,7 +42,7 @@ export type HostedFictionalInbox = Readonly<{
  * The existing local proof and all remote builds stay closed. */
 export function hostedFictionalInboxProof(): ProofIdentity | null {
   const proof = readHostedStudentProofContract(process.env);
-  return (proof?.mode === "local" && proof.learnerReadOnly === true)||(proof?.mode==="remote"&&proof.learnerRevision==="fictional-v3")
+  return (proof?.mode === "local" && proof.learnerReadOnly === true)||(proof?.mode==="remote"&&(proof.learnerRevision==="fictional-v3"||proof.learnerRevision==="fictional-v4"))
     ? { database: proof.database, role: proof.role }
     : null;
 }
