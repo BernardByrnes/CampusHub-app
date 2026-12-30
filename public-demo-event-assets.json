@@ -1,0 +1,50 @@
+[
+  {
+    "path": "/campus-static/demo-event-media/kivara-cultural-night.cover.e0887b0c480e.webp",
+    "sha256": "e0887b0c480e108ba9c2463705eb6421023acbf1586d00a66cb2c444ad895ff2"
+  },
+  {
+    "path": "/campus-static/demo-event-media/kivara-cultural-night.detail.30098a772f64.webp",
+    "sha256": "30098a772f64c302e662f7f44eb0f517de62609873ea8aa87534ad1d3f14b4ae"
+  },
+  {
+    "path": "/campus-static/demo-event-media/kivara-debate.cover.ce3681f2efd1.webp",
+    "sha256": "ce3681f2efd18c8c67356756c812a7e3e812143ef8e06eaa9ea6c5fa86f3b145"
+  },
+  {
+    "path": "/campus-static/demo-event-media/kivara-debate.detail.ebeca3d5f0ce.webp",
+    "sha256": "ebeca3d5f0ce30ea4c1f9416ca11ff27fb56c4652bdeffc842aca05f0fe5e08e"
+  },
+  {
+    "path": "/campus-static/demo-event-media/kivara-pageant.cover.9509230c6a9b.webp",
+    "sha256": "9509230c6a9b31dae0ae3c1ee26e37b944395e032757cb8202f6081b347c330a"
+  },
+  {
+    "path": "/campus-static/demo-event-media/kivara-pageant.detail.71347c99b0d2.webp",
+    "sha256": "71347c99b0d2a97a28efeebfe9a1b60b79fd07f0aa0cbdab30eb00a1d2b4edfe"
+  },
+  {
+    "path": "/campus-static/demo-event-media/maruvo-career-fair.cover.7356d18c2be4.webp",
+    "sha256": "7356d18c2be42452e3e2e1a0ed02258898a7bb6ad802eeba4039d43ce816aa8e"
+  },
+  {
+    "path": "/campus-static/demo-event-media/maruvo-career-fair.detail.fc13ae443e6e.webp",
+    "sha256": "fc13ae443e6ecdc0be68e085b606245449d2d7adca3a7982914a8d6a8bf299b7"
+  },
+  {
+    "path": "/campus-static/demo-event-media/maruvo-football.cover.f61e1ab8142c.webp",
+    "sha256": "f61e1ab8142cd5b7deb6204cefb4deb91d6360f4137bb0686cb7fd49fe69c6ae"
+  },
+  {
+    "path": "/campus-static/demo-event-media/maruvo-football.detail.b4a34dd1a65b.webp",
+    "sha256": "b4a34dd1a65b25767ce64f5346313832a81f6ecf4364665d68fc18a149e4fc62"
+  },
+  {
+    "path": "/campus-static/demo-event-media/maruvo-open-mic.cover.adfecb11cd31.webp",
+    "sha256": "adfecb11cd31ae2be42c85b94e783a03fc7f213a22bf0ba17ee4ad2126234028"
+  },
+  {
+    "path": "/campus-static/demo-event-media/maruvo-open-mic.detail.a6c28f3b0e8d.webp",
+    "sha256": "a6c28f3b0e8de3fcfbcb4ca09e9586befe9359094e4bddfb9f3bf684aee6840e"
+  }
+]

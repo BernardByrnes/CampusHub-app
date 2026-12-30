@@ -66,3 +66,65 @@
   for = "/campus-static/campus-art-ticket.24a823765426fb03.webp"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# Original fictional fixture media only; exact versioned public paths, never real student uploads.
+
+[[headers]]
+  for = "/campus-static/demo-event-media/kivara-cultural-night.cover.e0887b0c480e.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/kivara-cultural-night.detail.30098a772f64.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/kivara-debate.cover.ce3681f2efd1.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/kivara-debate.detail.ebeca3d5f0ce.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/kivara-pageant.cover.9509230c6a9b.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/kivara-pageant.detail.71347c99b0d2.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/maruvo-career-fair.cover.7356d18c2be4.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/maruvo-career-fair.detail.fc13ae443e6e.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/maruvo-football.cover.f61e1ab8142c.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/maruvo-football.detail.b4a34dd1a65b.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/maruvo-open-mic.cover.adfecb11cd31.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/campus-static/demo-event-media/maruvo-open-mic.detail.a6c28f3b0e8d.webp"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
