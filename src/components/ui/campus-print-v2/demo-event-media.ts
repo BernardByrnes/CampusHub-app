@@ -1,4 +1,5 @@
-{
+/** Original bundled fictional event media. JSON-shaped literal for the offline exporter and typed runtime import. */
+export const demoEventMedia = {
   "kivara-cultural-night": {
     "cover": {
       "src": "/campus-static/demo-event-media/kivara-cultural-night.cover.e0887b0c480e.webp",
@@ -89,4 +90,4 @@
     "caption": "Full demo event image",
     "portrait": false
   }
-}
+} as const;

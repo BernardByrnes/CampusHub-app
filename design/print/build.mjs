@@ -24,7 +24,10 @@ const css=(base.css+"\n"+review+"\n"+read(path.join(dir,"gallery.css"))).replace
   return "url(data:"+(font?"font/woff2":key.endsWith(".webp")?"image/webp":"image/svg+xml")+";base64,"+fs.readFileSync(file).toString("base64")+")";
 });
 const licenses=["node_modules/next/license.md","public/Anton-OFL.txt","public/DM-Sans-OFL.txt","node_modules/react/LICENSE","node_modules/react-dom/LICENSE","node_modules/scheduler/LICENSE","node_modules/tailwindcss/LICENSE"].map(f=>f+"\n"+read(f)).join("\n").replaceAll("&","&amp;").replaceAll("<","&lt;");
-const mediaRegistry=JSON.parse(read(path.join(kit,"demo-event-media.json")));
+const mediaSource=read(path.join(kit,"demo-event-media.ts"));
+const mediaLiteral=mediaSource.match(/export const demoEventMedia = (\{[\s\S]*\}) as const;\s*$/);
+if(!mediaLiteral)throw Error("Expected static event-media registry literal");
+const mediaRegistry=JSON.parse(mediaLiteral[1]);
 let embeddedScript=script.outputFiles[0].text;
 for(const entry of Object.values(mediaRegistry))for(const {src} of [entry.cover,entry.detail]){
   if(!/^\/campus-static\/demo-event-media\/[a-z0-9.-]+\.webp$/.test(src))throw Error("Expected original bundled WebP");

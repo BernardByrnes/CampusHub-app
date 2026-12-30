@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {CategoryArt,categoryArtKey,Notice,DemoNotice,EventSkeleton,EventCard,EventPosterTicket,EventPosterTitle,usesCompactEventPosterTitle,FieldError,categoryKeys} from "./static";
 import {CampusIdentity,demoCrestForLabel} from "./campus-identity";
 import {EventMediaView,localRehearsalEventMedia} from "./event-media";
-import media from "./demo-event-media.json";
+import {demoEventMedia as media} from "./demo-event-media";
 import {EVENT_CATEGORIES} from "@/domain/events/student-event-proposal";
 describe("approved Campus Print V2 presentation adapters",()=>{
  it("uses distinct original decorative demo crests, without renaming or inferring membership",()=>{

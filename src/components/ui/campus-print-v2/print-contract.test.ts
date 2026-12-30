@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import tokens from "./tokens.json";
-import media from "./demo-event-media.json";
+import {demoEventMedia as media} from "./demo-event-media";
 
 function sources(dir: string, suffix: string): string[] {
   return readdirSync(dir,{withFileTypes:true}).flatMap(entry => {

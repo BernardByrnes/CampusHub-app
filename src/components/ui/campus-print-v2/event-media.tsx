@@ -1,6 +1,6 @@
 import type { RefCallback } from "react";
 import { demoCrestForLabel } from "./campus-identity";
-import media from "./demo-event-media.json";
+import {demoEventMedia as media} from "./demo-event-media";
 
 /** Bundled original demo assets only; storage-backed URLs require a separate, authorized record projection. */
 export type DemoMediaKey=keyof typeof media;
