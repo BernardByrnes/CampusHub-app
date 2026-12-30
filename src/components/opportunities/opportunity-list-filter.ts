@@ -39,9 +39,10 @@ export function deadlineLabel(deadline:Date,timeZone:string){
   }).format(deadline);
 }
 
-export function opportunityListHref(tenantSlug:string,type?:unknown,after?:unknown):string{
+export function opportunityListHref(tenantSlug:string,type?:unknown,after?:unknown,before?:unknown):string{
   const params=new URLSearchParams({tenant:tenantSlug});
   if(typeof type==="string"&&OPPORTUNITY_TYPES.some(value=>value===type))params.set("type",type);
-  if(isUuid(after))params.set("after",after.toLowerCase());
+  if(isUuid(after)&&!isUuid(before))params.set("after",after.toLowerCase());
+  if(isUuid(before)&&!isUuid(after))params.set("before",before.toLowerCase());
   return "/opportunities?"+params.toString();
 }

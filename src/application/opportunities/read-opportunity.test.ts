@@ -183,6 +183,29 @@ describe("visible Opportunity keyset pages",()=>{
       expect(next.resolveBoundary).not.toHaveBeenCalled();expect(next.readPage).not.toHaveBeenCalled();
     }
   });
+  it("walks backwards with exact current authorized anchor and returns ascending, 20 plus lookahead",async()=>{
+    const d=deps();d.findCandidate.mockResolvedValue(visible(42));d.resolveBoundary.mockResolvedValue(cursor(42));
+    const descending=Array.from({length:21},(_,i)=>visible(41-i));
+    d.readPage.mockResolvedValue({records:descending,next:cursor(21)});
+    const result=await readActiveOpportunityCollection({...scope,page:{afterId:null,beforeId:id(42),includePrevious:true,filter:{type:"internship",terms:["placement"]}}},d);
+    expect(result).toMatchObject({outcome:"FOUND",complete:true,nextAfterId:id(41),previousBeforeId:id(22)});
+    if(result.outcome==="FOUND")expect(result.opportunities.map(item=>item.id)).toEqual(Array.from({length:20},(_,i)=>id(i+22)));
+    expect(d.readPage).toHaveBeenCalledExactlyOnceWith(tenantId,40,cursor(42),expect.objectContaining({reverse:true,board:{type:"internship",terms:["placement"]}}));
+    expect(d.findMembershipAudienceFacts).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).not.toContain(id(21));
+  });
+  it("returns a real first page on reverse, rejects two anchors and previous outside ordinary mode",async()=>{
+    const d=deps();d.findCandidate.mockResolvedValue(visible(21));d.resolveBoundary.mockResolvedValue(cursor(21));
+    d.readPage.mockResolvedValue({records:Array.from({length:20},(_,i)=>visible(20-i)),next:null});
+    const result=await readActiveOpportunityCollection({...scope,page:{afterId:null,beforeId:id(21),includePrevious:true}},d);
+    expect(result).toMatchObject({outcome:"FOUND",complete:true,nextAfterId:id(20)});
+    expect(result).not.toHaveProperty("previousBeforeId");
+    for(const page of [{afterId:id(7),beforeId:id(21),includePrevious:true as const},{afterId:null,beforeId:id(21)}]){
+      d.readPage.mockClear();
+      expect(await readActiveOpportunityCollection({...scope,page},d)).toEqual({outcome:"NOT_FOUND"});
+      expect(d.readPage).not.toHaveBeenCalled();
+    }
+  });
   it("labels an exhausted work budget without leaking any raw continuation",async()=>{
     const d=deps();let i=100;d.readPage.mockImplementation(async()=>({records:[],next:cursor(i++)}));
     expect(await readActiveOpportunityCollection({...scope,page:{afterId:null}},d)).toEqual({outcome:"FOUND",complete:false,nextAfterId:null,opportunities:[]});

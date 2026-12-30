@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { readStudentOpportunities, readHostedOpportunityHomePreview } from "./read-student-opportunities";
+import { readStudentOpportunities, readHostedOpportunityHomePreview, readOrdinaryOpportunityBoard, readOrdinaryOpportunityBoardAction } from "./read-student-opportunities";
 import type { StudentHomeContextResult } from "@/server/context/student-home-context";
 
+vi.mock("@/server/config/env",()=>({getServerEnv:()=>({CAMPUSHUB_AUTH_URL:"http://127.0.0.1:4321"})}));
 const hostedMode=vi.hoisted(()=>({enabled:false}));
 vi.mock("./local-hosted-opportunity-mode",()=>({isLocalHostedOpportunityReadMode:()=>hostedMode.enabled}));
 
@@ -160,4 +161,43 @@ it("reads one Home preview only from same fresh trusted learner request, no seco
   expect(d.createReaders).not.toHaveBeenCalled();
  }finally{hostedMode.enabled=false}
  expect(await readHostedOpportunityHomePreview(req,d.createReaders)).toBeNull();
+});
+
+describe("ordinary DB board",()=>{
+  const page={type:"scholarship",keyword:"  Campus  LAB ",afterId:null,beforeId:null};
+  const headers=()=>new Headers({host:"127.0.0.1:4321",origin:"http://127.0.0.1:4321"});
+  function form(keyword="Campus LAB"){const f=new FormData;f.set("type","scholarship");f.set("keyword",keyword);return f;}
+  it("passes the whole-board normalized filters and reverse option after fresh scope",async()=>{
+    const d=setup();
+    d.collection.mockResolvedValue({outcome:"FOUND",opportunities:[],complete:true,nextAfterId:null,previousBeforeId:null});
+    expect(await readOrdinaryOpportunityBoard({expectedTenantSlug:"campus-a",page},d)).toMatchObject({status:"COLLECTION",pagination:{afterId:null,beforeId:null,nextAfterId:null,previousBeforeId:null}});
+    expect(d.resolveContext).toHaveBeenCalledExactlyOnceWith({mode:"current",expectedTenantSlug:"campus-a"});
+    expect(d.collection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({tenantId,page:{afterId:null,filter:{type:"scholarship",terms:["campus","lab"]},includePrevious:true}}));
+    expect(await readOrdinaryOpportunityBoardAction(headers(),"campus-a",form(),d)).toEqual({filters:{type:"scholarship",keyword:"campus lab",afterId:null,beforeId:null},items:[],complete:true,next:null,previous:null});
+  });
+  it("revalidates the selected tenant and rejects malformed input before reading",async()=>{
+    const d=setup();const bad=form();bad.set("tenant","campus-b");
+    expect(await readOrdinaryOpportunityBoardAction(headers(),"campus-a",bad,d)).toEqual({message:"invalid"});
+    expect(await readOrdinaryOpportunityBoardAction(new Headers(),"campus-a",form(),d)).toBeNull();
+    expect(await readOrdinaryOpportunityBoardAction(headers(),"campus-b",form(),d)).toBeNull();
+    expect(await readOrdinaryOpportunityBoard({page:{...page,afterId:opportunityId,beforeId:otherId}},d)).toMatchObject({status:"INVALID_PAGE"});
+    expect(d.createReaders).not.toHaveBeenCalled();
+  });
+  it.each(["AUTH_REQUIRED","SELECTION_REQUIRED","DENIED","UNAVAILABLE"] as const)("denies all new page reads when fresh context is %s",async status=>{
+    const d=setup({status});
+    expect(await readOrdinaryOpportunityBoardAction(headers(),"campus-a",form(),d)).toBeNull();
+    expect(d.createReaders).not.toHaveBeenCalled();
+  });
+  it("does not extend hosted admission, and withholds a changed anchor",async()=>{
+    const d=setup();
+    hostedMode.enabled=true;
+    try{
+      expect(await readOrdinaryOpportunityBoard({page},d)).toEqual({status:"DENIED"});
+      expect(await readOrdinaryOpportunityBoardAction(headers(),"campus-a",form(),d)).toBeNull();
+      expect(d.resolveContext).not.toHaveBeenCalled();
+    }finally{hostedMode.enabled=false;}
+    const f=form();f.set("direction","previous");f.set("anchor",opportunityId);d.collection.mockResolvedValue({outcome:"DENIED"});
+    expect(await readOrdinaryOpportunityBoardAction(headers(),"campus-a",f,d)).toEqual({message:"page_changed"});
+    expect(d.collection).toHaveBeenCalledWith(expect.objectContaining({page:{afterId:null,beforeId:opportunityId,filter:{type:"scholarship",terms:["campus","lab"]},includePrevious:true}}));
+  });
 });

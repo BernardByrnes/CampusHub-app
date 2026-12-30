@@ -404,7 +404,7 @@ function validCursor(cursor: OpportunityCandidateCursor, tenantId: string): bool
   return Number.isFinite(date.getTime()) && date.toISOString() === cursor.deadline.slice(0, 23) + "Z";
 }
 
-export type OpportunityDiscoverCandidateFilter=Readonly<{visibilities:readonly OpportunityRow["visibility"][];audienceFacts:MembershipAudienceFacts|null;board?:OpportunityBoardFilter}>;
+export type OpportunityDiscoverCandidateFilter=Readonly<{visibilities:readonly OpportunityRow["visibility"][];audienceFacts:MembershipAudienceFacts|null;board?:OpportunityBoardFilter;reverse?:true}>;
 function opportunityMatchingProvenance(value:ProfileFieldProvenance){
   return value==="self_declared"?eq(opportunityAudienceCriteria.provenancePolicy,"allow_self_declared"):
     value==="institution_verified"||value==="roster_derived"?sql`TRUE`:sql`FALSE`;
@@ -460,15 +460,17 @@ export async function readActiveOpportunityCandidatePage(
       filter===undefined?undefined:discoverOpportunityAudienceFilter(tenantId,filter.audienceFacts),
       board?.type ? eq(opportunities.type, board.type) : undefined,
       ...terms,
-      after === undefined ? undefined : sql`(${opportunities.deadline}, ${opportunities.id}) > (${after.deadline}::timestamptz, ${after.id}::uuid)`))
-    .orderBy(asc(opportunities.deadline), asc(opportunities.id)).limit(limit + 1);
+      after === undefined ? undefined : filter?.reverse
+        ? sql`(${opportunities.deadline}, ${opportunities.id}) < (${after.deadline}::timestamptz, ${after.id}::uuid)`
+        : sql`(${opportunities.deadline}, ${opportunities.id}) > (${after.deadline}::timestamptz, ${after.id}::uuid)`))
+    .orderBy(filter?.reverse?desc(opportunities.deadline):asc(opportunities.deadline),filter?.reverse?desc(opportunities.id):asc(opportunities.id)).limit(limit + 1);
   const rows = await database.select({
     ...readSelection(),
     exactDeadline: sql<string>`to_char(${opportunities.deadline} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
   }).from(opportunities)
     .leftJoin(opportunityAudienceCriteria, audienceJoin())
     .where(and(eq(opportunities.tenantId, tenantId), inArray(opportunities.id, candidates)))
-    .orderBy(asc(opportunities.deadline), asc(opportunities.id), asc(opportunityAudienceCriteria.dimension), asc(opportunityAudienceCriteria.id));
+    .orderBy(filter?.reverse?desc(opportunities.deadline):asc(opportunities.deadline),filter?.reverse?desc(opportunities.id):asc(opportunities.id),asc(opportunityAudienceCriteria.dimension),asc(opportunityAudienceCriteria.id));
   const boundaries = [...new Map(rows.map(row => [row.opportunity.id, row])).values()];
   const scanned = boundaries.slice(0, limit);
   const ids = new Set(scanned.map(row => row.opportunity.id));

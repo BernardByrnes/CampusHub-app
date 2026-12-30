@@ -3901,6 +3901,11 @@ export const tenantSurfaceRegistry = [
     requiredNegativeTestIds: ["opportunity.student-read"],
     operation: "readStudentOpportunities",
   },
+  ...["readOrdinaryOpportunityBoard","readOrdinaryOpportunityBoardAction"].map(operation=>({
+    id:"opportunity.ordinary-board."+operation,category:"application_service" as const,
+    implementationPath:"src/server/opportunities/read-student-opportunities.ts",surface:operation,operation,
+    tenantScope:"TENANT_SCOPED" as const,isolationStrategy:"Separate ordinary-only fresh signed selected-Tenant verified Membership; bounded typed filters and authorized bidirectional keyset. Server-action origin and bound campus checked; hosted proof excluded.",requiredNegativeTestIds:["opportunity.student-read"],
+  })),
   {
     id: "opportunity.local-hosted-home-preview",
     category: "application_service",

@@ -12,6 +12,7 @@ import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navig
 import { type OpportunityType } from "@/domain/opportunities/opportunity-vocabulary";
 import type { OpportunityCollectionItem, OpportunityDetail } from "@/application/opportunities/read-opportunity";
 import { OpportunityList } from "./opportunity-list";
+import { OrdinaryOpportunityList,type OrdinaryBoardAction,type OrdinaryBoardPage } from "./ordinary-opportunity-list";
 import { deadlineLabel, opportunityLabels as labels } from "./opportunity-list-filter";
 const linkStyle = "inline-flex min-h-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950";
 type CampusDisplay = Readonly<{ tenantSlug: string; tenantDisplayName: string; tenantTimezone: string }>;
@@ -27,8 +28,8 @@ function CampusHeader({ campus, detail = false, backPageHref }: { campus: Campus
   </>;
 }
 
-export function OpportunityCollectionPage({ campus, opportunities, complete, pagination,showLocalSave=false,hostedType }: {
-  campus: CampusDisplay; opportunities: readonly OpportunityCollectionItem[]; complete: boolean; pagination?:Readonly<{afterId:string|null;nextAfterId:string|null}>;showLocalSave?:boolean; hostedType?: OpportunityType | null;
+export function OpportunityCollectionPage({ campus, opportunities, complete, pagination,showLocalSave=false,hostedType,ordinaryBoard }: {
+  campus: CampusDisplay; opportunities: readonly OpportunityCollectionItem[]; complete: boolean; pagination?:Readonly<{afterId:string|null;nextAfterId:string|null}>;showLocalSave?:boolean; hostedType?: OpportunityType | null; ordinaryBoard?:Readonly<{initial:OrdinaryBoardPage;action:OrdinaryBoardAction}>;
 }) {
   const hosted = hostedType !== undefined;
   return <StudentShell className="learner-opportunity-board">
@@ -36,8 +37,8 @@ export function OpportunityCollectionPage({ campus, opportunities, complete, pag
       <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" showLocalSave={showLocalSave && !hosted} localReadOnlyProof={hosted} showLocalHostedOpportunities={hosted} />
       <PageMast kind="opportunities">Opportunities</PageMast>
       {hosted && <DemoNotice><p className="cp-caption">Fictional test opportunities. Applications and saving are disabled.</p></DemoNotice>}
-      {!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
-      <OpportunityList key={campus.tenantSlug+":"+String(pagination?.afterId??"")+":"+String(hostedType??"")} items={opportunities} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} complete={complete} pagination={pagination} hostedType={hostedType}/>
+      {!ordinaryBoard&&!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
+      {!hosted&&ordinaryBoard?<OrdinaryOpportunityList key={campus.tenantSlug+":"+JSON.stringify(ordinaryBoard.initial.filters)} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} initial={ordinaryBoard.initial} action={ordinaryBoard.action}/>:<OpportunityList key={campus.tenantSlug+":"+String(pagination?.afterId??"")+":"+String(hostedType??"")} items={opportunities} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} complete={complete} pagination={pagination} hostedType={hostedType}/>}
     </StudentShell>;
 }
 

@@ -108,6 +108,7 @@ type CollectionResult = Readonly<{
   opportunities: readonly OpportunityCollectionItem[];
   complete: boolean;
   nextAfterId?: string|null;
+  previousBeforeId?: string;
 }> | Readonly<{ outcome: "NOT_FOUND" }>;
 
 function validInternalOpportunityCursor(value:OpportunityCandidateCursor,tenantId:string):boolean{
@@ -118,10 +119,11 @@ function validInternalOpportunityCursor(value:OpportunityCandidateCursor,tenantI
 /** Bounded server-side collection, raw internal cursor never public. Scan past
  * ineligible candidates. An exhausted budget is explicit, not a false empty
  * collection. Raw candidate boundaries never leave the service. */
-export async function readActiveOpportunityCollection(input: ReadScope&Readonly<{page?:Readonly<{afterId:string|null;filter?:OpportunityBoardFilter}>}>, dependencies: CollectionDependencies): Promise<CollectionResult> {
+export async function readActiveOpportunityCollection(input: ReadScope&Readonly<{page?:Readonly<{afterId:string|null;filter?:OpportunityBoardFilter;beforeId?:string;includePrevious?:true}>}>, dependencies: CollectionDependencies): Promise<CollectionResult> {
   if (!validScope(input)) return notFound;
   if(input.page!==undefined){
-    if(input.viewer.kind!=="membership"||(input.page.afterId!==null&&!isUuid(input.page.afterId))||!dependencies.findCandidate||!dependencies.resolveBoundary)return notFound;
+    if(input.viewer.kind!=="membership"||(input.page.afterId!==null&&!isUuid(input.page.afterId))||
+       (input.page.beforeId!==undefined&&(input.page.includePrevious!==true||input.page.afterId!==null||!isUuid(input.page.beforeId)))||!dependencies.findCandidate||!dependencies.resolveBoundary)return notFound;
     const board=input.page.filter;
     if(board!==undefined&&!isOpportunityBoardFilter(board))return notFound;
     const tenantId=input.tenantId,viewer=input.viewer;
@@ -131,8 +133,9 @@ export async function readActiveOpportunityCollection(input: ReadScope&Readonly<
     const facts=isMembershipAudienceFacts(observed)&&observed.tenantId===tenantId&&observed.membershipId===viewer.context.membershipId?observed:null;
     const findFacts:Dependencies["findMembershipAudienceFacts"]=async()=>facts;
     let after:OpportunityCandidateCursor|undefined;
-    if(input.page.afterId!==null){
-      const id=input.page.afterId,record=await dependencies.findCandidate(tenantId,id);
+    const reverse=input.page.beforeId!==undefined, anchorId=input.page.beforeId??input.page.afterId;
+    if(anchorId!==null){
+      const id=anchorId,record=await dependencies.findCandidate(tenantId,id);
       if(!record)return notFound;
       const anchor=await authorizeCandidate({...input,opportunityId:id},record,findFacts);
       if(anchor.outcome!=="FOUND"||anchor.opportunity.state!=="active"||(board&&!matchesOpportunityBoardFilter(anchor.opportunity,board)))return notFound;
@@ -146,7 +149,7 @@ export async function readActiveOpportunityCollection(input: ReadScope&Readonly<
     // Bounded healthy audience selection occurs in PostgreSQL. Continue only
     // over internal scan cursors; no hidden identifier can become a public link.
     for(let i=0;i<4;i++){
-      const batch=await dependencies.readPage(tenantId,40,after,{visibilities,audienceFacts:facts,...(board?{board}:{})});
+      const batch=await dependencies.readPage(tenantId,40,after,{visibilities,audienceFacts:facts,...(board?{board}:{}),...(reverse?{reverse:true as const}:{})});
       if(batch.records.length>40)return notFound;
       for(const record of batch.records){
         const id=record.opportunity.id;
@@ -163,7 +166,9 @@ export async function readActiveOpportunityCollection(input: ReadScope&Readonly<
       boundaries.add(batch.next.id);after=batch.next;
     }
     const visible=items.slice(0,20),lookahead=items.length===21;
-    return {outcome:"FOUND",opportunities:visible,complete:lookahead||exhausted,nextAfterId:lookahead?visible.at(-1)!.id:null};
+    if(reverse)visible.reverse();
+    const previousBeforeId=input.page.includePrevious&&(reverse?lookahead:anchorId!==null)&&visible.length?visible[0].id:undefined;
+    return {outcome:"FOUND",opportunities:visible,complete:lookahead||exhausted,nextAfterId:(reverse?visible.length>0:lookahead)?visible.at(-1)!.id:null,...(previousBeforeId?{previousBeforeId}:{})};
   }
   const { tenantId } = input;
   const opportunities: OpportunityCollectionItem[] = [];

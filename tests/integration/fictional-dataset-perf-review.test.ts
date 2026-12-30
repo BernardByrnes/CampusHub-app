@@ -8,7 +8,7 @@ import {DrizzleEventRepository} from "@/server/repositories/event-repository";
 import {DrizzleMembershipRepository} from "@/server/repositories/membership-repository";
 import {readActiveOpportunityCandidatePage,findOpportunityReadCandidate,resolveActiveOpportunityBoundary} from "@/server/repositories/opportunity-repository";
 import {readActiveOpportunityCollection} from "@/application/opportunities/read-opportunity";
-import {readStudentOpportunities} from "@/server/opportunities/read-student-opportunities";
+import {readStudentOpportunities,readOrdinaryOpportunityBoard} from "@/server/opportunities/read-student-opportunities";
 import {ReadEventService} from "@/application/events/read-events";
 import type {ResourceReadViewer} from "@/domain/authorization/resource-read-policy";
 import type {ResolvedTenantReadFacts} from "@/domain/authorization/publication-read-contract";
@@ -182,8 +182,57 @@ it("reviews actual existing dataset query plans at 20k resources per type per fi
    for(let i=0;i<samplesPerMode;i++)for(const mode of i%2===0?modes:[...modes].reverse()){
      const begin=performance.now();await invoke(mode);samples[mode].push(performance.now()-begin);queries.length=0;
    }
+   const boardReceipts:Record<string,unknown>[]=[];
+   async function board(t:typeof tenants[number],keyword:string,type:unknown="graduate_role",afterId:string|null=null,beforeId:string|null=null){
+     const {viewer,tenantFacts}=scope(t),tenantSlug="perf-"+run+"-"+t.n;
+     queries.length=0;
+     const result=await readOrdinaryOpportunityBoard({expectedTenantSlug:tenantSlug,page:{type,keyword,afterId,beforeId}},{
+       resolveContext:async()=>({status:"READY",tenantSlug,request:{context:viewer.context,tenantFacts,tenantDisplayName:"Fictional university",tenantTimezone:"Africa/Kampala"}}),
+       createReaders:async()=>({collection:input=>readActiveOpportunityCollection(input,oppDeps),detail:async()=>{throw Error("No detail expected");}}),
+     });
+     return {result,sql:[...queries]};
+   }
+   for(const t of tenants){
+     const ids=wantOpps.get(t.tenantId)!,base=6000+t.n*1000,deadline=new Date(now.getTime()+30*day);
+     for(const [offset,type,title,due,lifecycle,mode,publish] of [
+       [0,"graduate_role","Fictional rare Caf\u00e9 wrong campus",deadline,"published","targeted",new Date(now.getTime()-day)],
+       [1,"graduate_role","Fictional rare Caf\u00e9 expired",new Date(now.getTime()-hour),"expired","entire_tenant",new Date(now.getTime()-day)],
+       [2,"graduate_role","Fictional rare Caf\u00e9 tomorrow",deadline,"published","entire_tenant",new Date(now.getTime()+day)],
+       [3,"scholarship","Fictional rare Caf\u00e9 different type",deadline,"published","entire_tenant",new Date(now.getTime()-day)],
+       [4,"graduate_role","Fictional literal 50%_ bursary",deadline,"published","entire_tenant",new Date(now.getTime()-day)],
+       [5,"graduate_role","Fictional literal 50XY bursary",deadline,"published","entire_tenant",new Date(now.getTime()-day)],
+       [6,"graduate_role","Fictional campusonly"+t.n,deadline,"published","entire_tenant",new Date(now.getTime()-day)],
+     ] as const){
+       await pool.query("insert into opportunities(id,tenant_id,type,title,description,provider_name,eligibility,deadline,application_method,application_url,visibility,audience_mode,lifecycle,publish_at,version) values($1,$2,$3,$4,'Fictional detail','Fictional provider','Fictional eligibility',$5,'Test only','https://example.invalid/local','MEMBERS',$6,$7,$8,2)",[uuid(base+offset),t.tenantId,type,title,due,mode,lifecycle,publish]);
+     }
+     await pool.query("insert into opp_audience_criteria(tenant_id,opportunity_id,dimension,provenance_policy,campus_id) values($1,$2,'campus','authoritative_only',$3)",[t.tenantId,uuid(base),t.otherCampus]);
+     async function checked(keyword:string,afterId:string|null=null,beforeId:string|null=null){
+       const {result,sql}=await board(t,keyword,"graduate_role",afterId,beforeId);
+       if(result.status!=="COLLECTION"||!result.pagination)throw Error("Ordinary board unavailable");
+       const candidate=sql.find(x=>x.query.includes('from "opportunities"')&&x.query.includes("limit")&&x.params.includes(41));
+       expect(candidate).toBeDefined();expect(candidate!.query).toContain("strpos");
+       expect(candidate!.query.indexOf("strpos")).toBeLessThan(candidate!.query.indexOf("limit"));
+       expect(candidate!.query).not.toContain("rare");expect(candidate!.params).toContain("rare");expect(candidate!.params).toContain("caf\u00e9");
+       expect(sql.length).toBeLessThanOrEqual(afterId||beforeId?5:2);
+       return {ids:result.opportunities.map(x=>x.id),page:result.pagination,queries:sql.length};
+     }
+     const first=await checked("rArE cafe\u0301"),second=await checked("rare caf\u00e9",ids[19]),third=await checked("rare caf\u00e9",ids[39]);
+     const reverse2=await checked("rare caf\u00e9",null,ids[40]),reverse1=await checked("rare caf\u00e9",null,ids[20]);
+     expect([first.ids,second.ids,third.ids,reverse2.ids,reverse1.ids]).toEqual([ids.slice(0,20),ids.slice(20,40),ids.slice(40),ids.slice(20,40),ids.slice(0,20)]);
+     expect([first.page.previousBeforeId,second.page.previousBeforeId,third.page.nextAfterId,reverse2.page.previousBeforeId,reverse1.page.previousBeforeId]).toEqual([null,ids[20],null,ids[20],null]);
+     expect(reverse1.page.nextAfterId).toBe(ids[19]);
+     expect((await board(t,"50%_")).result).toMatchObject({status:"COLLECTION",opportunities:[{id:uuid(base+4)}]});
+     expect((await board(t,"campusonly"+(1-t.n))).result).toMatchObject({status:"COLLECTION",opportunities:[]});
+     expect((await board(t,"rare caf\u00e9","scholarship")).result).toMatchObject({status:"COLLECTION",opportunities:[{id:uuid(base+3)}]});
+     expect((await board(t,"absent fictional phrase")).result).toMatchObject({status:"COLLECTION",opportunities:[]});
+     expect((await board(t,"rare caf\u00e9","graduate_role",wantOpps.get(tenants[1-t.n].tenantId)![19])).result).toMatchObject({status:"INVALID_PAGE"});
+     expect((await board(t,"rare caf\u00e9","graduate_role",uuid(base))).result).toMatchObject({status:"INVALID_PAGE"});
+     const invalid=await board(t,"rare caf\u00e9","invalid");expect(invalid.result).toMatchObject({status:"INVALID_PAGE"});expect(invalid.sql).toHaveLength(0);
+     const reset=await board(t,"",null);expect(reset.result).toMatchObject({status:"COLLECTION",opportunities:Array.from({length:20},()=>expect.objectContaining({state:"active"})),pagination:{previousBeforeId:null}});expect(reset.sql.length).toBeLessThanOrEqual(2);
+     boardReceipts.push({pages:[first.ids.length,second.ids.length,third.ids.length,reverse2.ids.length,reverse1.ids.length],queries:[first.queries,second.queries,third.queries,reverse2.queries,reverse1.queries],unicode:true,correctType:true,literal:true,invalidZeroQueries:true,tenantAndAudienceDenied:true,expiredAndFutureExcluded:true});
+   }
    writeFileSync(join("scripts",".dataset-perf-review-receipt-"+run+".json"),JSON.stringify({eventRows:counts.event_rows,opportunityRows:counts.opp_rows,eventCriteria:counts.event_criteria,oppCriteria:counts.opp_criteria,
-     twoTenantExactPages:[20,20,5],twoTenantHomeCardParity:true,plans,statements,returned,warmAppP95Ms:Object.fromEntries(modes.map(m=>[m,p95(samples[m])])),samplesPerMode,
+     twoTenantExactPages:[20,20,5],twoTenantHomeCardParity:true,ordinaryBoard:boardReceipts,ordinaryExtraRows:14,plans,statements,returned,warmAppP95Ms:Object.fromEntries(modes.map(m=>[m,p95(samples[m])])),samplesPerMode,
      warmHomeSamplesMs:{"opp-legacy":samples["opp-legacy"],"opp-home":samples["opp-home"]},
    }),{flag:"wx"});
  }finally{await pool.end();}
