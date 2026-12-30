@@ -1,5 +1,5 @@
 import { PageMast, StudentShell } from "@/components/ui/campus-print-v2/layout";
-import { Notice } from "@/components/ui/campus-print-v2/static";
+import { Notice, DemoNotice } from "@/components/ui/campus-print-v2/static";
 import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import { CampusCard } from "@/components/ui/campus-controls";
 import { Icon } from "@/components/ui/icon";
@@ -35,7 +35,7 @@ export function OpportunityCollectionPage({ campus, opportunities, complete, pag
       <CampusHeader campus={campus} />
       <CampusHomeNavigation tenantSlug={campus.tenantSlug} currentPage="opportunities" showLocalSave={showLocalSave && !hosted} localReadOnlyProof={hosted} showLocalHostedOpportunities={hosted} />
       <PageMast kind="opportunities">Opportunities</PageMast>
-      {hosted && <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">Fictional test opportunities. Applications and saving are disabled.</p></Notice>}
+      {hosted && <DemoNotice><p className="cp-caption">Fictional test opportunities. Applications and saving are disabled.</p></DemoNotice>}
       {!complete && <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">This list may be incomplete. Not all opportunities could be checked.</p>}
       <OpportunityList key={campus.tenantSlug+":"+String(pagination?.afterId??"")+":"+String(hostedType??"")} items={opportunities} tenantSlug={campus.tenantSlug} tenantTimezone={campus.tenantTimezone} complete={complete} pagination={pagination} hostedType={hostedType}/>
     </StudentShell>;
@@ -59,7 +59,7 @@ export function OpportunityDetailPage({ campus, opportunity, saveControl, report
         <section className="mt-8 border-t border-slate-200 pt-6"><h2 className="text-lg font-semibold">About this opportunity</h2><p className="mt-3 whitespace-pre-wrap leading-7 wrap-anywhere">{opportunity.description}</p></section>
         <section className="mt-6"><h2 className="text-lg font-semibold">Eligibility</h2><p className="mt-3 whitespace-pre-wrap leading-7 wrap-anywhere">{opportunity.eligibility}</p></section>
         {hostedReadOnly
-        ? <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">This listing is fictional. There is no external application in this test.</p></Notice>
+        ? <DemoNotice><p className="cp-caption">This listing is fictional. There is no external application in this test.</p></DemoNotice>
         : "applicationMethod" in opportunity && <section className="mt-6"><h2 className="text-lg font-semibold">Application method</h2><p className="mt-3 whitespace-pre-wrap leading-7 wrap-anywhere">{opportunity.applicationMethod}</p>
           {opportunity.state === "active" && <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
             <p className="mb-2 text-sm text-slate-700">You will leave CampusHub and visit the external application website.</p>

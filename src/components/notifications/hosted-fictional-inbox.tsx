@@ -1,6 +1,6 @@
 import { PageMast, SectionTitle } from "@/components/ui/campus-print-v2/layout";
 import Link from "next/link";
-import { Mark, Notice } from "@/components/ui/campus-print-v2/static";
+import { Mark, Notice, DemoNotice } from "@/components/ui/campus-print-v2/static";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import { CampusCard, CampusPager, CampusStatus } from "@/components/ui/campus-controls";
@@ -26,9 +26,9 @@ export function HostedFictionalInboxView({ centre, slug, view, continuation }: {
         <Link prefetch={false} href={"/?tenant=" + encodeURIComponent(slug)} className={link}>← Campus Home</Link>
         <PageMast kind="inbox">Notifications</PageMast>
         <p className="mt-3 text-slate-700">Updates for your membership at this university.</p>
-        <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">
+        <DemoNotice><p className="cp-caption">
           Test inbox. These are fictional updates. Sending and marking as read aren’t active.
-        </p></Notice>
+        </p></DemoNotice>
         <section aria-labelledby="notification-updates-heading" className="mt-7">
           <SectionTitle id="notification-updates-heading" action={<CampusStatus className="cp-inbox-count">{centre.unread} unread</CampusStatus>}>Updates</SectionTitle>
           <nav aria-label="Notification filters" className="cp-inbox-filters mt-4 flex flex-wrap gap-2">

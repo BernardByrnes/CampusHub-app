@@ -5,6 +5,7 @@ import { CampusButton, CampusInput, CampusLabel } from "@/components/ui/campus-c
 import { categories, categoryKeys, EventCard, Mark, type Category } from "@/components/ui/campus-print-v2/static";
 import { CategoryPicker, CategoryFilters, type Selection } from "@/components/ui/campus-print-v2/controls";
 import { Library } from "./library";
+import { DemoCampuses } from "./demo";
 import tokens from "@/components/ui/campus-print-v2/tokens.json";
 import { Feedback, Motion } from "./states";
 
@@ -38,11 +39,11 @@ function TypeStudy(){
   </div>;
 }
 
-const pages=["Categories","Events","Library","Type","Feedback","Motion"] as const;
+const pages=["Demo","Categories","Events","Library","Type","Feedback","Motion"] as const;
 type Page=typeof pages[number];
-const headings={Library:"Component library",Categories:"Event category",Events:"Explore events",Type:"Type guide",Feedback:"Feedback",Motion:"Motion study"};
+const headings={Demo:"Campus life preview",Library:"Component library",Categories:"Event category",Events:"Explore events",Type:"Type guide",Feedback:"Feedback",Motion:"Motion study"};
 function Gallery(){
-  const [page,show]=useState<Page>(location.hash==="#motion"?"Motion":"Categories");
+  const [page,show]=useState<Page>(location.hash==="#motion"?"Motion":location.hash==="#demo"?"Demo":"Categories");
   const [large,zoom]=useState(false);
   const [choice,choose]=useState<Selection>({id:"pageants",custom:""});
   const [filter,setFilter]=useState<Category|null>(null);
@@ -97,7 +98,8 @@ function Gallery(){
             <Ticket list key={k} id={k} custom={choice.custom}/>)}</div>
           <button type="button" className="cp-button cp-secondary" onClick={()=>{show("Categories");scrollTo(0,0)}}>Change category</button>
         </>}
-        {page==="Library"&&<Library/>}
+        {page==="Demo"&&<DemoCampuses/>}
+          {page==="Library"&&<Library/>}
         {page==="Type"&&<TypeStudy/>}
         {page==="Feedback"&&<Feedback/>}
         {page==="Motion"&&<Motion/>}

@@ -321,3 +321,26 @@ main:is([aria-labelledby=results-title],[aria-labelledby=fixtures-title]) form[m
   margin-top:1rem; padding:1rem; gap:.7rem;
 }
 main:is([aria-labelledby=results-title],[aria-labelledby=fixtures-title]) form[method=get] input { margin-top:.2rem; }
+
+/* Shared identity and demo media variants. Only decorative presentation, no authority. */
+.cp-university-identity { display:inline-flex; align-items:center; gap:var(--cp-space-2); max-width:100%; min-width:0; vertical-align:middle; }
+.cp-university-crest { width:1.8rem; height:1.95rem; flex:none; }
+.cp-university-name { min-width:0; overflow-wrap:anywhere; line-height:1.25; }
+main .cp-demo-note.cp-note { background:var(--cp-tint); color:var(--cp-body); border:1px solid var(--cp-line); font-weight:500; }
+main .cp-demo-note.cp-note svg { color:var(--cp-accent); }
+.cp-event-media { margin:0; min-width:0; }
+.cp-event-media-cover { aspect-ratio:16/9; overflow:hidden; background:var(--cp-tint); }
+.cp-event-media-cover img { width:100%; height:100%; object-fit:cover; object-position:center; display:block; }
+.cp-event-media-cover[data-focal=top] img { object-position:center top; }
+.cp-event-media-cover[data-focal=bottom] img { object-position:center bottom; }
+.cp-event-media-detail { margin:var(--cp-space-5) auto 0; width:min(100%,24rem); }
+.cp-event-media-detail img { width:100%; height:auto; object-fit:contain; display:block; border-radius:var(--cp-radius-control); }
+.cp-event-media-detail figcaption { text-align:center; margin-top:var(--cp-space-2); color:var(--cp-muted); }
+.cp-media-poster { position:relative; isolation:isolate; background:var(--cp-blue); }
+.cp-media-title { padding:var(--cp-space-3) var(--cp-space-4); }
+.cp-live-ticket .cp-media-title .cp-live-heading, .cp-media-title .cp-display { max-width:none; font:800 clamp(1.25rem,5.8cqw,1.6rem)/1.18 "DM Sans",system-ui,sans-serif; margin:0; rotate:none; color:var(--cp-onPrimary); letter-spacing:-.025em; text-transform:none; overflow-wrap:anywhere; }
+.cp-live-ticket .cp-media-title .cp-live-heading a, .cp-media-title a { position:static; min-height:44px; color:inherit; text-decoration:none; display:flex; align-items:center; }
+.cp-media-title a::after { content:""; position:absolute; inset:0; }
+.cp-media-title a:focus-visible { outline:3px solid var(--cp-lemon); outline-offset:3px; }
+.cp-media-title .cp-live-title, .cp-media-title .cp-live-title .cp-poster-accent { display:inline; color:inherit; rotate:none; }
+@media (prefers-reduced-motion:reduce){ .cp-event-media { transition:none; animation:none; } }

@@ -20,6 +20,14 @@ describe("Campus Print boundaries",()=>{
       expect(code,page).not.toMatch(/(?:function|const)\s+(?:Button|Card|Modal|Tabs|Drawer|Toast|Badge|Tooltip|Navbar|CategoryPicker|CampusButton|CampusCard)\b/);
     }
   });
+  it("keeps demo media geometry and the local poster in the shared primitives",()=>{
+    const sheet=readFileSync("src/components/ui/campus-print-v2/product.css","utf8");
+    expect(sheet).toMatch(/\.cp-event-media-cover\s*\{[^}]*aspect-ratio:16\/9/);
+    expect(sheet).toMatch(/\.cp-event-media-cover img\s*\{[^}]*object-fit:cover/);
+    expect(sheet).toMatch(/\.cp-event-media-detail img\s*\{[^}]*height:auto[^}]*object-fit:contain/);
+    expect(readFileSync("public/campus-static/kivara-cultural-night.svg","utf8")).toContain('viewBox="0 0 720 1000"');
+    expect(readFileSync("src/components/ui/learner-surface-header.tsx","utf8")).toContain("<CampusIdentity label={campusLabel}/>");
+  });
   it("keeps local palettes, movement and spacing in sync with the portable values",()=>{
     const css=readFileSync("src/components/ui/campus-print-v2/tokens.css","utf8");
     const [light,dark]=css.split('[data-theme="dark"]');

@@ -1,4 +1,4 @@
-import { Notice } from "@/components/ui/campus-print-v2/static";
+import { DemoNotice } from "@/components/ui/campus-print-v2/static";
 import { Icon } from "@/components/ui/icon";
 import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import Link from "next/link";
@@ -100,7 +100,7 @@ export function CampusHomePage({
           showLocalHostedOpportunities={showLocalHostedOpportunities}
         />
 
-        {localReadOnlyProof&&<Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} {showLocalHostedOpportunities?'Campus Home, Events, Opportunities, Notifications and your profile are read-only in this rehearsal.':'Campus Home, Events and your profile are read-only in this rehearsal.'}</p></Notice>}
+        {localReadOnlyProof&&<DemoNotice><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} {showLocalHostedOpportunities?'Campus Home, Events, Opportunities, Notifications and your profile are read-only in this rehearsal.':'Campus Home, Events and your profile are read-only in this rehearsal.'}</p></DemoNotice>}
         <div className={browseUpdates || returnCursor !== undefined ? "feed-intro" : "cover"}>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-600">
             {campusHomeContent.campus.eyebrow}

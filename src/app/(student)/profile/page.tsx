@@ -1,6 +1,6 @@
 import { PageMast } from "@/components/ui/campus-print-v2/layout";
 import "@/components/ui/profile-inbox-auth-fidelity.css";
-import { Notice } from "@/components/ui/campus-print-v2/static";
+import { Notice, DemoNotice } from "@/components/ui/campus-print-v2/static";
 import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
@@ -42,7 +42,7 @@ export default async function StudentProfileRoute({searchParams}:{searchParams?:
       <Link prefetch={false} href={"/?tenant="+encodeURIComponent(profile.tenantSlug)} className="mb-4 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">← Campus Home<NavigationPendingHint /></Link>
       <PageMast kind="profile">Your profile</PageMast>
       <p className="mt-3 text-slate-700">A summary of your membership at this university and where the existing details came from.</p>
-      <Notice tone="warning" note className="stage-mode-note"><p className="cp-caption">{hosted?(hosted.mode==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof.")+" This view is read-only.":<>Local test · Fictional details only. {fixture?.correctionEnabled?"Only your own stated academic year may be changed here.":"This view is read-only."}</>}</p></Notice>
+      <DemoNotice><p className="cp-caption">{hosted?(hosted.mode==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof.")+" This view is read-only.":<>Local test · Fictional details only. {fixture?.correctionEnabled?"Only your own stated academic year may be changed here.":"This view is read-only."}</>}</p></DemoNotice>
       <div className="cp-profile-facts mt-6">
       <section aria-labelledby="membership-heading" className="cp-profile-panel rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
         <h2 id="membership-heading" className="cp-h2 text-xl font-semibold">Membership</h2>

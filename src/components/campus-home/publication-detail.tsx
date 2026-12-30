@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import { CampusCard } from "@/components/ui/campus-controls";
-import { Notice } from "@/components/ui/campus-print-v2/static";
+import { DemoNotice } from "@/components/ui/campus-print-v2/static";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import type { ReactNode } from "react";
 
@@ -62,7 +62,7 @@ export function PublicationDetail({
           </Link>
         </nav>
         <CampusCard as="article" variant="list" className="learner-reading-card" data-kind={publication.type} data-priority={publication.priority}>
-          {hostedReadOnly&&<Notice tone="warning" note className="learner-reading-notice"><p className="cp-caption">{hostedReadOnly==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof."} This notice is read-only.</p></Notice>}
+          {hostedReadOnly&&<DemoNotice className="learner-reading-notice"><p className="cp-caption">{hostedReadOnly==="remote"?"Fictional hosted-test proof.":"Fictional local hosted-test proof."} This notice is read-only.</p></DemoNotice>}
           <p className="learner-publication-label cp-caption"><Icon name={publication.type}/><span>
             {campusHomeContent.publicationTypes[publication.type]}
             {publication.priority === "priority"

@@ -173,3 +173,7 @@ main.review-main button.cp-button:active:not(:disabled){ transform:none; }
 .study[data-still=true] .confetti { display:none; }
 .library-stack .cp-poll { padding:1rem; }
 .review .cp-live-title { min-width:0; }
+
+.review-demo { display:grid; gap:var(--cp-space-4); min-width:0; }
+.review-demo-controls { max-width:25rem; display:grid; gap:var(--cp-space-2); }
+.review-demo .cp-media-title a { text-decoration:underline; }

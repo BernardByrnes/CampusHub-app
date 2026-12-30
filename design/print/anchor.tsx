@@ -6,3 +6,6 @@ export default function Anchor(props:ComponentProps<"a"> & {prefetch?:boolean}){
   if(prefetch) throw new Error("Showcase links must stay local.");
   return <a {...anchor}/>;
 }
+
+// The offline preview has no router transaction or network pending state.
+export function useLinkStatus(){ return {pending:false}; }

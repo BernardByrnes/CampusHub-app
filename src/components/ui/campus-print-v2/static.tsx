@@ -1,4 +1,5 @@
 import type {ReactNode} from "react";
+import { EventMediaView, type EventMedia } from "./event-media";
 
 // Campus Print V2 approved pure artwork and presentation primitives.
 export const categories = {
@@ -61,6 +62,11 @@ export function EmptyState({art,title,children}:{art:Category;title:string;child
   return <div className="cp-empty"><CategoryArt id={art}/><h3 className="cp-h3">{title}</h3>{children}</div>;
 }
 
+/** Compact factual demo note, never a replacement for a genuine warning or error. */
+export function DemoNotice({children,className=""}:{children:ReactNode;className?:string}){
+  return <Notice tone="info" note className={"stage-mode-note cp-demo-note "+className}>{children}</Notice>;
+}
+
 /** Shared original V2 poster decoration; no state or authority. */
 function EventPosterDecoration() {
   return <svg className="cp-lines" aria-hidden="true" viewBox="0 0 380 230" preserveAspectRatio="none">
@@ -71,13 +77,13 @@ function EventPosterDecoration() {
 }
 
 /** Presentation only: callers supply real authorized title/link and metadata. */
-export function EventPosterTicket({art, title, children}:{art?:Category;title:ReactNode;children:ReactNode}) {
-  return <article className="cp-ticket cp-live-ticket">
-    <div className="cp-poster" data-category={art}>
+export function EventPosterTicket({art, title, children, media}:{art?:Category;title:ReactNode;children:ReactNode;media?:EventMedia}) {
+  return <article className="cp-ticket cp-live-ticket" data-media={media?"true":undefined}>
+    {media ? <div className="cp-media-poster"><EventMediaView value={media} mode="cover"/><div className="cp-media-title">{title}</div></div> : <div className="cp-poster" data-category={art}>
       <EventPosterDecoration/>
       {title}
       {art?<CategoryArt id={art}/>:<span className="cp-art cp-generic-event-art" aria-hidden="true"/>}
-    </div>
+    </div>}
     <div className="cp-meta">{children}</div>
   </article>;
 }

@@ -1,6 +1,7 @@
 "use client";
 import { Mark } from "@/components/ui/campus-print-v2/static";
 import { Brand } from "@/components/ui/brand";
+import { CampusIdentity } from "@/components/ui/campus-print-v2/campus-identity";
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -154,7 +155,7 @@ export function SelectUniversityForm({
                     disabled={pending}
                     type="submit"
                   >
-                    {displayName}
+                    <CampusIdentity label={displayName}/>
                     {choices.some((choice) => choice.slug !== slug && choice.displayName === displayName) ? (
                       <span className="mt-1 block break-all text-sm font-normal text-slate-700">{slug}</span>
                     ) : null}

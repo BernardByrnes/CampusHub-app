@@ -5,7 +5,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
-import { EventPosterTicket, EventPosterTitle, Mark, Notice, categories as campusPrintCategories, categoryArtKey } from "@/components/ui/campus-print-v2/static";
+import { EventPosterTicket, EventPosterTitle, Mark, Notice, DemoNotice, categories as campusPrintCategories, categoryArtKey } from "@/components/ui/campus-print-v2/static";
+import { EventMediaView, localRehearsalEventMedia } from "@/components/ui/campus-print-v2/event-media";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
 
@@ -194,7 +195,7 @@ export function EventsPage({
         <p className="cp-event-timezone text-sm text-slate-600">
           {studentEventsContent.list.timeZoneLabel(tenantTimezone)}
         </p>
-        {localReadOnlyProof&&<Notice tone="warning" note className="stage-mode-note cp-event-stage-note"><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p></Notice>}
+        {localReadOnlyProof&&<DemoNotice className="cp-event-stage-note"><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event listings are read-only.</p></DemoNotice>}
 
         {proposalAccess&&!localReadOnlyProof&&<nav aria-label="Event proposals" className="mt-3 flex min-w-0 flex-wrap gap-x-4">
           <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/events/proposals?new=1">Propose an event<NavigationPendingHint /></Link>
@@ -250,7 +251,7 @@ export function EventsPage({
                 <ul role="list" className="cp-event-ticket-grid">
                   {group.events.map((event) => (
                     <li key={event.id}>
-                      <EventPosterTicket {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
+                      <EventPosterTicket media={localRehearsalEventMedia(localReadOnlyProof,remoteHostedProof,tenantDisplayName,event.title)} {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
                         <h3 className={"cp-display cp-live-heading"+(Array.from(event.title).length>34||event.title.split(/\s+/u).some(word=>Array.from(word).length>16)?" cp-live-heading-long":"")}>
                           <Link prefetch={false}
                             href={
@@ -376,6 +377,7 @@ export function EventDetailPage({
   returnToNotifications?: boolean;
   returnNotificationView?: NotificationListView;
 }>) {
+  const media=localRehearsalEventMedia(localReadOnlyProof,remoteHostedProof,tenantDisplayName,event.title);
   const descriptionParagraphs = event.description
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
     .filter((paragraph) => paragraph.trim().length > 0);
@@ -407,6 +409,7 @@ export function EventDetailPage({
             {event.title}
           </h1>
         </header>
+        {media&&<EventMediaView value={media} mode="detail"/>}
 
         <dl className="mt-6 space-y-4 text-sm leading-6 text-slate-700">
           <div>
@@ -466,7 +469,7 @@ export function EventDetailPage({
         </section>
 
         {calendarFile!==null&&<EventCalendarDownload file={calendarFile}/>}
-        {localReadOnlyProof ? <section aria-label="Read-only test" className="mt-6"><Notice tone="warning" note><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event responses are not enabled in this rehearsal.</p></Notice></section> : participation instanceof Promise ? (
+        {localReadOnlyProof ? <section aria-label="Read-only test" className="mt-6"><DemoNotice><p className="cp-caption">{remoteHostedProof?'Fictional hosted-test proof.':'Fictional local hosted-test proof.'} Event responses are not enabled in this rehearsal.</p></DemoNotice></section> : participation instanceof Promise ? (
           <Suspense
             fallback={(
               <section aria-labelledby="event-response-title" className="mt-8 border-t border-slate-200 pt-6">
