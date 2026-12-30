@@ -1,5 +1,5 @@
 import { Icon } from "@/components/ui/icon";
-import { Brand } from "@/components/ui/brand";
+import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import { CampusButton, CampusInput, CampusLabel, CampusPager, CampusStatus } from "@/components/ui/campus-controls";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -184,15 +184,7 @@ export function EventsPage({
   return (
     <main className="events-screen cp-event-directory min-h-screen min-w-0 wrap-anywhere bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
       <div className="mx-auto min-w-0 w-full max-w-3xl">
-        <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-6">
-          <div className="min-w-0">
-            <p className="brand-line"><Brand /></p>
-            <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{tenantDisplayName}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <StudentSessionActions />
-          </div>
-        </header>
+        <LearnerSurfaceHeader campusLabel={tenantDisplayName}><StudentSessionActions /></LearnerSurfaceHeader>
 
         <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="events" localReadOnlyProof={localReadOnlyProof} showLocalHostedOpportunities={showLocalHostedOpportunities} />
         <h1 className="text-4xl font-semibold tracking-tight"><Icon name="events" />{studentEventsContent.list.heading}</h1>
@@ -402,13 +394,12 @@ export function EventDetailPage({
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6 sm:py-10">
+      <div className="mx-auto max-w-3xl">
+        <LearnerSurfaceHeader campusLabel={tenantDisplayName} ticketLabel><StudentSessionActions /></LearnerSurfaceHeader>
+      </div>
       <article className="event-ticket mx-auto w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <header className="border-b border-slate-200 pb-5">
-          <Brand />
-          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-600 wrap-anywhere">
-            {tenantDisplayName}
-          </p>
-          <StudentSessionActions />
+
           <p className="mt-3 text-sm font-semibold text-slate-700">
             {eventStatus(event, now)}
           </p>

@@ -18,8 +18,8 @@ export function PlayProgress({summary,readOnlyPreview=false}:{summary:OwnXpSumma
   <dl className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
    <div className="rounded-xl bg-emerald-50 p-4"><dt className="text-sm font-semibold text-emerald-950">Lifetime XP balance</dt><dd className="cp-numbers mt-1 text-3xl font-bold">{summary.totalXp.toLocaleString("en-GB")} XP</dd></div>
    <div className="rounded-xl bg-slate-50 p-4"><dt className="text-sm font-semibold">Today’s XP</dt><dd className="cp-numbers mt-1 text-2xl font-bold">{summary.awardedToday} / {summary.dailyCap}</dd>
-    <progress aria-label="XP earned today" value={summary.awardedToday} max={summary.dailyCap} className="mt-3 h-2.5 w-full accent-emerald-700"/>
-    <p className="mt-1 text-sm text-slate-700">{summary.remainingToday} XP left today.</p></div>
+    <dd><progress aria-label="XP earned today" value={summary.awardedToday} max={summary.dailyCap} className="mt-3 h-2.5 w-full accent-emerald-700"/>
+    <p className="mt-1 text-sm text-slate-700">{summary.remainingToday} XP left today.</p></dd></div>
   </dl>
    {next&&<section aria-labelledby="own-next-level-heading" className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
     <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1">

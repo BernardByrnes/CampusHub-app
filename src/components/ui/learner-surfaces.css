@@ -141,11 +141,10 @@ main .learner-opportunity-card-link { display: flex; justify-content: space-betw
   main.learner-home-surface > div > .hub-nav { order: 3; }
   main.learner-home-surface > div > .feed-layout { order: 4; }
 
-
-
   .learner-opportunity-controls { grid-template-columns: minmax(0,1fr); gap: .55rem; }
   .learner-opportunity-card-list { grid-template-columns: minmax(0,1fr); gap: .8rem; }
   .learner-opportunity-card { padding: 1rem; }
+  main .learner-surface-header.learner-surface-header > div:first-child > p:last-child { text-transform:none; letter-spacing:normal; }
 }
 @container app (width < 19rem) {
   main .learner-surface-header.learner-surface-header {
@@ -155,7 +154,6 @@ main .learner-opportunity-card-link { display: flex; justify-content: space-betw
   main .learner-surface-header.learner-surface-header > .learner-surface-actions { justify-content: flex-start; }
   main .learner-surface-header .hub-brand > span:not(.theme-switch) { white-space: normal; overflow-wrap: anywhere; }
   .learner-opportunity-controls, .learner-opportunity-card-list { grid-template-columns: minmax(0,1fr); }
-
 
   .learner-opportunity-controls, .learner-opportunity-card, .learner-reading-card { padding: .75rem; }
   main .learner-opportunity-field-row > :is(input,select), .learner-opportunity-field-row > button { flex: 1 1 100%; max-width:100%; }
