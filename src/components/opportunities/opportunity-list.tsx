@@ -177,7 +177,7 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
             <option value="">All types</option>
             {OPPORTUNITY_TYPES.map(type => <option key={type} value={type}>{opportunityLabels[type]}</option>)}
           </CampusSelect>
-          <CampusButton variant="outline" className="learner-type-submit" type="submit">Apply<span className="sr-only"> type filter</span></CampusButton>
+          <CampusButton variant="outline" className="learner-type-submit" type="submit" aria-label="Apply type filter">Apply</CampusButton>
         </div>
       </form>}
       <form aria-label="Opportunity search" role="search" onSubmit={submitKeyword} className="learner-opportunity-keyword-form">
@@ -187,7 +187,7 @@ export function OpportunityList({ items, tenantSlug, tenantTimezone, complete,pa
             aria-describedby="opportunity-keyword-help" disabled={!searchReady || pending} className={fieldStyle + " grow basis-36"} />
           <CampusButton variant="collectionSubmit" type="submit" disabled={!searchReady || pending}>Search</CampusButton>
         </div>
-        <p id="opportunity-keyword-help" className="cp-caption opportunity-scope"><span className="sr-only">Search by title or provider.</span>{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
+        <p id="opportunity-keyword-help" className="cp-caption opportunity-scope">Search by title or provider.{hosted ? " Searches available listings across all pages." : pagination ? " Search and type filters apply to this page." : ""}</p>
       </form>
       {!hosted && <div className="min-w-0">
         <label htmlFor="opportunity-type-filter" className="block text-sm font-semibold text-slate-800">Filter loaded opportunities by type</label>

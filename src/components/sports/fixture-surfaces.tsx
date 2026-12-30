@@ -1,5 +1,5 @@
 import { PageMast } from "@/components/ui/campus-print-v2/layout";
-import { ThemeSwitch } from "@/components/ui/theme-switch";
+import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
@@ -119,15 +119,12 @@ export function StudentFixturesPage({
   return (
     <main aria-labelledby="fixtures-title" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6">
       <div className="mx-auto w-full max-w-5xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
-        <ThemeSwitch />
+        <LearnerSurfaceHeader ariaLabel={studentSportsContent.brandLabel} campusLabel={studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}>
+          <StudentSessionActions />
+        </LearnerSurfaceHeader>
         <PageMast id="fixtures-title" kind="sports">{studentSportsContent.fixtures.heading}</PageMast>
-        <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">{studentSportsContent.fixtures.introduction}</p>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="fixtures" compact />
-          <div className="flex flex-wrap items-center gap-3"><StudentSessionActions /></div>
-        </div>
+        <div className="mt-4"><CampusHomeNavigation tenantSlug={tenantSlug} currentPage="fixtures" compact /></div>
         <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-[10px] shadow-sm sm:grid-cols-3 sm:p-5">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {!invalidRequest && appliedState !== null ? (

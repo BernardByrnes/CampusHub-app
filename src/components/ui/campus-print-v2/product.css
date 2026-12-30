@@ -38,7 +38,7 @@ main .learner-surface-header .print-profile,main .learner-surface-header .print-
   padding-inline:.9rem; border:none; position:relative;
 }
 main .learner-surface-header .print-bell { color:var(--cp-ink); background:var(--cp-paper); border:1px solid var(--cp-line); padding:0; }
-.print-bell span[aria-hidden] { position:absolute; top:0; right:-3px; background:var(--cp-lemon); color:var(--cp-print); }
+.print-bell span[aria-hidden]:not(.hub-nav-pending) { position:absolute; top:0; right:-3px; background:var(--cp-lemon); color:var(--cp-print); }
 main .learner-surface-header .print-profile:hover { color:var(--cp-onPrimary); background:var(--cp-primary); }
 main :is(.learner-detail-back,.cp-inbox-filters) a, main :is(.learner-surface-header,.cp-mast) + a { text-decoration:none; margin-bottom:.4rem; font-size:.9rem; }
 main .learner-detail-back { margin:0 auto .55rem; max-width:var(--cp-layout-reader); }
@@ -55,11 +55,11 @@ main .hub-nav a[aria-current=page]::before { background:var(--cp-lemon); }
   main .learner-surface-header.hub-head[data-wide-actions=true] .hub-brand { gap:.38rem; font-size:1.1rem; }
   main .learner-surface-header[data-wide-actions=true] .hub-brand > svg { width:1.75rem; }
   main .learner-surface-header.hub-head .print-profile { padding:0; }
-  .print-profile span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  .print-profile span:not(.hub-nav-pending) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
   main .hub-nav .nav-primary { z-index:var(--cp-layer-nav); gap:.19rem; }
   main .hub-nav .nav-primary a[aria-current=page] { border-radius:.85rem; }
 }
-@container app (19rem <= width < 24rem) {
+@container app (19rem <= width < 27rem) {
   main .learner-surface-header.hub-head[data-wide-actions=true]:has(.print-bell + .print-profile):not(:has(.learner-surface-actions > a:nth-of-type(4))) {
     grid-template-columns:minmax(0,1fr) 44px 44px;
     grid-template-areas:"brand inbox profile" "campus change exit";
@@ -71,7 +71,7 @@ main .hub-nav a[aria-current=page]::before { background:var(--cp-lemon); }
   .learner-surface-actions > a[href="/select-university"] { grid-area:change; }
   .learner-surface-actions > form { grid-area:exit; }
 }
-@container app (24rem <= width < 50rem) {
+@container app (27rem <= width < 50rem) {
   main.learner-home-surface .learner-surface-header.hub-head[data-wide-actions=true] .learner-surface-actions { gap:.12rem; }
   main.learner-home-surface .learner-surface-header.hub-head[data-wide-actions=true] .hub-brand { gap:.3rem; font-size:1rem; }
 }
@@ -96,7 +96,7 @@ main .event-ticket header { border-bottom-color:var(--cp-field); }
 /* Editorial feed. The mustard sheet belongs exclusively to real priority notices. */
 main.home-screen { --page-gap:1rem; }
 main .feed-layout article[data-kind] { box-shadow:none; padding:1rem 1.15rem; }
-main .feed-layout article[data-priority=priority] {
+main .feed-layout article[data-kind][data-priority=priority] {
   background:var(--cp-warningSurface); color:var(--cp-ink); border:1px solid transparent;
   --wash:var(--cp-print); --tag:var(--cp-warning); box-shadow:var(--cp-shadow-lift);
 }
@@ -118,7 +118,7 @@ main .cover a.underline:not(.text-white) { color:var(--cp-print); background:var
 main .cover a.underline:not(.text-white):hover { background:var(--cp-paper); color:var(--cp-ink); }
 main .feed-layout h2 { font-weight:860; line-height:1.15; }
 main .feed-layout > section > div:first-child a { min-width:44px; font-weight:760; }
-main .feed-layout:has(#campus-updates-query) #campus-updates-heading { position:absolute; clip-path:inset(50%); width:1px; height:1px; }
+main .feed-layout:has(#campus-updates-query) #campus-updates-heading:not(:focus) { position:absolute; clip-path:inset(50%); width:1px; height:1px; }
 main .feed-layout:has(#campus-updates-query) > section > div:first-child { min-height:0; }
 main .feed-layout form:has(#campus-updates-query) { margin:0; padding:0; background:none; border:0; box-shadow:none; }
 main .feed-layout #campus-updates-query { flex-basis:9rem; }
@@ -271,6 +271,53 @@ main[aria-labelledby=transparency-title] p { max-width:68ch; }
   main .cp-inbox-receipt > :is(p,div) { grid-column:1; }
   main .cp-inbox-receipt > a { grid-column:2; grid-row:1/4; }
 }
-@container app (19rem <= width < 24rem) {
+@container app (19rem <= width < 27rem) {
   main .learner-surface-header.hub-head[data-wide-actions=true] .learner-surface-actions { gap:0; }
 }
+
+/* At enlarged text sizes trade decoration and padding for reading measure. */
+
+@container app (width < 19rem) {
+  main:is(.learner-home-surface,.cp-student-shell,.cp-profile-page,.cp-inbox-page,.cp-event-directory,.learner-opportunity-detail) { padding-inline:12px; }
+  main .cp-mast { padding:14px; }
+  main .cp-mast h1.cp-display { font-size:clamp(1rem,12.4cqw,1.5rem); }
+  main .feed-layout article[data-kind],main li.learner-opportunity-card[data-offer],main .cp-progress,
+  main.cp-profile-page .cp-profile-panel,main.cp-profile-page .cp-profile-appearance,main .cp-progress :is(dl > div,section) {
+    padding:14px;
+  }
+  main .cover a.underline:not(.text-white) { border-radius:14px; padding:10px; }
+  main .cover a::after,main .learner-opportunity-card-link .hub-icon { display:none; }
+  main .hub-nav .nav-primary a { padding-inline:6px; gap:.35em; }
+  main .hub-nav .nav-primary a::before { --icon-size:1rem; }
+  main .stage-mode-note.cp-note { padding:12px; gap:8px; }
+  main .cp-progress .cp-h2,main.cp-profile-page .cp-profile-panel h2 { font-size:1.14rem; }
+  main .cp-progress .cp-numbers { font-size:1.25rem; }
+  main .learner-opportunity-controls .opportunity-scope { font-size:.8rem; }
+}
+
+/* Keep the first dispatch identifiable even when a campus publishes only news. */
+main .feed-layout article[data-kind=news]:not([data-priority=priority]) {
+  background:var(--cp-successSurface);
+  border-color:transparent;
+}
+main .feed-layout article[data-kind=news] > div:first-child span:first-of-type {
+  color:var(--cp-success); background:var(--cp-paper);
+}
+main .feed-layout article[data-kind=news] > div:last-child {
+  border-color:color-mix(in srgb,currentColor 24%,transparent);
+}
+@container app (width >= 22rem) {
+  main .cover ~ .feed-layout li:first-child article[data-kind]::before {
+    content:""; float:right; margin:0 0 .3rem .55rem; width:clamp(4rem,15cqw,5.1rem); aspect-ratio:1;
+    background:url(/campus-static/campus-art-browse.e0f5999b9682a196.webp) center/contain no-repeat;
+    pointer-events:none; rotate:-8deg;
+  }
+  main .cover ~ .feed-layout li:first-child article[data-kind] > div:first-child::after { display:none; }
+  main .cover ~ .feed-layout li:first-child article[data-kind] h3 a { display:inline; }
+}
+main .feed-layout article[data-kind]:is(:hover,:focus-within) { outline:2px solid var(--cp-accent); outline-offset:1px; }
+main.play-screen .learner-surface-header { margin-bottom:.35rem; }
+main:is([aria-labelledby=results-title],[aria-labelledby=fixtures-title]) form[method=get] {
+  margin-top:1rem; padding:1rem; gap:.7rem;
+}
+main:is([aria-labelledby=results-title],[aria-labelledby=fixtures-title]) form[method=get] input { margin-top:.2rem; }

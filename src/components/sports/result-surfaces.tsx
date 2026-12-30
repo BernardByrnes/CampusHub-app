@@ -1,5 +1,5 @@
 import { PageMast } from "@/components/ui/campus-print-v2/layout";
-import { ThemeSwitch } from "@/components/ui/theme-switch";
+import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import Link from "next/link";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
@@ -248,15 +248,12 @@ export function StudentResultsPage({
   return (
     <main aria-labelledby="results-title" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6">
       <div className="mx-auto w-full max-w-5xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
-        <ThemeSwitch />
+        <LearnerSurfaceHeader ariaLabel={studentSportsContent.brandLabel} campusLabel={studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}>
+          <StudentSessionActions />
+        </LearnerSurfaceHeader>
         <PageMast id="results-title" kind="sports">{studentSportsContent.results.heading}</PageMast>
-        <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-700">{studentSportsContent.results.introduction}</p>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <CampusHomeNavigation tenantSlug={tenantSlug} currentPage="results" compact />
-          <div className="flex flex-wrap items-center gap-3"><StudentSessionActions /></div>
-        </div>
+        <div className="mt-4"><CampusHomeNavigation tenantSlug={tenantSlug} currentPage="results" compact /></div>
         <form key={filterFormKey} method="get" className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-3">
           <input type="hidden" name="tenant" value={tenantSlug} />
           <p id="results-filter-help" className="text-sm text-slate-700 sm:col-span-3">{studentSportsContent.results.filterHelp}</p>
@@ -459,15 +456,14 @@ export function StudentResultHistoryPage({
   return (
     <main aria-labelledby="result-history-title" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6">
       <div className="mx-auto w-full max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">{studentSportsContent.brandLabel}</p>
-        <ThemeSwitch />
+        <LearnerSurfaceHeader ariaLabel={studentSportsContent.brandLabel} campusLabel={studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}>
+          <StudentSessionActions />
+        </LearnerSurfaceHeader>
         <PageMast id="result-history-title" kind="sports">{studentSportsContent.results.historyHeading}</PageMast>
-        <p className="mt-2 text-sm text-slate-600 wrap-anywhere">{studentSportsContent.universityAndTimezoneLabel(tenantDisplayName, tenantTimezone)}</p>
         <p className="mt-3 text-base text-slate-700 wrap-anywhere">{resultLabel}</p>
         <nav aria-label={studentSportsContent.navigation.accessibleName} className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
           <Link href={`/?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.campusHome}</Link>
           <Link href={`/sports/fixtures?tenant=${encodeURIComponent(tenantSlug)}`} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.fixtures}</Link>
-          <StudentSessionActions />
           <Link href={resultsHref} className="inline-flex min-h-11 min-w-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentSportsContent.navigation.results}</Link>
         </nav>
         {history.length === 0 ? (

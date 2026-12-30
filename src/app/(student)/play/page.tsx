@@ -1,4 +1,4 @@
-import { ThemeSwitch } from "@/components/ui/theme-switch";
+import { LearnerSurfaceHeader } from "@/components/ui/learner-surface-header";
 import type {Metadata} from "next";
 import {connection} from "next/server";
 import {cookies,headers} from "next/headers";
@@ -40,12 +40,10 @@ export default async function PlayPage({searchParams}:{searchParams?:Promise<Rec
    return outcome;
  }
  return <main className="play-screen mx-auto min-h-screen max-w-4xl px-4 py-6 text-slate-950 sm:px-6">
-  <header className="mb-5 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4" aria-label="Student university and session">
-   <div className="min-w-0"><Link href="/" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2">CampusHub home</Link>
-    <p className="text-xs font-semibold uppercase tracking-widest text-slate-600">Selected university</p><p className="mt-1 wrap-anywhere font-semibold">{result.view.tenantDisplayName}</p></div>
-   <div className="flex flex-wrap items-center gap-3"><StudentUniversitySwitchLink/><form action={signOutAction}><StudentSignOutSubmit idleLabel="Sign out"/></form></div>
-  <ThemeSwitch />
-  </header>
+  <LearnerSurfaceHeader ariaLabel="Student university and session" campusLabel={result.view.tenantDisplayName}>
+    <StudentUniversitySwitchLink/><form action={signOutAction}><StudentSignOutSubmit idleLabel="Sign out"/></form>
+  </LearnerSurfaceHeader>
+  <Link href="/" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold" aria-label="CampusHub home">← CampusHub home</Link>
   <p className="mb-5 text-sm text-slate-600">Local learning preview · Synthetic quiz content only.</p>
   <PlayController key={binding.slug} view={result.view} start={start} submit={submit}/>
  </main>
