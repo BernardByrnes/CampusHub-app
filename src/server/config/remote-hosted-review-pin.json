@@ -1,5 +1,5 @@
 {
   "identitySha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "branch": "feature/v14-governed-demo-v4",
+  "branch": "feature/v14-governed-demo-v4-rollback",
   "learnerRevision": "fictional-v4"
 }
