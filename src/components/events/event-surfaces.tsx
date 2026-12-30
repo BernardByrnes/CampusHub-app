@@ -6,7 +6,7 @@ import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { EventPosterTicket, EventPosterTitle, usesCompactEventPosterTitle, Mark, Notice, DemoNotice, categories as campusPrintCategories, categoryArtKey } from "@/components/ui/campus-print-v2/static";
-import { localRehearsalEventMedia } from "@/components/ui/campus-print-v2/event-media";
+import { localRehearsalEventMedia,type EventMedia } from "@/components/ui/campus-print-v2/event-media";
 import { EventMediaDetail } from "@/components/ui/campus-print-v2/event-media-fallback";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
@@ -103,6 +103,7 @@ export function EventsPage({
   requestedMonth = "",
   proposalAccess,
   eventCategories = {},
+  eventMedia = {},
   pagination,
   ownResponses,
   localReadOnlyProof = false,
@@ -120,6 +121,7 @@ export function EventsPage({
   requestedMonth?: string;
   proposalAccess?: Readonly<{ canReview: boolean }>;
   eventCategories?: Readonly<Record<string, {category: EventCategory; customCategory: string | null}>>;
+  eventMedia?: Readonly<Record<string,EventMedia>>;
   pagination?:Readonly<{afterId:string|null;beforeId?:string;nextAfterId:string|null;previousBeforeId?:string;complete:boolean}>;
   ownResponses?: ListedOwnEventResponses;
   localReadOnlyProof?: boolean;
@@ -254,7 +256,7 @@ export function EventsPage({
                 <ul role="list" className="cp-event-ticket-grid">
                   {group.events.map((event) => (
                     <li key={event.id}>
-                      <EventPosterTicket media={localRehearsalEventMedia(localReadOnlyProof&&allowLocalDemoMedia,remoteHostedProof,tenantDisplayName,event.title)} {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
+                      <EventPosterTicket media={eventMedia[event.id]??localRehearsalEventMedia(localReadOnlyProof&&allowLocalDemoMedia,remoteHostedProof,tenantDisplayName,event.title)} {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
                         <h3 className={"cp-display cp-live-heading"+(!usesCompactEventPosterTitle(event.title)?" cp-live-heading-long":"")}>
                           <Link prefetch={false}
                             href={
@@ -359,6 +361,7 @@ export function EventDetailPage({
   localReadOnlyProof = false,
   remoteHostedProof = false,
   allowLocalDemoMedia = true,
+  eventMedia,
   fictionalCalendarDownload = false,
   searchQuery = "",
   searchView,
@@ -377,6 +380,7 @@ export function EventDetailPage({
   localReadOnlyProof?: boolean;
   remoteHostedProof?: boolean;
   allowLocalDemoMedia?: boolean;
+  eventMedia?: EventMedia;
   fictionalCalendarDownload?: boolean;
   searchQuery?: string;
   searchView?: EventListView;
@@ -386,7 +390,7 @@ export function EventDetailPage({
   returnToNotifications?: boolean;
   returnNotificationView?: NotificationListView;
 }>) {
-  const media=localRehearsalEventMedia(localReadOnlyProof&&allowLocalDemoMedia,remoteHostedProof,tenantDisplayName,event.title);
+  const media=eventMedia??localRehearsalEventMedia(localReadOnlyProof&&allowLocalDemoMedia,remoteHostedProof,tenantDisplayName,event.title);
   const descriptionParagraphs = event.description
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
     .filter((paragraph) => paragraph.trim().length > 0);

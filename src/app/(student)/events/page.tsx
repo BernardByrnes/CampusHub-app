@@ -13,6 +13,7 @@ import { readHostedStudentProofContract } from "@/server/config/hosted-read-proo
 import { headers } from "next/headers";
 import { localStudentEventProposalMode } from "@/server/events/local-student-event-proposal-mode";
 import { assuranceAtLeast } from "@/domain/authorization/assurance-level";
+import {v4EventPresentation} from "@/domain/content/v4-event-presentation";
 import { normalizeDiscoverEventSearch } from "@/domain/events/event-discover-search";
 import { eventListHref, normalizeEventListSearch, normalizeEventMonth, parseEventListCursor } from "@/components/events/event-list-search";
 
@@ -116,9 +117,11 @@ export default async function StudentEventsRoute({
     proposalFeatures.readLocalPublishedEventCategories(access.request.context.tenantId,result.items.map(item=>item.id)),
     proposalFeatures.canReviewLocalEventProposals(await headers(),access.tenantSlug),
   ]) : [{},false] as const;
+   const approvedDemo=result.items.flatMap(event=>{const p=v4EventPresentation(hostedProof,{...access.request.context,tenantSlug:access.tenantSlug},event);return p?[{id:event.id,...p}]:[]});
   return (
     <EventsPage
       {...(proposalEnabled?{proposalAccess:{canReview},eventCategories}:{})}
+       {...(hostedProof?.learnerRevision==="fictional-v4"?{eventMedia:Object.fromEntries(approvedDemo.map(x=>[x.id,x.media])),eventCategories:Object.fromEntries(approvedDemo.map(x=>[x.id,x.category]))}:{})}
       localReadOnlyProof={localReadOnlyProof}
       showLocalHostedOpportunities={(hostedProof?.mode==="local"&&hostedProof.learnerReadOnly===true)||(hostedProof?.mode==="remote"&&(hostedProof.learnerRevision==="fictional-v3"||hostedProof.learnerRevision==="fictional-v4"))}
       remoteHostedProof={hostedProof?.mode==='remote'}

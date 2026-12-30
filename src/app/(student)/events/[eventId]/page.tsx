@@ -17,6 +17,7 @@ import {
 import { resolveStudentHomeContext } from "@/server/context/student-home-context";
 import { readHostedStudentProofContract } from "@/server/config/hosted-read-proof-contract";
 import { normalizeEventListSearch, normalizeEventMonth, parseEventListCursor } from "@/components/events/event-list-search";
+import {v4EventPresentation} from "@/domain/content/v4-event-presentation";
 import { parseNotificationListView } from "@/components/notifications/notification-list-filter";
 
 type StudentEventsSearchParams = Record<
@@ -185,6 +186,7 @@ export default async function StudentEventDetailRoute({
         allowLocalDemoMedia={!(hostedProof?.learnerRevision==="fictional-v4")}
       fictionalCalendarDownload={localReadOnlyProof}
       event={result.event}
+        eventMedia={v4EventPresentation(hostedProof,{...access.request.context,tenantSlug:access.tenantSlug},result.event)?.media}
       now={now}
       tenantSlug={access.tenantSlug}
       tenantDisplayName={access.request.tenantDisplayName}
