@@ -88,10 +88,15 @@ export function EventPosterTicket({art, title, children, media}:{art?:Category;t
   </article>;
 }
 
+/** Compact Anton needs room alongside a large illustration; long words use the normal heading. */
+export function usesCompactEventPosterTitle(title:string){
+  return Array.from(title).length<=34&&title.split(/\s+/u).every((word,index,words)=>Array.from(word).length<=(index===words.length-1?11:10));
+}
+
 /** Preserve arbitrary real title text. Only compact poster-sized titles get the approved second lime line. */
 export function EventPosterTitle({title,id}:{title:string;id:string}) {
   const split=title.match(/^(.+?)(\s+)(\S+)$/u);
-  const compact=Array.from(title).length<=34&&title.split(/\s+/u).every(word=>Array.from(word).length<=16);
+  const compact=usesCompactEventPosterTitle(title);
   return <span id={id} className="cp-live-title">{compact&&split?<>{split[1]}{split[2]}<span className="cp-poster-accent">{split[3]}</span></>:title}</span>;
 }
 

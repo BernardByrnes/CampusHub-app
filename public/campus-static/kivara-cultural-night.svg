@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="1000" viewBox="0 0 720 1000">
   <title>Cultural Night — Kivara University</title><rect width="720" height="1000" fill="#2534b1"/>
   <path d="M0 135 720 0v166L0 301Z" fill="#f6fa56"/>
-  <text x="46" y="110" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#15172b" transform="rotate(-10 46 110)">KIVARA UNIVERSITY</text>
+  <text x="46" y="195" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#15172b" transform="rotate(-10 46 195)">KIVARA UNIVERSITY</text>
   <circle cx="550" cy="360" r="208" fill="#ff8765"/><circle cx="550" cy="360" r="159" fill="none" stroke="#2534b1" stroke-width="2" stroke-dasharray="4 12"/>
   <g fill="#f6fa56"><path d="M126 303 139 341 179 354 139 367 126 407 113 367 75 354 113 341Z"/><path d="M647 566 657 593 685 603 657 613 647 641 637 613 610 603 637 593Z"/></g>
   <path d="M70 481c95-139 159-149 204-13s116 156 201 10 136-164 216-61" stroke="#f6fa56" stroke-width="11" fill="none" stroke-linecap="round"/>
-  <text x="48" y="435" font-family="Arial Black,Arial,sans-serif" font-size="86" font-weight="900" fill="#fff" letter-spacing="-5">CULTURAL</text>
+  <text x="48" y="435" font-family="Arial Black,Arial,sans-serif" font-size="86" font-weight="900" fill="#fff" stroke="#2534b1" stroke-width="3" paint-order="stroke fill" letter-spacing="-5">CULTURAL</text>
   <text x="45" y="549" font-family="Arial Black,Arial,sans-serif" font-size="131" font-weight="900" fill="#f6fa56" letter-spacing="-5">NIGHT</text>
   <path d="M0 720 720 635v365H0Z" fill="#f6fa56"/>
   <text x="48" y="790" font-family="Arial,sans-serif" font-size="28" font-weight="700" fill="#15172b">MUSIC • DANCE • STUDENT SOCIETIES</text>

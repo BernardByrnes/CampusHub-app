@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
-import { EventPosterTicket, EventPosterTitle, Mark, Notice, DemoNotice, categories as campusPrintCategories, categoryArtKey } from "@/components/ui/campus-print-v2/static";
+import { EventPosterTicket, EventPosterTitle, usesCompactEventPosterTitle, Mark, Notice, DemoNotice, categories as campusPrintCategories, categoryArtKey } from "@/components/ui/campus-print-v2/static";
 import { EventMediaView, localRehearsalEventMedia } from "@/components/ui/campus-print-v2/event-media";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
@@ -252,7 +252,7 @@ export function EventsPage({
                   {group.events.map((event) => (
                     <li key={event.id}>
                       <EventPosterTicket media={localRehearsalEventMedia(localReadOnlyProof,remoteHostedProof,tenantDisplayName,event.title)} {...(eventCategories[event.id]?{art:categoryArtKey(eventCategories[event.id].category)}:{})} title={
-                        <h3 className={"cp-display cp-live-heading"+(Array.from(event.title).length>34||event.title.split(/\s+/u).some(word=>Array.from(word).length>16)?" cp-live-heading-long":"")}>
+                        <h3 className={"cp-display cp-live-heading"+(!usesCompactEventPosterTitle(event.title)?" cp-live-heading-long":"")}>
                           <Link prefetch={false}
                             href={
                               "/events/" +

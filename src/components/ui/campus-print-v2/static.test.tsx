@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {renderToStaticMarkup} from "react-dom/server";
-import {CategoryArt,categoryArtKey,Notice,DemoNotice,EventSkeleton,EventCard,EventPosterTicket,EventPosterTitle,FieldError,categoryKeys} from "./static";
+import {CategoryArt,categoryArtKey,Notice,DemoNotice,EventSkeleton,EventCard,EventPosterTicket,EventPosterTitle,usesCompactEventPosterTitle,FieldError,categoryKeys} from "./static";
 import {CampusIdentity,demoCrestForLabel} from "./campus-identity";
 import {EventMediaView,localRehearsalEventMedia} from "./event-media";
 import {EVENT_CATEGORIES} from "@/domain/events/student-event-proposal";
@@ -21,6 +21,8 @@ describe("approved Campus Print V2 presentation adapters",()=>{
     expect(localRehearsalEventMedia(true,true,"Kivara University","Cultural Night")).toBeUndefined();
     expect(localRehearsalEventMedia(false,false,"Kivara University","Cultural Night")).toBeUndefined();
     expect(localRehearsalEventMedia(true,false,"Maruvo University","Cultural Night")).toBeUndefined();
+    expect(localRehearsalEventMedia(true,false,"Maruvo University","Freshers’ Welcome Week")).toEqual({sample:"freshers-photo",focal:"top"});
+    expect(localRehearsalEventMedia(true,true,"Maruvo University","Freshers’ Welcome Week")).toBeUndefined();
     expect(localRehearsalEventMedia(true,false,"Kivara University","Another event")).toBeUndefined();
     const card=renderToStaticMarkup(<EventPosterTicket art="culture" title={<h3>Cultural Night</h3>} media={{...value!,focal:"top"}}><p>Main Auditorium</p></EventPosterTicket>);
     expect(card).toContain('data-media="true"');expect(card).toContain('data-focal="top"');expect(card).toContain("kivara-cultural-night.svg");expect(card).not.toContain("data-art=");
@@ -50,7 +52,12 @@ describe("approved Campus Print V2 presentation adapters",()=>{
     const known=renderToStaticMarkup(<EventPosterTicket art={categoryArtKey("arts")} title={<h3>Actual event</h3>}><p>Music &amp; Arts</p></EventPosterTicket>);
     expect(known).toContain('data-category="music"');expect(known).toContain('data-art="music"');expect(known).not.toContain("cp-generic-event-art");
   });
-  it("preserves arbitrary long real title as ordinary escaped text",()=>{
+  it("avoids broken words in narrow illustrated title columns",()=>{
+   expect(usesCompactEventPosterTitle("Cultural Night")).toBe(true);
+   expect(usesCompactEventPosterTitle("Interfaculty Debate")).toBe(false);
+   expect(renderToStaticMarkup(<EventPosterTitle id="t" title="Campus Photography Walk"/>)).not.toContain("cp-poster-accent");
+ });
+ it("preserves arbitrary long real title as ordinary escaped text",()=>{
     const title="A long scheduled & authorized event with a descriptive name";
     const html=renderToStaticMarkup(<EventPosterTitle id="title" title={title}/>);
     expect(html).toContain("A long scheduled &amp; authorized event with a descriptive name");expect(html).not.toContain("cp-poster-accent");

@@ -26,7 +26,7 @@ export const demoCampuses = {
       {title:"Community volunteering sign-ups",body:"The student volunteer network is recruiting helpers for its neighbourhood clean-up and tree planting day.",office:"Student Guild"},
     ],
     events:[
-      {title:"Freshers’ Welcome Week",venue:"Lakeside Commons",category:"culture",description:"Discover campus services, clubs and peer mentoring in a series of student-led introductions."},
+      {title:"Freshers’ Welcome Week",venue:"Lakeside Commons",category:"culture",description:"Discover campus services, clubs and peer mentoring in a series of student-led introductions.",media:"freshers-photo"},
       {title:"Career & Internship Fair",venue:"Innovation Centre",category:"careers",description:"Meet student careers advisers and explore simulated employer stands and application workshops."},
       {title:"Open Mic Evening",venue:"Lake Campus terrace",category:"music",description:"Join an evening of original poetry, acoustic music and student performances."},
     ],
