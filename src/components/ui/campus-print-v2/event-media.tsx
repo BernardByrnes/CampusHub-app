@@ -1,28 +1,34 @@
+import type { RefCallback } from "react";
 import { demoCrestForLabel } from "./campus-identity";
+import media from "./demo-event-media.json";
 
-/** Bounded samples only: provider URLs or uploads are a separate reviewed feature. */
-export type EventMedia = Readonly<{ sample:"cultural-night"|"freshers-photo"; focal?:"top"|"center"|"bottom" }>;
-const media = {
-  "cultural-night":{src:"/campus-static/kivara-cultural-night.svg",width:720,height:1000,alt:"Illustrated Cultural Night poster: music, dance and student societies at the Main Auditorium.",caption:"Full event poster"},
-  "freshers-photo":{src:"/campus-static/class.bdaf908f8b36cf72.webp",width:830,height:778,alt:"Sample student-life photograph from the original CampusHub design, with three smiling students.",caption:"Sample campus-life artwork"},
-} as const;
-
-export function EventMediaView({value,mode}:{value:EventMedia;mode:"cover"|"detail"}){
-  const image=media[value.sample];
-  if(!image)return null;
-  const focal=value.focal??"center";
+/** Bundled original demo assets only; storage-backed URLs require a separate, authorized record projection. */
+export type DemoMediaKey=keyof typeof media;
+export type EventMedia=Readonly<{sample:DemoMediaKey;focal?:"top"|"center"|"bottom"}>;
+export function EventMediaView({value,mode,onImageError,imageRef}:{value:EventMedia;mode:"cover"|"detail";onImageError?:()=>void;imageRef?:RefCallback<HTMLImageElement>}){
+  const entry=media[value.sample];
+  if(!entry)return null;
+  const image=entry[mode],focal=value.focal??"center";
   return <figure className={"cp-event-media cp-event-media-"+mode} data-focal={focal}>
-    {/* Local, bounded bundled assets only; native loading and reserved geometry preserve the original poster. */}
+    {/* Original, content-addressed local WebP: lightweight cover and independently optimized complete detail. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={image.src} width={image.width} height={image.height} alt={mode==="cover"?"":image.alt} loading="lazy" decoding="async"/>
-    {mode==="detail"&&<figcaption className="cp-caption">{image.caption}</figcaption>}
+    <img ref={imageRef} onError={onImageError} src={image.src} width={image.width} height={image.height} alt={mode==="cover"?"":entry.alt} loading="lazy" decoding="async"/>
+    {mode==="detail"&&<figcaption className="cp-caption">{entry.caption}</figcaption>}
   </figure>;
 }
-/** Only the already admitted local rehearsal may show trial artwork. No category or authorization is inferred. */
+/** Exact fictional local rehearsal binding only, after the already admitted signed scope. Never a real record, category or permission inference. */
 export function localRehearsalEventMedia(localReadOnly:boolean,remote:boolean,campusLabel:string,eventTitle:string):EventMedia|undefined {
   if(!localReadOnly||remote)return undefined;
   const crest=demoCrestForLabel(campusLabel);
-  if(crest==="kivara"&&eventTitle==="Cultural Night")return {sample:"cultural-night",focal:"center"};
-  if(crest==="maruvo"&&eventTitle==="Freshers’ Welcome Week")return {sample:"freshers-photo",focal:"top"};
+  if(crest==="kivara"){
+    if(eventTitle==="Cultural Night")return {sample:"kivara-cultural-night",focal:"center"};
+    if(eventTitle==="Interfaculty Debate")return {sample:"kivara-debate",focal:"center"};
+    if(eventTitle==="Campus Talent Showcase")return {sample:"kivara-pageant",focal:"center"};
+  }
+  if(crest==="maruvo"){
+    if(eventTitle==="Career & Internship Fair")return {sample:"maruvo-career-fair",focal:"center"};
+    if(eventTitle==="Open Mic Evening")return {sample:"maruvo-open-mic",focal:"center"};
+    if(eventTitle==="Interhall Football Final")return {sample:"maruvo-football",focal:"center"};
+  }
   return undefined;
 }

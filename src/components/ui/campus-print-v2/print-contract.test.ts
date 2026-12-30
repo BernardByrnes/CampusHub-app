@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import tokens from "./tokens.json";
+import media from "./demo-event-media.json";
 
 function sources(dir: string, suffix: string): string[] {
   return readdirSync(dir,{withFileTypes:true}).flatMap(entry => {
@@ -25,7 +26,14 @@ describe("Campus Print boundaries",()=>{
     expect(sheet).toMatch(/\.cp-event-media-cover\s*\{[^}]*aspect-ratio:16\/9/);
     expect(sheet).toMatch(/\.cp-event-media-cover img\s*\{[^}]*object-fit:cover/);
     expect(sheet).toMatch(/\.cp-event-media-detail img\s*\{[^}]*height:auto[^}]*object-fit:contain/);
-    expect(readFileSync("public/campus-static/kivara-cultural-night.svg","utf8")).toContain('viewBox="0 0 720 1000"');
+    const paths=new Set<string>();
+    expect(Object.keys(media)).toHaveLength(6);
+    for(const entry of Object.values(media))for(const part of [entry.cover,entry.detail]){
+      expect(part.src).toMatch(/^\/campus-static\/demo-event-media\/[a-z0-9.-]+\.webp$/);expect(paths.has(part.src)).toBe(false);paths.add(part.src);
+      const bytes=readFileSync("public"+part.src);expect(bytes.toString("ascii",0,4)).toBe("RIFF");expect(bytes.toString("ascii",8,12)).toBe("WEBP");
+      expect(Math.abs(part.width/part.height-entry.detail.width/entry.detail.height)).toBeLessThan(.004);
+    }
+    expect(paths.size).toBe(12);
     expect(readFileSync("src/components/ui/learner-surface-header.tsx","utf8")).toContain("<CampusIdentity label={campusLabel}/>");
   });
   it("keeps local palettes, movement and spacing in sync with the portable values",()=>{

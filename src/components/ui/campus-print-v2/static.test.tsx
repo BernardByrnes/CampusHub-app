@@ -3,6 +3,7 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {CategoryArt,categoryArtKey,Notice,DemoNotice,EventSkeleton,EventCard,EventPosterTicket,EventPosterTitle,usesCompactEventPosterTitle,FieldError,categoryKeys} from "./static";
 import {CampusIdentity,demoCrestForLabel} from "./campus-identity";
 import {EventMediaView,localRehearsalEventMedia} from "./event-media";
+import media from "./demo-event-media.json";
 import {EVENT_CATEGORIES} from "@/domain/events/student-event-proposal";
 describe("approved Campus Print V2 presentation adapters",()=>{
  it("uses distinct original decorative demo crests, without renaming or inferring membership",()=>{
@@ -17,16 +18,19 @@ describe("approved Campus Print V2 presentation adapters",()=>{
    expect(renderToStaticMarkup(<Notice tone="error" announce="alert" title="Unavailable"/>)).toContain('data-tone="error"');
  });
  it("uses the local bundled media only for the explicitly named local rehearsal, and retains full portrait information",()=>{
-    const value=localRehearsalEventMedia(true,false,"Kivara University","Cultural Night");expect(value).toEqual({sample:"cultural-night",focal:"center"});
+    const value=localRehearsalEventMedia(true,false,"Kivara University","Cultural Night");expect(value).toEqual({sample:"kivara-cultural-night",focal:"center"});
     expect(localRehearsalEventMedia(true,true,"Kivara University","Cultural Night")).toBeUndefined();
     expect(localRehearsalEventMedia(false,false,"Kivara University","Cultural Night")).toBeUndefined();
     expect(localRehearsalEventMedia(true,false,"Maruvo University","Cultural Night")).toBeUndefined();
-    expect(localRehearsalEventMedia(true,false,"Maruvo University","Freshers’ Welcome Week")).toEqual({sample:"freshers-photo",focal:"top"});
+    expect(localRehearsalEventMedia(true,false,"Maruvo University","Freshers’ Welcome Week")).toBeUndefined();
+    expect(localRehearsalEventMedia(true,false,"Maruvo University","Career & Internship Fair")).toEqual({sample:"maruvo-career-fair",focal:"center"});
+    expect(localRehearsalEventMedia(true,false,"Kivara University","Interfaculty Debate")).toEqual({sample:"kivara-debate",focal:"center"});
+    expect(localRehearsalEventMedia(true,false,"Kivara University","Campus Photography Walk")).toBeUndefined();
     expect(localRehearsalEventMedia(true,true,"Maruvo University","Freshers’ Welcome Week")).toBeUndefined();
     expect(localRehearsalEventMedia(true,false,"Kivara University","Another event")).toBeUndefined();
     const card=renderToStaticMarkup(<EventPosterTicket art="culture" title={<h3>Cultural Night</h3>} media={{...value!,focal:"top"}}><p>Main Auditorium</p></EventPosterTicket>);
-    expect(card).toContain('data-media="true"');expect(card).toContain('data-focal="top"');expect(card).toContain("kivara-cultural-night.svg");expect(card).not.toContain("data-art=");
-    const detail=renderToStaticMarkup(<EventMediaView value={value!} mode="detail"/>);expect(detail).toContain('width="720"');expect(detail).toContain('height="1000"');expect(detail).toContain("Full event poster");expect(detail).toContain("Illustrated Cultural Night poster");
+    expect(card).toContain('data-media="true"');expect(card).toContain('data-focal="top"');expect(card).toContain(media["kivara-cultural-night"].cover.src);expect(card).not.toContain(media["kivara-cultural-night"].detail.src);expect(card).not.toContain("data-art=");
+    const detail=renderToStaticMarkup(<EventMediaView value={value!} mode="detail"/>);expect(detail).toContain(media["kivara-cultural-night"].detail.src);expect(detail).toContain('width="'+media["kivara-cultural-night"].detail.width+'"');expect(detail).toContain('height="'+media["kivara-cultural-night"].detail.height+'"');expect(detail).toContain("Full original demo poster");expect(detail).toContain("Cultural Night poster");
  });
 
  it("keeps all persistent category keys and maps only arts to music artwork",()=>{

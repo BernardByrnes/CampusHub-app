@@ -24,8 +24,12 @@ const css=(base.css+"\n"+review+"\n"+read(path.join(dir,"gallery.css"))).replace
   return "url(data:"+(font?"font/woff2":key.endsWith(".webp")?"image/webp":"image/svg+xml")+";base64,"+fs.readFileSync(file).toString("base64")+")";
 });
 const licenses=["node_modules/next/license.md","public/Anton-OFL.txt","public/DM-Sans-OFL.txt","node_modules/react/LICENSE","node_modules/react-dom/LICENSE","node_modules/scheduler/LICENSE","node_modules/tailwindcss/LICENSE"].map(f=>f+"\n"+read(f)).join("\n").replaceAll("&","&amp;").replaceAll("<","&lt;");
-const sampleMedia="data:image/svg+xml;base64,"+fs.readFileSync("public/campus-static/kivara-cultural-night.svg").toString("base64");
-  const samplePhoto="data:image/webp;base64,"+fs.readFileSync("public/campus-static/class.bdaf908f8b36cf72.webp").toString("base64");
-  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>Campus Print V2 · CampusHub</title><style>'+css+'</style></head><body><div id="gallery"></div><script>try{if(localStorage.getItem("campushub-theme")==="dark")document.documentElement.dataset.theme="dark"}catch{}<\/script><script>'+script.outputFiles[0].text.replaceAll("/campus-static/kivara-cultural-night.svg",sampleMedia).replaceAll("/campus-static/class.bdaf908f8b36cf72.webp",samplePhoto).replace(/<\/script/ig,"<\\/script")+'</script><template id="licenses">'+licenses+'</template></body></html>';
+const mediaRegistry=JSON.parse(read(path.join(kit,"demo-event-media.json")));
+let embeddedScript=script.outputFiles[0].text;
+for(const entry of Object.values(mediaRegistry))for(const {src} of [entry.cover,entry.detail]){
+  if(!/^\/campus-static\/demo-event-media\/[a-z0-9.-]+\.webp$/.test(src))throw Error("Expected original bundled WebP");
+  embeddedScript=embeddedScript.replaceAll(src,"data:image/webp;base64,"+fs.readFileSync("public"+src).toString("base64"));
+}
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>Campus Print V2 · CampusHub</title><style>'+css+'</style></head><body><div id="gallery"></div><script>try{if(localStorage.getItem("campushub-theme")==="dark")document.documentElement.dataset.theme="dark"}catch{}<\/script><script>'+embeddedScript.replace(/<\/script/ig,"<\\/script")+'</script><template id="licenses">'+licenses+'</template></body></html>';
 fs.writeFileSync(path.join(out,"Showcase.html"),html);
 console.log(Buffer.byteLength(html)+" bytes, full offline review");

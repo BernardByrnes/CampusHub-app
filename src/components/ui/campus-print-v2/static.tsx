@@ -1,5 +1,6 @@
 import type {ReactNode} from "react";
-import { EventMediaView, type EventMedia } from "./event-media";
+import type { EventMedia } from "./event-media";
+import { EventMediaCoverOrIllustration } from "./event-media-fallback";
 
 // Campus Print V2 approved pure artwork and presentation primitives.
 export const categories = {
@@ -78,12 +79,13 @@ function EventPosterDecoration() {
 
 /** Presentation only: callers supply real authorized title/link and metadata. */
 export function EventPosterTicket({art, title, children, media}:{art?:Category;title:ReactNode;children:ReactNode;media?:EventMedia}) {
-  return <article className="cp-ticket cp-live-ticket" data-media={media?"true":undefined}>
-    {media ? <div className="cp-media-poster"><EventMediaView value={media} mode="cover"/><div className="cp-media-title">{title}</div></div> : <div className="cp-poster" data-category={art}>
-      <EventPosterDecoration/>
-      {title}
-      {art?<CategoryArt id={art}/>:<span className="cp-art cp-generic-event-art" aria-hidden="true"/>}
-    </div>}
+  const illustrated=<div className="cp-poster" data-category={art}>
+    <EventPosterDecoration/>
+    {title}
+    {art?<CategoryArt id={art}/>:<span className="cp-art cp-generic-event-art" aria-hidden="true"/>}
+  </div>;
+  return <article className="cp-ticket cp-live-ticket">
+    {media ? <EventMediaCoverOrIllustration key={media.sample} value={media} title={title} illustrated={illustrated}/> : illustrated}
     <div className="cp-meta">{children}</div>
   </article>;
 }

@@ -346,3 +346,5 @@ main .cp-demo-note.cp-note svg { color:var(--cp-accent); }
 @media (prefers-reduced-motion:reduce){ .cp-event-media { transition:none; animation:none; } }
 main.cp-event-directory .cp-live-ticket .cp-media-title .cp-live-title { display:inline; rotate:none; color:inherit; }
 main.cp-event-directory .cp-live-ticket .cp-media-title .cp-live-title .cp-poster-accent { display:inline; color:inherit; rotate:none; }
+
+.cp-event-image-unavailable { margin:var(--cp-space-4) 0 0; color:var(--cp-muted); }

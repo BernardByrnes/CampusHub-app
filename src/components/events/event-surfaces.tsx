@@ -6,7 +6,8 @@ import Link from "next/link";
 import { NavigationPendingHint } from "@/components/ui/navigation-pending-hint";
 import { StudentSessionActions } from "@/components/auth/student-session-actions";
 import { EventPosterTicket, EventPosterTitle, usesCompactEventPosterTitle, Mark, Notice, DemoNotice, categories as campusPrintCategories, categoryArtKey } from "@/components/ui/campus-print-v2/static";
-import { EventMediaView, localRehearsalEventMedia } from "@/components/ui/campus-print-v2/event-media";
+import { localRehearsalEventMedia } from "@/components/ui/campus-print-v2/event-media";
+import { EventMediaDetail } from "@/components/ui/campus-print-v2/event-media-fallback";
 import { CampusHomeNavigation } from "@/components/campus-home/campus-home-navigation";
 import { notificationCentreHref, type NotificationListView } from "@/components/notifications/notification-list-filter";
 
@@ -409,7 +410,7 @@ export function EventDetailPage({
             {event.title}
           </h1>
         </header>
-        {media&&<EventMediaView value={media} mode="detail"/>}
+        {media&&<EventMediaDetail key={media.sample} value={media}/>}
 
         <dl className="mt-6 space-y-4 text-sm leading-6 text-slate-700">
           <div>
