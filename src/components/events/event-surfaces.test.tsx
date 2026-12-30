@@ -87,14 +87,14 @@ describe("ordinary Event page navigation",()=>{
     expect(eventListHref("campus-a","past","quiz","",anchor)).toBe("/events?tenant=campus-a&view=past&q=quiz&after="+anchor);
     expect(eventListHref("campus-a","week","quiz","",anchor)).toBe("/events?tenant=campus-a&view=week&q=quiz");
   });
-  it("renders page nav and preserves current visible anchor on search and detail links",()=>{
+  it("resets the page for new search and preserves both native navigation anchors",()=>{
     const markup=renderToStaticMarkup(createElement(EventsPage,{
       items:[event()],view:"upcoming",now:beforeStart,tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"UTC",
-      pagination:{afterId:anchor,nextAfterId:eventId,complete:true}
+      pagination:{afterId:anchor,nextAfterId:eventId,previousBeforeId:eventId,complete:true}
     }));
     expect(markup).toContain("aria-label=\"Event pages\"");expect(markup).toContain("More upcoming events");
-    expect(markup).toContain("First page");expect(markup).toContain("name=\"after\" value=\""+anchor+"\"");
-    expect(markup).toContain("after="+anchor);expect(markup).toContain("within this page");
+    expect(markup).toContain("First page");expect(markup).not.toContain("name=\"after\"");expect(markup).not.toContain("name=\"before\"");
+    expect(markup).toContain("after="+anchor);expect(markup).toContain("before="+eventId);expect(markup).toContain("Previous page");expect(markup).toContain("across available events");
     const week=renderToStaticMarkup(createElement(EventsPage,{items:[event()],view:"week",now:beforeStart,tenantSlug:"campus-a",tenantDisplayName:"Campus A",tenantTimezone:"UTC"}));
     expect(week).not.toContain("aria-label=\"Event pages\"");
   });

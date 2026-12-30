@@ -32,16 +32,37 @@ describe("student Opportunity runtime composition", () => {
     expect(await readStudentOpportunities({}, deps)).toEqual({ status });
     expect(deps.createReaders).not.toHaveBeenCalled();
   });
-  it("binds collection to the selected Tenant and retains incomplete status", async () => {
+  it("binds ordinary Home to a bounded first page and retains incomplete status", async () => {
     const deps = setup();
+    deps.collection.mockResolvedValue({ outcome: "FOUND", opportunities: [], complete: false, nextAfterId: null });
     expect(await readStudentOpportunities({ expectedTenantSlug: "campus-a" }, deps)).toEqual({
       status: "COLLECTION", tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala", opportunities: [], complete: false,
     });
     expect(deps.resolveContext).toHaveBeenCalledWith({ mode: "current", expectedTenantSlug: "campus-a" });
     expect(deps.collection).toHaveBeenCalledExactlyOnceWith({
       tenantId, viewer: { kind: "membership", context: ready.request.context }, tenantFacts: ready.request.tenantFacts,
+      page: { afterId: null },
     });
     expect(deps.detail).not.toHaveBeenCalled();
+  });
+  it("does not expose a Home cursor or claim the entire collection was read when more exists", async () => {
+    const deps = setup();
+    const item = { id: opportunityId, title: "Fictional placement", state: "active" };
+    deps.collection.mockResolvedValue({ outcome: "FOUND", opportunities: [item], complete: true, nextAfterId: opportunityId });
+
+    expect(await readStudentOpportunities({ expectedTenantSlug: "campus-a" }, deps)).toEqual({
+      status: "COLLECTION", tenantSlug: "campus-a", tenantDisplayName: "Campus A", tenantTimezone: "Africa/Kampala",
+      opportunities: [item], complete: false,
+    });
+    expect(await readStudentOpportunities({ expectedTenantSlug: "campus-a", page: { afterId: null } }, deps)).toMatchObject({
+      status: "COLLECTION", complete: true, pagination: { afterId: null, nextAfterId: opportunityId },
+    });
+  });
+  it("does not accept an unpaged reader response for the bounded first page", async () => {
+    const deps = setup();
+    deps.collection.mockResolvedValue({ outcome: "FOUND", opportunities: [], complete: true });
+    expect(await readStudentOpportunities({ expectedTenantSlug: "campus-a" }, deps)).toEqual({ status: "UNAVAILABLE" });
+    expect(deps.collection).toHaveBeenCalledOnce();
   });
   it("does not use client authority claims or forged Tenant hints", async () => {
     const deps = setup();

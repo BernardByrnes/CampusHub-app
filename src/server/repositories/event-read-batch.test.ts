@@ -90,3 +90,51 @@ describe("notification source candidate batch", () => {
    expect(records).toHaveLength(1);
  });
 });
+
+
+describe("Discover search query before bounded hydration",()=>{
+  const filters={now,pastOnly:false,visibilities:["MEMBERS"] as const,audienceFacts:null};
+  it("binds the literal search and same-tenant organiser lookup within the candidate WHERE",async()=>{
+    const {repo,records}=setup([],[],[],[]);
+    await repo.listDiscoverEventCandidatesForTenant(t,{...filters,searchQuery:"  50%_ Café  "} as typeof filters & {searchQuery:string});
+    expect(records).toHaveLength(1);
+    const q=records[0];
+    expect(q.table).toBe(events);
+    expect(q.params.filter(x=>x==="50%_ café")).toHaveLength(3);
+    expect(q.sql).not.toContain("50%_");
+    expect(q.sql).toContain('normalize("events"."title", NFC)');
+    expect(q.sql).toContain('normalize("events"."venue", NFC)');
+    expect(q.sql).toContain('normalize("organisers"."name", NFC)');
+    expect(q.sql).toMatch(/"organisers"\."tenant_id"\s*=\s*"events"\."tenant_id"/);
+    expect(q.sql).toMatch(/"organisers"\."id"\s*=\s*"events"\."organiser_id"/);
+  });
+  it("applies the same search to the exact continuation boundary and leaves unsearched clauses unchanged",async()=>{
+    const {repo,records}=setup([],[],[],[]);
+    await Reflect.apply(repo.resolveDiscoverEventBoundaryForTenant,repo,[t,uuid(10),1,true,now,"Café"]);
+    expect(records[0].params.filter(x=>x==="café")).toHaveLength(3);
+    expect(records[0].sql).toContain("strpos");
+    await repo.listDiscoverEventCandidatesForTenant(t,filters);
+    expect(records[1].sql).not.toContain("strpos");
+  });
+  it("rejects invalid text rather than widening the read",async()=>{
+    const {repo,records}=setup([],[],[],[]);
+    await expect(repo.listDiscoverEventCandidatesForTenant(t,{...filters,searchQuery:"x\u0000y"} as typeof filters & {searchQuery:string})).resolves.toEqual({records:[],next:null});
+    await expect(Reflect.apply(repo.resolveDiscoverEventBoundaryForTenant,repo,[t,uuid(10),1,true,now,"\ud800"])).resolves.toBeNull();
+    expect(records).toHaveLength(0);
+  });
+});
+
+
+it("bounds each disjoint ordinary Upcoming lifecycle in the existing index order before merging",async()=>{
+ const {repo,records}=setup([],[],[],[]),after={tenantId:t,id:uuid(10),startsAt:"2040-01-03T10:00:00.000000Z"};
+ await repo.listDiscoverEventCandidatesForTenant(t,{now,pastOnly:false,visibilities:["MEMBERS"],audienceFacts:null,after});
+ expect(records).toHaveLength(1);
+ const q=records[0];
+ expect(q.sql).toMatch(/union all/i);
+ expect(q.params.filter(x=>x===41)).toHaveLength(2);
+ expect(q.params.filter(x=>x===after.startsAt)).toHaveLength(2);
+ expect(q.params.filter(x=>x==="published")).toHaveLength(1);
+ expect(q.params.filter(x=>x==="postponed")).toHaveLength(1);
+ expect(q.params.filter(x=>x===t)).toHaveLength(3);
+ expect(q.sql.match(/order by/gi)).toHaveLength(2);
+});

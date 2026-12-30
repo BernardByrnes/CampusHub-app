@@ -24,6 +24,7 @@ import {
   type UpdateEventInput,
 } from "@/domain/events/events";
 import { isOrganiser, type Organiser } from "@/domain/organisers/organisers";
+import { normalizeDiscoverEventSearch } from "@/domain/events/event-discover-search";
 import {
   isEventAudienceDefinition,
   type EventAudienceDefinition,
@@ -103,7 +104,7 @@ export type EventListOptions = Readonly<{
 export type EventDiscoverCursor=Readonly<{tenantId:string;id:string;startsAt:string}>;
 export type EventDiscoverCandidateOptions=Readonly<{
   now:Date;pastOnly:boolean;visibilities:readonly Event["visibility"][];
-  audienceFacts:MembershipAudienceFacts|null;after?:EventDiscoverCursor;
+  audienceFacts:MembershipAudienceFacts|null;after?:EventDiscoverCursor;searchQuery?:string;reverse?:boolean;
 }>;
 export type EventDiscoverCandidatePage=Readonly<{records:readonly EventRecord[];next:EventDiscoverCursor|null}>;
 const EVENT_DISCOVER_CANDIDATE_BATCH=40;
@@ -123,10 +124,26 @@ function validDiscoverCursor(value:EventDiscoverCursor,tenantId:string){
     Number.isFinite(new Date(value.startsAt).getTime())&&new Date(value.startsAt).toISOString()===value.startsAt.slice(0,23)+"Z";
 }
 function exactStart(){return sql<string>`to_char(${events.startsAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;}
-function afterDiscover(cursor:EventDiscoverCursor,pastOnly:boolean){
+function afterDiscover(cursor:EventDiscoverCursor,pastOnly:boolean,reverse=false){
+  if(reverse)return pastOnly?sql`(${events.startsAt}>${cursor.startsAt}::timestamptz OR
+    (${events.startsAt}=${cursor.startsAt}::timestamptz AND ${events.id}<${cursor.id}::uuid))`:
+    sql`(${events.startsAt},${events.id})<(${cursor.startsAt}::timestamptz,${cursor.id}::uuid)`;
   return pastOnly?sql`(${events.startsAt}<${cursor.startsAt}::timestamptz OR
     (${events.startsAt}=${cursor.startsAt}::timestamptz AND ${events.id}>${cursor.id}::uuid))`:
     sql`(${events.startsAt},${events.id})>(${cursor.startsAt}::timestamptz,${cursor.id}::uuid)`;
+}
+/** Literal (not LIKE wildcard) match, before the candidate LIMIT.
+ * The same-tenant organiser EXISTS avoids duplicate rows and preserves the
+ * current stable event keyset. Canonical hydration and read policy still gate
+ * every match; no description or off-tenant organiser fields are searched.
+ */
+function discoverSearchFilter(query:string):SQL|undefined {
+  if(!query)return undefined;
+  return sql`(strpos(lower(normalize(${events.title}, NFC)), ${query}) > 0
+    OR strpos(lower(normalize(${events.venue}, NFC)), ${query}) > 0
+    OR EXISTS(SELECT 1 FROM ${organisers} WHERE ${organisers.tenantId}=${events.tenantId}
+      AND ${organisers.id}=${events.organiserId}
+      AND strpos(lower(normalize(${organisers.name}, NFC)), ${query}) > 0))`;
 }
 function matchingProvenance(value:ProfileFieldProvenance){
   return value==="self_declared"?eq(eventAudienceCriteria.provenancePolicy,"allow_self_declared"):
@@ -962,23 +979,38 @@ export class DrizzleEventRepository {
     return this.hydrateListRows(tenantId,options,pastOnly,rows);
   }
 
-  public async resolveDiscoverEventBoundaryForTenant(tenantId:string,id:string,version:number,pastOnly:boolean,now:Date):Promise<EventDiscoverCursor|null>{
-    if(!isUuid(tenantId)||!isUuid(id)||!Number.isSafeInteger(version)||version<1||!isValidDate(now))return null;
+  public async resolveDiscoverEventBoundaryForTenant(tenantId:string,id:string,version:number,pastOnly:boolean,now:Date,searchQuery?:string):Promise<EventDiscoverCursor|null>{
+    const query=normalizeDiscoverEventSearch(searchQuery);
+    if(query===null||!isUuid(tenantId)||!isUuid(id)||!Number.isSafeInteger(version)||version<1||!isValidDate(now))return null;
     const rows=await this.database.select({id:events.id,startsAt:exactStart()}).from(events)
-      .where(and(eq(events.tenantId,tenantId),eq(events.id,id),eq(events.version,version),discoverLifecycle(pastOnly),discoverTime(pastOnly,now))).limit(1);
+      .where(and(eq(events.tenantId,tenantId),eq(events.id,id),eq(events.version,version),discoverLifecycle(pastOnly),discoverTime(pastOnly,now),discoverSearchFilter(query))).limit(1);
     const cursor=rows.length===1?{tenantId,id:rows[0].id,startsAt:rows[0].startsAt}:null;
     return cursor&&validDiscoverCursor(cursor,tenantId)?cursor:null;
   }
 
   public async listDiscoverEventCandidatesForTenant(tenantId:string,options:EventDiscoverCandidateOptions):Promise<EventDiscoverCandidatePage>{
-    if(!isUuid(tenantId)||!isValidDate(options.now)||!options.visibilities.length||
+    const query=normalizeDiscoverEventSearch(options.searchQuery);
+    if(query===null||!isUuid(tenantId)||!isValidDate(options.now)||!options.visibilities.length||
        options.visibilities.some(v=>!(["PUBLIC","MEMBERS","VERIFIED_MEMBERS"] as const).includes(v))||
        (options.after!==undefined&&!validDiscoverCursor(options.after,tenantId)))return {records:[],next:null};
+    const scope=and(eq(events.tenantId,tenantId),discoverTime(options.pastOnly,options.now),
+      inArray(events.visibility,options.visibilities),discoverAudienceFilter(tenantId,options.audienceFacts),
+      options.after?afterDiscover(options.after,options.pastOnly,options.reverse):undefined);
+    const limit=EVENT_DISCOVER_CANDIDATE_BATCH+1;
+    // Ordinary upcoming has two disjoint lifecycle streams ordered by the
+    // existing (tenant,lifecycle,start,id) index. The global top N must be
+    // among the top N of each stream. A single statement merges bounded ID
+    // candidates, avoiding a large tenant sort and cross-statement races.
+    // Search and past retain their already-qualified query path.
+    const upcomingStream=(lifecycle:"published"|"postponed")=>sql`(SELECT ${events.id} FROM ${events}
+      WHERE ${and(scope,eq(events.lifecycle,lifecycle))}
+      ORDER BY ${events.startsAt} ${options.reverse?sql.raw("DESC"):sql.raw("ASC")},${events.id} ${options.reverse?sql.raw("DESC"):sql.raw("ASC")} LIMIT ${limit})`;
+    const candidateScope=!options.pastOnly&&!query
+      ? and(eq(events.tenantId,tenantId),sql`${events.id} IN (${upcomingStream("published")} UNION ALL ${upcomingStream("postponed")})`)
+      : and(scope,discoverLifecycle(options.pastOnly),discoverSearchFilter(query));
     const rows=await this.database.select({event:events,startsAt:exactStart()}).from(events)
-      .where(and(eq(events.tenantId,tenantId),discoverLifecycle(options.pastOnly),discoverTime(options.pastOnly,options.now),
-        inArray(events.visibility,options.visibilities),discoverAudienceFilter(tenantId,options.audienceFacts),
-        options.after?afterDiscover(options.after,options.pastOnly):undefined))
-      .orderBy(options.pastOnly?desc(events.startsAt):asc(events.startsAt),asc(events.id)).limit(EVENT_DISCOVER_CANDIDATE_BATCH+1);
+      .where(candidateScope)
+      .orderBy(options.pastOnly!==Boolean(options.reverse)?desc(events.startsAt):asc(events.startsAt),options.reverse?desc(events.id):asc(events.id)).limit(limit);
     const scanned=rows.slice(0,EVENT_DISCOVER_CANDIDATE_BATCH),last=scanned.at(-1);
     const next=rows.length>EVENT_DISCOVER_CANDIDATE_BATCH&&last?{tenantId,id:last.event.id,startsAt:last.startsAt}:null;
     if(next&&!validDiscoverCursor(next,tenantId))throw Error("Invalid internal Event cursor");

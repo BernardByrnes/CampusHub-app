@@ -98,11 +98,20 @@ export async function readStudentOpportunities(query: Query, dependencies?: Depe
       }
       return { status: "DETAIL", ...display, opportunity: result.opportunity } as const;
     }
-    const result = await readers.collection({...scope,...(query.page!==undefined?{page:{afterId,...(board?{filter:board}:{})}}:{})});
-    if(result.outcome!=="FOUND")return query.page!==undefined&&afterId!==null?{status:"INVALID_PAGE",...display} as const:{status:"DENIED"} as const;
-    if(query.page!==undefined&&result.nextAfterId===undefined)return {status:"UNAVAILABLE"} as const;
-    return { status:"COLLECTION",...display,opportunities:result.opportunities,complete:result.complete,...(hostedReadOnly?{hostedReadOnly:true as const}:{}),
-      ...(query.page!==undefined?{pagination:{afterId,nextAfterId:result.nextAfterId??null}}:{})} as const;
+    // Home only needs its first eligible highlight. Use the same bounded,
+    // database-scoped first page as the board, even without an explicit page.
+    const explicitPage = query.page !== undefined;
+    const result = await readers.collection({ ...scope, page: { afterId, ...(board ? { filter: board } : {}) } });
+    if (result.outcome !== "FOUND") return explicitPage && afterId !== null
+      ? { status: "INVALID_PAGE", ...display } as const
+      : { status: "DENIED" } as const;
+    if (result.nextAfterId === undefined) return { status: "UNAVAILABLE" } as const;
+    return {
+      status: "COLLECTION", ...display, opportunities: result.opportunities,
+      complete: result.complete && (explicitPage || result.nextAfterId === null),
+      ...(hostedReadOnly ? { hostedReadOnly: true as const } : {}),
+      ...(explicitPage ? { pagination: { afterId, nextAfterId: result.nextAfterId } } : {}),
+    } as const;
   } catch {
     return { status: "UNAVAILABLE" } as const;
   }

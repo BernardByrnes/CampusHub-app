@@ -6,6 +6,7 @@ import { isUuid } from "@/domain/identifiers/uuid";
 import { NOTIFICATION_PAGE_SIZE } from "@/domain/notifications/local-notification-page";
 import { authorizeEventDetailRead } from "@/domain/events/event-detail-read-policy";
 import { isEventPast, type Event } from "@/domain/events/events";
+import { matchesDiscoverEventSearch, normalizeDiscoverEventSearch } from "@/domain/events/event-discover-search";
 import { isOrganiser } from "@/domain/organisers/organisers";
 import type { EventRecord, DrizzleEventRepository, EventListOptions, EventDiscoverCursor } from "@/server/repositories/event-repository";
 import type { DrizzleMembershipRepository } from "@/server/repositories/membership-repository";
@@ -54,11 +55,11 @@ export type EventCollectionInput = Readonly<{
   limit?: number;
   includePast?: boolean;
   pastOnly?: boolean;
-  page?: Readonly<{afterId:string|null}>;
+  page?: Readonly<{afterId:string|null;beforeId?:string;searchQuery?:string}>;
 }>;
 
 export type EventCollectionResult =
-  | Readonly<{ outcome: "OK"; items: readonly EventReadProjection[]; pagination?:Readonly<{nextAfterId:string|null;complete:boolean}> }>
+  | Readonly<{ outcome: "OK"; items: readonly EventReadProjection[]; pagination?:Readonly<{nextAfterId:string|null;complete:boolean;previousBeforeId?:string}> }>
   | Readonly<{ outcome: "DENIED"; code: "INVALID_INPUT" | "NOT_FOUND" }>;
 
 export type EventReadServiceDependencies = Readonly<{
@@ -212,9 +213,11 @@ export class ReadEventService {
   private async listDiscoverPage(input:EventCollectionInput):Promise<EventCollectionResult>{
     const page=input.page, repository=this.dependencies.events;
     if(input.surface!=="discover"||input.viewer.kind!=="membership"||!page||
-       (page.afterId!==null&&!isUuid(page.afterId))||input.campusId!==undefined||input.visibility!==undefined||
+       (page.afterId!==null&&!isUuid(page.afterId))||(page.beforeId!==undefined&&(!isUuid(page.beforeId)||page.afterId!==null))||input.campusId!==undefined||input.visibility!==undefined||
        !Number.isFinite(input.now.getTime())||!repository.resolveDiscoverEventBoundaryForTenant||!repository.listDiscoverEventCandidatesForTenant)
       return {outcome:"DENIED",code:"INVALID_INPUT"};
+    const searchQuery=normalizeDiscoverEventSearch(page.searchQuery);
+    if(searchQuery===null)return {outcome:"DENIED",code:"INVALID_INPUT"};
     const pastOnly=input.pastOnly===true,effective={...input,includePast:pastOnly};
     const visibilities=RESOURCE_VISIBILITIES.filter(visibility=>authorizeResourceReadBeforeAudience({
       viewer:input.viewer,resource:{resourceId:input.tenantId,tenantId:input.tenantId,tenantStatus:input.tenantFacts.tenantStatus,
@@ -227,12 +230,15 @@ export class ReadEventService {
     const inView=(item:EventReadProjection)=>pastOnly?item.lifecycle==="published"&&item.past:
       (item.lifecycle==="published"||item.lifecycle==="postponed")&&!item.past;
     let after:EventDiscoverCursor|undefined;
-    if(page.afterId!==null){
-      const record=await repository.findEventByIdForTenant(input.tenantId,page.afterId);
-      if(!record||record.event.id!==page.afterId||!await allowed(record,effective,this.dependencies,readFacts))return {outcome:"DENIED",code:"NOT_FOUND"};
+    const reverse=page.beforeId!==undefined, anchorId=page.beforeId??page.afterId;
+    if(anchorId!==null){
+      const record=await repository.findEventByIdForTenant(input.tenantId,anchorId);
+      if(!record||record.event.id!==anchorId||!await allowed(record,effective,this.dependencies,readFacts))return {outcome:"DENIED",code:"NOT_FOUND"};
       const anchor=project(record,input.now);
-      if(!anchor||!inView(anchor))return {outcome:"DENIED",code:"NOT_FOUND"};
-      const cursor=await repository.resolveDiscoverEventBoundaryForTenant(input.tenantId,anchor.id,anchor.version,pastOnly,input.now);
+      if(!anchor||!inView(anchor)||!matchesDiscoverEventSearch(anchor,searchQuery))return {outcome:"DENIED",code:"NOT_FOUND"};
+      const cursor=searchQuery
+        ? await repository.resolveDiscoverEventBoundaryForTenant(input.tenantId,anchor.id,anchor.version,pastOnly,input.now,searchQuery)
+        : await repository.resolveDiscoverEventBoundaryForTenant(input.tenantId,anchor.id,anchor.version,pastOnly,input.now);
       if(!cursor||cursor.id!==anchor.id||cursor.tenantId!==input.tenantId)return {outcome:"DENIED",code:"NOT_FOUND"};
       after=cursor;
     }
@@ -243,14 +249,16 @@ export class ReadEventService {
     // report an incomplete listing if the fixed four-batch budget is exhausted.
     let exhausted=false;
     for(let i=0;i<4;i++){
-      const batch=await repository.listDiscoverEventCandidatesForTenant(input.tenantId,{now:input.now,pastOnly,visibilities,audienceFacts:facts,...(after?{after}:{})});
+      const batch=await repository.listDiscoverEventCandidatesForTenant(input.tenantId,{now:input.now,pastOnly,visibilities,audienceFacts:facts,...(searchQuery?{searchQuery}:{}),...(after?{after}:{}),...(reverse?{reverse:true}:{})});
       if(batch.records.length>40)throw Error("Invalid Event candidate page");
       for(const record of batch.records){
         if(record.event.tenantId!==input.tenantId||seen.has(record.event.id))throw Error("Invalid Event candidate scope");
         seen.add(record.event.id);
         if(!await allowed(record,effective,this.dependencies,readFacts))continue;
         const item=project(record,input.now);
-        if(item&&inView(item))visible.push(item);
+        // Organiser attribution may change after candidate selection. Recheck the
+        // authorized current projection; never display an obsolete match.
+        if(item&&inView(item)&&matchesDiscoverEventSearch(item,searchQuery))visible.push(item);
         if(visible.length===21)break;
       }
       if(visible.length===21)break;
@@ -258,7 +266,9 @@ export class ReadEventService {
       if(batch.next.tenantId!==input.tenantId||cursorSeen.has(batch.next.id))throw Error("Invalid Event candidate boundary");
       cursorSeen.add(batch.next.id);after=batch.next;
     }
-    const items=visible.slice(0,20),lookahead=visible.length===21;
-    return {outcome:"OK",items,pagination:{nextAfterId:lookahead?items.at(-1)!.id:null,complete:lookahead||exhausted}};
+    const lookahead=visible.length===21, items=visible.slice(0,20);
+    if(reverse)items.reverse();
+    const previousBeforeId=(reverse?lookahead:anchorId!==null)&&items.length?items[0].id:undefined;
+    return {outcome:"OK",items,pagination:{nextAfterId:(reverse?items.length>0:lookahead)?items.at(-1)!.id:null,complete:lookahead||exhausted,...(previousBeforeId?{previousBeforeId}:{})}};
   }
 }

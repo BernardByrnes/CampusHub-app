@@ -119,7 +119,7 @@ export function EventsPage({
   requestedMonth?: string;
   proposalAccess?: Readonly<{ canReview: boolean }>;
   eventCategories?: Readonly<Record<string, {category: EventCategory; customCategory: string | null}>>;
-  pagination?:Readonly<{afterId:string|null;nextAfterId:string|null;complete:boolean}>;
+  pagination?:Readonly<{afterId:string|null;beforeId?:string;nextAfterId:string|null;previousBeforeId?:string;complete:boolean}>;
   ownResponses?: ListedOwnEventResponses;
   localReadOnlyProof?: boolean;
   showLocalHostedOpportunities?: boolean;
@@ -173,7 +173,7 @@ export function EventsPage({
     year: "numeric",
   });
   const query = normalizeEventListSearch(searchQuery);
-  const listedItems = matchListedEvents(timeScopedItems, query);
+  const listedItems = pagination ? timeScopedItems : matchListedEvents(timeScopedItems, query);
   const days = new Map<string, { label: string; events: EventReadProjection[] }>();
   // Group the already authorized, start-time-ordered Discover list.
   for (const event of listedItems) {
@@ -221,25 +221,25 @@ export function EventsPage({
             <a href={eventListHref(tenantSlug,"responses",query)} aria-current={personal?"page":undefined} className={"inline-flex min-h-11 min-w-0 max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 "+(personal?"border-slate-950 bg-slate-950 text-white":"border-slate-300 bg-white text-slate-800 hover:bg-slate-100")}>{listContent.responsesTab}</a>
           </nav>}
         </div>
-        <form key={JSON.stringify([tenantSlug, view, month, query,pagination?.afterId])} action="/events" method="get" role="search" className="cp-event-search">
+        <form key={JSON.stringify([tenantSlug, view, month, query,pagination?.afterId,pagination?.beforeId])} action="/events" method="get" role="search" className="cp-event-search">
           <input type="hidden" name="tenant" value={tenantSlug} />
           {view !== "upcoming" && <input type="hidden" name="view" value={view} />}
           {view === "month" && <input type="hidden" name="month" value={month} />}
-          {pagination?.afterId&&<input type="hidden" name="after" value={pagination.afterId}/>}
-          <CampusLabel htmlFor="event-list-search" className="text-sm font-semibold">{studentEventsContent.list.searchLabel}</CampusLabel>
+
+          <CampusLabel htmlFor="event-list-search" className="text-sm font-semibold">{pagination?"Search events":studentEventsContent.list.searchLabel}</CampusLabel>
           <div className="cp-event-search-fields">
             <CampusInput variant="collection" id="event-list-search" type="search" name="q" maxLength={EVENT_SEARCH_LIMIT} defaultValue={query} placeholder="Title, venue or organiser" aria-describedby="event-list-search-help" />
             <CampusButton type="submit" variant="collectionSubmit">{studentEventsContent.list.searchButton}</CampusButton>
-            {query && <a href={eventListHref(tenantSlug, view, "", month,pagination?.afterId)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
+            {query && <a href={eventListHref(tenantSlug, view, "", month)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">{studentEventsContent.list.clearSearch}</a>}
           </div>
-          <p id="event-list-search-help" className="cp-caption text-slate-600">{pagination?"Find by title, venue or organiser within this page.":studentEventsContent.list.searchHelp}</p>
+          <p id="event-list-search-help" className="cp-caption text-slate-600">{pagination?"Find by title, venue or organiser across available events.":studentEventsContent.list.searchHelp}</p>
         </form>
         {view === "month" && <EventMonthPlanner month={month} months={months} days={days} today={today} query={query} tenantSlug={tenantSlug}/>}
         {personal&&<div className="mt-5 space-y-2" aria-label="Checked personal responses"><p role="status" className="text-sm font-semibold text-slate-700">{listedItems.length} confirmed {listedItems.length===1?"response":"responses"} shown</p>{!responsesComplete&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{listContent.responsesIncomplete}</p>}</div>}
         {pagination&&!pagination.complete&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Some events could not be checked. This list may be incomplete. Try again later.</p>}
         {listedItems.length === 0 ? (
           <Notice tone="info" className="cp-event-empty mt-5">
-            <p className="cp-body">{pagination&&!pagination.complete?"No confirmed events on this page.":pagination?.afterId&&!query?"No more events on this page.":personal ? (query ? listContent.responsesSearchEmpty : responsesComplete ? listContent.responsesEmpty : listContent.responsesUnavailable) : timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}</p>
+            <p className="cp-body">{pagination&&!pagination.complete?"No confirmed events on this page.":(pagination?.afterId||pagination?.beforeId)&&!query?"No more events on this page.":pagination&&query?"No available events match your search.":personal ? (query ? listContent.responsesSearchEmpty : responsesComplete ? listContent.responsesEmpty : listContent.responsesUnavailable) : timeScopedItems.length > 0 && query ? listContent.searchEmpty : view === "past" ? listContent.pastEmpty : view === "week" ? listContent.weekEmpty : view === "month" ? listContent.monthEmpty : listContent.empty}</p>
           </Notice>
         ) : (
           <div className="cp-event-groups">
@@ -260,10 +260,11 @@ export function EventsPage({
                               encodeURIComponent(event.id) +
                               "?tenant=" +
                               encodeURIComponent(tenantSlug) +
-                              (query || view === "week" || view === "month" || personal || pagination?.afterId ? "&view=" + view : "") +
+                              (query || view === "week" || view === "month" || personal || pagination?.afterId || pagination?.beforeId ? "&view=" + view : "") +
                               (view === "month" ? "&month=" + month : "") +
                               (query ? "&q=" + encodeURIComponent(query) : "")+
-                              (pagination?.afterId?"&after="+encodeURIComponent(pagination.afterId):"")
+                              (pagination?.afterId?"&after="+encodeURIComponent(pagination.afterId):"") +
+                              (pagination?.beforeId?"&before="+encodeURIComponent(pagination.beforeId):"")
                             }
                             className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm wrap-anywhere underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
                             aria-labelledby={`event-title-${event.id}${
@@ -337,8 +338,9 @@ export function EventsPage({
             ))}
           </div>
         )}
-        {pagination&&(pagination.afterId||pagination.nextAfterId)&&<CampusPager aria-label="Event pages" variant="collection">
-          {pagination.afterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">First page<NavigationPendingHint /></Link>}
+        {pagination&&(pagination.afterId||pagination.beforeId||pagination.previousBeforeId||pagination.nextAfterId)&&<CampusPager aria-label="Event pages" variant="collection">
+          {(pagination.afterId||pagination.beforeId)&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">First page<NavigationPendingHint /></Link>}
+          {pagination.previousBeforeId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query,"",null,pagination.previousBeforeId)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Previous page<NavigationPendingHint /></Link>}
           {pagination.nextAfterId&&<Link prefetch={false} href={eventListHref(tenantSlug,view,query,"",pagination.nextAfterId)} className="inline-flex min-h-11 items-center rounded-md border border-slate-400 bg-white px-3 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">{view==="past"?"Older events":"More upcoming events"}<NavigationPendingHint /></Link>}
         </CampusPager>}
       </div>
@@ -359,6 +361,7 @@ export function EventDetailPage({
   searchView,
   searchMonth = "",
   searchAfterId,
+  searchBeforeId,
   returnToNotifications = false,
   returnNotificationView = "all",
 }: Readonly<{
@@ -375,6 +378,7 @@ export function EventDetailPage({
   searchView?: EventListView;
   searchMonth?: string;
   searchAfterId?:string|null;
+  searchBeforeId?:string|null;
   returnToNotifications?: boolean;
   returnNotificationView?: NotificationListView;
 }>) {
@@ -391,7 +395,7 @@ export function EventDetailPage({
   // Exact read-only fictional route may export only the already authorized event snapshot.
   const calendarFile = localReadOnlyProof&&!fictionalCalendarDownload ? null : eventCalendarFile(event,now);
   const query = normalizeEventListSearch(searchQuery);
-  const returnView = searchView === "week" || searchView === "month" || searchView === "responses" || ((query||searchAfterId) && searchView)
+  const returnView = searchView === "week" || searchView === "month" || searchView === "responses" || ((query||searchAfterId||searchBeforeId) && searchView)
     ? searchView
     : event.lifecycle === "published" && event.past ? "past" : "upcoming";
 
@@ -494,7 +498,7 @@ export function EventDetailPage({
             <Link prefetch={false} href={notificationCentreHref(tenantSlug, returnNotificationView)} className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToNotifications}<NavigationPendingHint /></Link>
           )}
           {returnView==="responses"?<a href={eventListHref(tenantSlug,returnView,query)} className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950">{studentEventsContent.detail.backToResponses}</a>:<Link prefetch={false}
-            href={eventListHref(tenantSlug, returnView, query, normalizeEventMonth(searchMonth),searchAfterId)}
+            href={eventListHref(tenantSlug, returnView, query, normalizeEventMonth(searchMonth),searchAfterId,searchBeforeId)}
             className="inline-flex min-h-11 min-w-11 items-center rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
           >
             {returnView === "past" ? studentEventsContent.detail.backToPast : returnView === "week" ? studentEventsContent.detail.backToWeek : returnView === "month" ? studentEventsContent.detail.backToMonth : studentEventsContent.detail.backToEvents}

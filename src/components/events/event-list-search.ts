@@ -26,11 +26,12 @@ export function matchListedEvents<T extends { title: string; venue: string; orga
     [title,venue,organiserName ?? ""].some(value => value.normalize("NFC").toLowerCase().includes(keyword)));
 }
 
-export function eventListHref(tenantSlug: string, view: EventListView, query = "", month = "", afterId?:string|null): string {
+export function eventListHref(tenantSlug: string, view: EventListView, query = "", month = "", afterId?:string|null,beforeId?:string|null): string {
   const keyword = normalizeEventListSearch(query);
   return "/events?tenant=" + encodeURIComponent(tenantSlug) +
     (view === "upcoming" ? "" : "&view=" + view) +
     (view === "month" && normalizeEventMonth(month) ? "&month=" + month : "") +
     (keyword ? "&q=" + encodeURIComponent(keyword) : "")+
-    ((view==="upcoming"||view==="past")&&typeof afterId==="string"&&isUuid(afterId)?"&after="+encodeURIComponent(afterId):"");
+    ((view==="upcoming"||view==="past")&&typeof afterId==="string"&&isUuid(afterId)&&!beforeId?"&after="+encodeURIComponent(afterId):"")+
+    ((view==="upcoming"||view==="past")&&typeof beforeId==="string"&&isUuid(beforeId)&&!afterId?"&before="+encodeURIComponent(beforeId):"");
 }

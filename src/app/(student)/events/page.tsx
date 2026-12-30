@@ -13,6 +13,7 @@ import { readHostedStudentProofContract } from "@/server/config/hosted-read-proo
 import { headers } from "next/headers";
 import { localStudentEventProposalMode } from "@/server/events/local-student-event-proposal-mode";
 import { assuranceAtLeast } from "@/domain/authorization/assurance-level";
+import { normalizeDiscoverEventSearch } from "@/domain/events/event-discover-search";
 import { eventListHref, normalizeEventListSearch, normalizeEventMonth, parseEventListCursor } from "@/components/events/event-list-search";
 
 export const metadata: Metadata = {
@@ -63,11 +64,14 @@ export default async function StudentEventsRoute({
   const hostedProof=readHostedStudentProofContract(process.env);
   const localReadOnlyProof=hostedProof!==null;
   const view = params?.view === "past" || params?.view === "week" || params?.view === "month" || (!localReadOnlyProof && params?.view === "responses") ? params.view : "upcoming";
-  const searchQuery = normalizeEventListSearch(params?.q);
+
   const paged=view==="upcoming"||view==="past";
   const cursor=parseEventListCursor(paged?params?.after:undefined);
+  const before=parseEventListCursor(paged?params?.before:undefined);
+  const databaseQuery=paged?normalizeDiscoverEventSearch(params?.q):"";
+  const searchQuery=paged?databaseQuery??"":normalizeEventListSearch(params?.q);
   const restartHref=eventListHref(access.tenantSlug,view,searchQuery);
-  if(!cursor.valid)return <EventsUnavailableState restartHref={restartHref} />;
+  if(!cursor.valid||!before.valid||(cursor.afterId&&before.afterId)||databaseQuery===null)return <EventsUnavailableState restartHref={restartHref} />;
   const now = new Date();
   let result: EventCollectionResult | null = null;
   let loadFailed = false;
@@ -83,7 +87,7 @@ export default async function StudentEventsRoute({
       surface: "discover",
       pastOnly: view === "past",
       limit: 50,
-      ...(paged?{page:{afterId:cursor.afterId}}:{}),
+      ...(paged?{page:{afterId:cursor.afterId,...(before.afterId?{beforeId:before.afterId}:{}),...(databaseQuery?{searchQuery:databaseQuery}:{})}}:{}),
     });
   } catch {
     loadFailed = true;
@@ -93,7 +97,7 @@ export default async function StudentEventsRoute({
     return <EventsErrorState />;
   }
   if (result.outcome !== "OK") {
-    return <EventsUnavailableState {...(paged&&cursor.afterId?{restartHref}:{})}/>;
+    return <EventsUnavailableState {...(paged&&(cursor.afterId||before.afterId||databaseQuery)?{restartHref}:{})}/>;
   }
 
   // This private projection is on demand only. There is no extra read in
@@ -120,7 +124,7 @@ export default async function StudentEventsRoute({
       remoteHostedProof={hostedProof?.mode==='remote'}
       items={result.items}
       view={view}
-      {...(paged&&result.pagination?{pagination:{...result.pagination,afterId:cursor.afterId}}:{})}
+      {...(paged&&result.pagination?{pagination:{...result.pagination,afterId:cursor.afterId,...(before.afterId?{beforeId:before.afterId}:{})}}:{})}
       {...(ownResponses ? {ownResponses} : {})}
       {...(view === "month" ? { requestedMonth: normalizeEventMonth(params?.month) } : {})}
       {...(searchQuery ? { searchQuery } : {})}

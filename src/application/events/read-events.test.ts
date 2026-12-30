@@ -310,3 +310,45 @@ describe("notification Event source batch uses fresh canonical detail visibility
     expect(lookup).not.toHaveBeenCalled();
   });
 });
+
+
+describe("database-side Discover search contract",()=>{
+  const memberId="77777777-7777-4777-8777-777777777777";
+  const viewer:ResourceReadViewer={kind:"membership",context:{tenantId:TENANT_ID,tenantStatus:"active",membershipId:memberId,identitySubjectId:"student",assuranceLevel:"L2",membershipStatus:"verified"}};
+  const input={tenantId:TENANT_ID,viewer,tenantFacts:facts,now:NOW,surface:"discover" as const};
+  const venueMatch=record({title:"Other",venue:"Fictional Café",visibility:"MEMBERS"});
+  const titleMatch=record({id:"22222222-2222-4222-8222-222222222223",title:"CAFE\u0301 fair",visibility:"MEMBERS"});
+  const organiserMatch=record({id:"22222222-2222-4222-8222-222222222224",title:"Other",organiserId:ORGANISER_ID,visibility:"MEMBERS"}, organiser({name:"Café Club"}));
+  const stale=record({id:"22222222-2222-4222-8222-222222222225",title:"Unrelated",visibility:"MEMBERS"});
+  const boundary={tenantId:TENANT_ID,id:venueMatch.event.id,startsAt:"2026-09-25T10:00:00.000000Z"};
+  function setup(records:readonly EventRecord[]=[],anchor:EventRecord=venueMatch){
+    const find=vi.fn().mockResolvedValue(anchor),resolve=vi.fn().mockResolvedValue(boundary);
+    const candidates=vi.fn().mockResolvedValue({records,next:null});
+    const reader=new ReadEventService({events:{findEventByIdForTenant:find,listEventsForTenant:async()=>[],resolveDiscoverEventBoundaryForTenant:resolve,listDiscoverEventCandidatesForTenant:candidates},memberships:{findMembershipAudienceFactsByIdForTenant:async()=>null}});
+    return {reader,find,resolve,candidates};
+  }
+  it("pushes a normalized literal query to the database and only emits matching current canonical projections",async()=>{
+    const {reader,candidates}=setup([venueMatch,titleMatch,organiserMatch,stale]);
+    const result=await reader.listEvents({...input,page:{afterId:null,searchQuery:"  Cafe\u0301  "} as {afterId:null;searchQuery:string}});
+    expect(result).toMatchObject({outcome:"OK",items:[venueMatch,titleMatch,organiserMatch].map(x=>({id:x.event.id})),pagination:{nextAfterId:null,complete:true}});
+    expect(candidates).toHaveBeenCalledWith(TENANT_ID,expect.objectContaining({searchQuery:"café"}));
+  });
+  it("rechecks the anchor belongs to this query before obtaining a keyset boundary",async()=>{
+    const {reader,resolve,candidates}=setup([titleMatch],stale);
+    await expect(reader.listEvents({...input,page:{afterId:stale.event.id,searchQuery:"café"} as {afterId:string;searchQuery:string}})).resolves.toEqual({outcome:"DENIED",code:"NOT_FOUND"});
+    expect(resolve).not.toHaveBeenCalled();expect(candidates).not.toHaveBeenCalled();
+    const valid=setup([titleMatch]);
+    await expect(valid.reader.listEvents({...input,page:{afterId:venueMatch.event.id,searchQuery:"CAFÉ"} as {afterId:string;searchQuery:string}})).resolves.toMatchObject({outcome:"OK",items:[{id:titleMatch.event.id}]});
+    expect(valid.resolve).toHaveBeenCalledWith(TENANT_ID,venueMatch.event.id,venueMatch.event.version,false,NOW,"café");
+    expect(valid.candidates).toHaveBeenCalledWith(TENANT_ID,expect.objectContaining({searchQuery:"café",after:boundary}));
+  });
+  it("bounds search and rejects malformed text before repository reads",async()=>{
+    const {reader,find,resolve,candidates}=setup();
+    for (const searchQuery of [null,4,["café"],"x\u0000y","\ud800"]){
+      await expect(reader.listEvents({...input,page:{afterId:null,searchQuery} as never})).resolves.toEqual({outcome:"DENIED",code:"INVALID_INPUT"});
+    }
+    expect(find).not.toHaveBeenCalled();expect(resolve).not.toHaveBeenCalled();expect(candidates).not.toHaveBeenCalled();
+    await reader.listEvents({...input,page:{afterId:null,searchQuery:" A".repeat(100)} as {afterId:null;searchQuery:string}});
+    expect(candidates).toHaveBeenCalledWith(TENANT_ID,expect.objectContaining({searchQuery:"a "+"a ".repeat(38)+"a"}));
+  });
+});

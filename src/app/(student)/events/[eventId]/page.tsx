@@ -169,7 +169,9 @@ export default async function StudentEventDetailRoute({
   const searchQuery = normalizeEventListSearch(query?.q);
   const searchView = query?.view === "past" || query?.view === "upcoming" || query?.view === "week" || query?.view === "month" || (!localReadOnlyProof && query?.view === "responses") ? query.view : undefined;
   const cursor=parseEventListCursor(searchView==="upcoming"||searchView==="past"?query?.after:undefined);
-  const searchAfterId=cursor.valid?cursor.afterId:null;
+  const before=parseEventListCursor(searchView==="upcoming"||searchView==="past"?query?.before:undefined);
+  const searchAfterId=cursor.valid&&before.valid&&!before.afterId?cursor.afterId:null;
+  const searchBeforeId=before.valid&&cursor.valid&&!cursor.afterId?before.afterId:null;
   const returnToNotifications = query?.from === "notifications" && (
     ((hostedProof?.mode === "local" && hostedProof.learnerReadOnly === true)||(hostedProof?.mode==="remote"&&hostedProof.learnerRevision==="fictional-v3")) ||
     (!localReadOnlyProof &&
@@ -187,7 +189,7 @@ export default async function StudentEventDetailRoute({
       tenantDisplayName={access.request.tenantDisplayName}
       tenantTimezone={access.request.tenantTimezone}
       participation={participation}
-      {...(searchQuery || searchAfterId || searchView === "week" || searchView === "month" || searchView === "responses" ? { searchQuery, searchView, ...(searchAfterId?{searchAfterId}:{}) } : {})}
+      {...(searchQuery || searchAfterId || searchBeforeId || searchView === "week" || searchView === "month" || searchView === "responses" ? { searchQuery, searchView, ...(searchAfterId?{searchAfterId}:{}), ...(searchBeforeId?{searchBeforeId}:{}) } : {})}
       {...(searchView === "month" ? { searchMonth: normalizeEventMonth(query?.month) } : {})}
       {...(returnToNotifications ? { returnToNotifications, returnNotificationView: parseNotificationListView(query?.noticeView) } : {})}
     />

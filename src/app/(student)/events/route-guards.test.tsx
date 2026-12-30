@@ -299,6 +299,13 @@ describe("Student Event route trusted-context guards", () => {
     expect(state.listCalls[0]).toMatchObject({tenantId:tenantAId,viewer:{kind:"membership",context:tenantContext},page:{afterId:eventProjection.id}});
     expect((result as {props:Record<string,unknown>}).props.pagination).toEqual({afterId:eventProjection.id,nextAfterId:eventProjection.id,complete:true});
     state.listCalls.length=0;
+    await route({searchParams:Promise.resolve({view:"past",q:"  CAFE\u0301 ",before:eventProjection.id})});
+    expect(state.listCalls[0]).toMatchObject({pastOnly:true,page:{afterId:null,beforeId:eventProjection.id,searchQuery:"café"}});
+    state.listCalls.length=0;
+    await route({searchParams:Promise.resolve({before:eventProjection.id,after:eventProjection.id})});
+    expect(state.listCalls).toEqual([]);
+    await route({searchParams:Promise.resolve({q:["ambiguity","other"]})});
+    expect(state.listCalls).toEqual([]);
     await route({searchParams:Promise.resolve({after:[eventProjection.id,eventProjection.id]})});
     expect(state.listCalls).toEqual([]);
     await route({searchParams:Promise.resolve({view:"month",after:eventProjection.id})});
